@@ -5,14 +5,14 @@ Every push to `main` now runs this gate before the ECS deploy, and the deploy ha
 `oxjobs/plans/landing-pages.md`). Two parts:
 
 1. **Unit tests, offline.** `pytest tests` with the network off. Besides the hand-written tests, every page of the
-   frozen **dev corpus** (~4,000 stored landing pages with gold labels) is a test: each page x field is pinned to
+   frozen **dev corpus** (~6,000 stored landing pages with gold labels) is a test: each page x field is pinned to
    `gate/known_failures.json`.
 2. **The sealed holdout.** ~2,000 other stored pages whose gold no improvement session ever sees. CI parses them with
    this commit and with the commit now running in ECS, scores both against the gold, and refuses the deploy when a
    field gets worse on a publisher beyond noise (rules below). It prints counts per publisher x field only.
 
 **How CI runs it (since 25 Oct 2026).** "Gate plan" finds the commit in ECS and what must be parsed; "Parse" jobs
-parse 3 slices of each corpus on separate runners at once (`gate/shard.py`; production's holdout parse only when
+parse 4 slices of each corpus on separate runners at once (`gate/shard.py`; production's holdout parse only when
 its saved scores can't be reused); "Test gate" merges the slices and runs the unit tests, ledger guard and holdout
 gate on them. About 6-8 minutes instead of 16-28. **A push to `main` deploys only when a file the image runs on
 changed since production**: changes to only `gate/`, `tests/`, `eval/`, `scripts/`, `dashboard/`, `mismatches/`,
@@ -98,6 +98,8 @@ every holdout page, in the holdout's usual publisher cells, under the same rules
 | v1.5 (16 Nov) | Three disputes ruled, 14 cells (dev 9, holdout 5). **IOP's author e-mail is its corresponding mark** (charter § 6 2026-11-10 20:40, #2146): an e-mail shown for some authors but not all, in an author card or the 'Author e-mails' block, marks that author; one shown for every author still isn't (dev 8, holdout 4). **World Scientific's 'The following sections are included:' list is a stand-in, not an abstract** (charter § 6 2026-10-24 14:17; dev 1). **A whole-site footer licence counts on the ACL Anthology** (the exception for whole-site hosts in charter § 6 2026-11-16 09:30): the paper's year picks the sentence (holdout 1; the gold had its two ACL pages both ways). |
 | v1.6 (17 Nov) | Footer licences under charter § 6 2026-11-17 08:20: on OJS a footer line naming one licence counts with or without a subject; off OJS a footer sentence naming the journal counts. Every licence-none page in scope read by page bytes (dev 177, holdout 169); 4 dev cells moved, 0 holdout. |
 | v1.7 (23 Nov) | **Back-matter cells** (acknowledgments, funding statement, references; #2215). Dev gains 1,997 random stored pages labelled for them by #2239 (label-v2: this gate's rubric plus #2215's contract, same two-pass method), scored on the back matter only. The holdout's back matter was labelled on its own 1,994 sealed pages with the same labeller, with wider page views (400K / 300K characters) so long reference lists aren't cut; the six fields keep their gold. |
+| v1.8 (25 Nov) | **A funding note is the funding statement, label or no label** (charter § 6 2026-11-25 13:30): a title, author or article footnote, a notes list or Springer Nature's "Additional information" that says who funded or supported this work; only its sentences that say so. Still null: who sponsors an institution, conference, supplement or journal; metadata-only funders; funding text in the body, abstract or acknowledgments. 10 cells (dev 8, holdout 2). |
+| v2.0 (1 Dec) | **A fresh sealed holdout; the first one is retired into dev.** After 71 gated deploys and seven gold versions the v1 holdout had steered too many decisions (refresh rule: ~50 deploys or a quarter). New holdout: 2,008 stored pages no lane, test or earlier gold had recorded (by page id, DOI, URL or OAI id), drawn from a fresh 5% frame with v1's strata (top 50 hosts of today's frame, current templates, failure classes, walls, unresolved, long tail, repository), labelled by label-v3: the same two-pass method with every dated ruling since v1.1 written into the rubric, checked first against dev gold on the pages those rulings moved. Dev = v1.8 dev + the v1 holdout (6,009 pages). Back matter labelled by the fallback model is unscored in both corpora; one dev gold slip ruled (a headline restating the title is no abstract). Same holdout key. |
 
 Disputes are ruled in `disputes.ndjson` (`ruling` field) and land in the next gold version.
 

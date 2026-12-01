@@ -16,8 +16,9 @@ env:
   ECS_CLUSTER: parseland
   TASK_FAMILY: parseland
   CONTAINER_NAME: parseland
-  # The gate parses each corpus as this many slices on separate runners at once (gate/shard.py), ~3 min each.
-  GATE_SHARDS: 3
+  # The gate parses each corpus as this many slices on separate runners at once (gate/shard.py), ~4 min each
+  # (4 since corpus v2.0: dev grew to ~6,000 pages when the first holdout was retired into it).
+  GATE_SHARDS: 4
   # This run's slice scores (private bucket; booleans per page x field, no page text). Kept for re-runs of a job.
   # Under runs/: the bucket policy lets CI write nowhere else.
   GATE_RUN: s3://openalex-parseland-gate/runs/ci/${{ github.run_id }}

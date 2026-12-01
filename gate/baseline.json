@@ -1,1054 +1,1054 @@
 {
 "cells": {
 "*|abstract": {
-"cand_present": 1150,
-"gold_present": 1194,
-"n": 1972,
-"right": 1802,
-"true_pos": 1064
+"cand_present": 1111,
+"gold_present": 1170,
+"n": 1990,
+"right": 1784,
+"true_pos": 1017
 },
 "*|acknowledgments": {
-"cand_present": 136,
-"gold_present": 150,
-"n": 1972,
-"right": 1945,
-"true_pos": 127
+"cand_present": 101,
+"gold_present": 119,
+"n": 1973,
+"right": 1950,
+"true_pos": 97
 },
 "*|affiliations": {
-"cand_present": 956,
-"gold_present": 1046,
-"n": 1972,
-"right": 1801,
-"true_pos": 884
+"cand_present": 921,
+"gold_present": 1016,
+"n": 1990,
+"right": 1796,
+"true_pos": 839
 },
 "*|authors": {
-"cand_present": 1435,
-"gold_present": 1573,
-"n": 1972,
-"right": 1793,
-"true_pos": 1394
+"cand_present": 1425,
+"gold_present": 1543,
+"n": 1990,
+"right": 1818,
+"true_pos": 1374
 },
 "*|corresponding": {
-"cand_present": 491,
-"gold_present": 518,
-"n": 1972,
-"right": 1902,
-"true_pos": 466
+"cand_present": 427,
+"gold_present": 468,
+"n": 1990,
+"right": 1896,
+"true_pos": 398
 },
 "*|funding_statement": {
-"cand_present": 114,
-"gold_present": 179,
-"n": 1972,
-"right": 1899,
-"true_pos": 109
+"cand_present": 124,
+"gold_present": 163,
+"n": 1973,
+"right": 1929,
+"true_pos": 119
 },
 "*|license": {
-"cand_present": 571,
-"gold_present": 719,
-"n": 1972,
-"right": 1782,
-"true_pos": 545
+"cand_present": 501,
+"gold_present": 639,
+"n": 1990,
+"right": 1792,
+"true_pos": 467
 },
 "*|pdf_url": {
-"cand_present": 1437,
-"gold_present": 1355,
-"n": 1972,
-"right": 1702,
-"true_pos": 1237
+"cand_present": 1414,
+"gold_present": 1345,
+"n": 1990,
+"right": 1713,
+"true_pos": 1209
 },
 "*|references": {
-"cand_present": 264,
-"gold_present": 602,
-"n": 1972,
-"right": 1579,
-"true_pos": 213
+"cand_present": 231,
+"gold_present": 546,
+"n": 1973,
+"right": 1627,
+"true_pos": 202
 },
 "*|references_safe": {
-"cand_present": 264,
-"gold_present": 602,
-"n": 1972,
-"right": 1961,
-"true_pos": 595
+"cand_present": 231,
+"gold_present": 546,
+"n": 1973,
+"right": 1962,
+"true_pos": 537
 },
 "acm.org|abstract": {
-"cand_present": 13,
-"gold_present": 13,
-"n": 16,
-"right": 16,
-"true_pos": 13
+"cand_present": 8,
+"gold_present": 8,
+"n": 15,
+"right": 15,
+"true_pos": 8
 },
 "acm.org|acknowledgments": {
-"cand_present": 1,
-"gold_present": 1,
-"n": 16,
-"right": 16,
-"true_pos": 1
+"cand_present": 0,
+"gold_present": 0,
+"n": 15,
+"right": 15,
+"true_pos": 0
 },
 "acm.org|affiliations": {
-"cand_present": 12,
-"gold_present": 12,
-"n": 16,
-"right": 16,
-"true_pos": 12
+"cand_present": 10,
+"gold_present": 10,
+"n": 15,
+"right": 14,
+"true_pos": 9
 },
 "acm.org|authors": {
-"cand_present": 13,
-"gold_present": 13,
-"n": 16,
-"right": 16,
-"true_pos": 13
+"cand_present": 11,
+"gold_present": 11,
+"n": 15,
+"right": 15,
+"true_pos": 11
 },
 "acm.org|corresponding": {
 "cand_present": 0,
 "gold_present": 0,
-"n": 16,
-"right": 16,
+"n": 15,
+"right": 15,
 "true_pos": 0
 },
 "acm.org|funding_statement": {
 "cand_present": 0,
 "gold_present": 0,
-"n": 16,
-"right": 16,
+"n": 15,
+"right": 15,
 "true_pos": 0
 },
 "acm.org|license": {
-"cand_present": 3,
-"gold_present": 7,
-"n": 16,
+"cand_present": 2,
+"gold_present": 5,
+"n": 15,
 "right": 12,
-"true_pos": 3
+"true_pos": 2
 },
 "acm.org|pdf_url": {
-"cand_present": 13,
-"gold_present": 13,
-"n": 16,
-"right": 16,
-"true_pos": 13
+"cand_present": 12,
+"gold_present": 11,
+"n": 15,
+"right": 14,
+"true_pos": 11
 },
 "acm.org|references": {
-"cand_present": 11,
-"gold_present": 12,
-"n": 16,
+"cand_present": 9,
+"gold_present": 9,
+"n": 15,
 "right": 9,
-"true_pos": 5
+"true_pos": 3
 },
 "acm.org|references_safe": {
-"cand_present": 11,
-"gold_present": 12,
-"n": 16,
-"right": 16,
-"true_pos": 12
+"cand_present": 9,
+"gold_present": 9,
+"n": 15,
+"right": 13,
+"true_pos": 7
 },
 "acs.org|abstract": {
 "cand_present": 17,
-"gold_present": 17,
-"n": 28,
-"right": 28,
-"true_pos": 17
+"gold_present": 14,
+"n": 25,
+"right": 22,
+"true_pos": 14
 },
 "acs.org|acknowledgments": {
-"cand_present": 1,
-"gold_present": 1,
-"n": 28,
-"right": 28,
-"true_pos": 1
+"cand_present": 0,
+"gold_present": 0,
+"n": 25,
+"right": 25,
+"true_pos": 0
 },
 "acs.org|affiliations": {
-"cand_present": 17,
-"gold_present": 17,
-"n": 28,
-"right": 27,
-"true_pos": 16
+"cand_present": 15,
+"gold_present": 15,
+"n": 25,
+"right": 24,
+"true_pos": 14
 },
 "acs.org|authors": {
 "cand_present": 21,
 "gold_present": 21,
-"n": 28,
-"right": 28,
+"n": 25,
+"right": 25,
 "true_pos": 21
 },
 "acs.org|corresponding": {
 "cand_present": 14,
 "gold_present": 14,
-"n": 28,
-"right": 28,
+"n": 25,
+"right": 25,
 "true_pos": 14
 },
 "acs.org|funding_statement": {
 "cand_present": 0,
 "gold_present": 0,
-"n": 28,
-"right": 28,
+"n": 25,
+"right": 25,
 "true_pos": 0
 },
 "acs.org|license": {
 "cand_present": 0,
-"gold_present": 1,
-"n": 28,
-"right": 27,
+"gold_present": 3,
+"n": 25,
+"right": 22,
 "true_pos": 0
 },
 "acs.org|pdf_url": {
 "cand_present": 13,
-"gold_present": 14,
-"n": 28,
-"right": 27,
+"gold_present": 13,
+"n": 25,
+"right": 25,
 "true_pos": 13
 },
 "acs.org|references": {
 "cand_present": 0,
-"gold_present": 2,
-"n": 28,
-"right": 26,
+"gold_present": 0,
+"n": 25,
+"right": 25,
 "true_pos": 0
 },
 "acs.org|references_safe": {
 "cand_present": 0,
-"gold_present": 2,
-"n": 28,
-"right": 28,
-"true_pos": 2
+"gold_present": 0,
+"n": 25,
+"right": 25,
+"true_pos": 0
 },
 "aip.org|abstract": {
-"cand_present": 9,
-"gold_present": 9,
-"n": 9,
-"right": 9,
-"true_pos": 9
+"cand_present": 14,
+"gold_present": 14,
+"n": 15,
+"right": 15,
+"true_pos": 14
 },
 "aip.org|acknowledgments": {
-"cand_present": 1,
-"gold_present": 1,
-"n": 9,
-"right": 9,
-"true_pos": 1
+"cand_present": 2,
+"gold_present": 2,
+"n": 15,
+"right": 15,
+"true_pos": 2
 },
 "aip.org|affiliations": {
-"cand_present": 9,
-"gold_present": 9,
-"n": 9,
-"right": 9,
-"true_pos": 9
+"cand_present": 15,
+"gold_present": 15,
+"n": 15,
+"right": 15,
+"true_pos": 15
 },
 "aip.org|authors": {
-"cand_present": 9,
-"gold_present": 9,
-"n": 9,
-"right": 9,
-"true_pos": 9
+"cand_present": 15,
+"gold_present": 15,
+"n": 15,
+"right": 15,
+"true_pos": 15
 },
 "aip.org|corresponding": {
-"cand_present": 3,
-"gold_present": 3,
-"n": 9,
-"right": 9,
-"true_pos": 3
+"cand_present": 6,
+"gold_present": 7,
+"n": 15,
+"right": 14,
+"true_pos": 6
 },
 "aip.org|funding_statement": {
 "cand_present": 0,
 "gold_present": 0,
-"n": 9,
-"right": 9,
+"n": 15,
+"right": 15,
 "true_pos": 0
 },
 "aip.org|license": {
 "cand_present": 1,
 "gold_present": 1,
-"n": 9,
-"right": 9,
+"n": 15,
+"right": 15,
 "true_pos": 1
 },
 "aip.org|pdf_url": {
-"cand_present": 9,
-"gold_present": 9,
-"n": 9,
-"right": 9,
-"true_pos": 9
+"cand_present": 15,
+"gold_present": 15,
+"n": 15,
+"right": 15,
+"true_pos": 15
 },
 "aip.org|references": {
 "cand_present": 0,
-"gold_present": 8,
-"n": 9,
-"right": 1,
+"gold_present": 13,
+"n": 15,
+"right": 2,
 "true_pos": 0
 },
 "aip.org|references_safe": {
 "cand_present": 0,
-"gold_present": 8,
-"n": 9,
-"right": 9,
-"true_pos": 8
+"gold_present": 13,
+"n": 15,
+"right": 15,
+"true_pos": 13
 },
 "apa.org|abstract": {
 "cand_present": 0,
 "gold_present": 2,
-"n": 10,
-"right": 8,
+"n": 14,
+"right": 12,
 "true_pos": 0
 },
 "apa.org|acknowledgments": {
 "cand_present": 0,
 "gold_present": 0,
-"n": 10,
-"right": 10,
+"n": 14,
+"right": 14,
 "true_pos": 0
 },
 "apa.org|affiliations": {
 "cand_present": 0,
 "gold_present": 0,
-"n": 10,
-"right": 10,
+"n": 14,
+"right": 14,
 "true_pos": 0
 },
 "apa.org|authors": {
-"cand_present": 3,
-"gold_present": 5,
-"n": 10,
-"right": 8,
-"true_pos": 3
+"cand_present": 2,
+"gold_present": 4,
+"n": 14,
+"right": 12,
+"true_pos": 2
 },
 "apa.org|corresponding": {
 "cand_present": 0,
 "gold_present": 0,
-"n": 10,
-"right": 10,
+"n": 14,
+"right": 14,
 "true_pos": 0
 },
 "apa.org|funding_statement": {
 "cand_present": 0,
 "gold_present": 0,
-"n": 10,
-"right": 10,
+"n": 14,
+"right": 14,
 "true_pos": 0
 },
 "apa.org|license": {
-"cand_present": 1,
-"gold_present": 1,
-"n": 10,
-"right": 10,
-"true_pos": 1
+"cand_present": 0,
+"gold_present": 0,
+"n": 14,
+"right": 14,
+"true_pos": 0
 },
 "apa.org|pdf_url": {
-"cand_present": 3,
-"gold_present": 2,
-"n": 10,
-"right": 7,
-"true_pos": 1
+"cand_present": 0,
+"gold_present": 0,
+"n": 14,
+"right": 14,
+"true_pos": 0
 },
 "apa.org|references": {
 "cand_present": 0,
 "gold_present": 0,
-"n": 10,
-"right": 10,
+"n": 14,
+"right": 14,
 "true_pos": 0
 },
 "apa.org|references_safe": {
 "cand_present": 0,
 "gold_present": 0,
-"n": 10,
-"right": 10,
+"n": 14,
+"right": 14,
 "true_pos": 0
 },
 "aps.org|abstract": {
-"cand_present": 17,
-"gold_present": 17,
-"n": 19,
-"right": 19,
-"true_pos": 17
+"cand_present": 15,
+"gold_present": 15,
+"n": 15,
+"right": 14,
+"true_pos": 14
 },
 "aps.org|acknowledgments": {
 "cand_present": 0,
 "gold_present": 0,
-"n": 19,
-"right": 19,
+"n": 15,
+"right": 15,
 "true_pos": 0
 },
 "aps.org|affiliations": {
-"cand_present": 18,
-"gold_present": 18,
-"n": 19,
-"right": 17,
-"true_pos": 16
+"cand_present": 15,
+"gold_present": 15,
+"n": 15,
+"right": 14,
+"true_pos": 14
 },
 "aps.org|authors": {
-"cand_present": 18,
-"gold_present": 19,
-"n": 19,
-"right": 18,
-"true_pos": 18
+"cand_present": 15,
+"gold_present": 15,
+"n": 15,
+"right": 15,
+"true_pos": 15
 },
 "aps.org|corresponding": {
-"cand_present": 8,
-"gold_present": 7,
-"n": 19,
-"right": 14,
+"cand_present": 5,
+"gold_present": 6,
+"n": 15,
+"right": 12,
 "true_pos": 4
 },
 "aps.org|funding_statement": {
 "cand_present": 0,
 "gold_present": 0,
-"n": 19,
-"right": 19,
+"n": 15,
+"right": 15,
 "true_pos": 0
 },
 "aps.org|license": {
-"cand_present": 1,
-"gold_present": 1,
-"n": 19,
-"right": 19,
-"true_pos": 1
+"cand_present": 2,
+"gold_present": 2,
+"n": 15,
+"right": 15,
+"true_pos": 2
 },
 "aps.org|pdf_url": {
-"cand_present": 18,
-"gold_present": 18,
-"n": 19,
-"right": 19,
-"true_pos": 18
+"cand_present": 15,
+"gold_present": 15,
+"n": 15,
+"right": 15,
+"true_pos": 15
 },
 "aps.org|references": {
 "cand_present": 0,
 "gold_present": 1,
-"n": 19,
-"right": 18,
+"n": 15,
+"right": 14,
 "true_pos": 0
 },
 "aps.org|references_safe": {
 "cand_present": 0,
 "gold_present": 1,
-"n": 19,
-"right": 19,
+"n": 15,
+"right": 15,
 "true_pos": 1
 },
 "arxiv.org|abstract": {
-"cand_present": 9,
+"cand_present": 13,
 "gold_present": 14,
-"n": 14,
-"right": 8,
-"true_pos": 8
+"n": 15,
+"right": 13,
+"true_pos": 12
 },
 "arxiv.org|acknowledgments": {
 "cand_present": 0,
 "gold_present": 0,
-"n": 14,
-"right": 14,
+"n": 15,
+"right": 15,
 "true_pos": 0
 },
 "arxiv.org|affiliations": {
 "cand_present": 0,
-"gold_present": 6,
-"n": 14,
-"right": 8,
+"gold_present": 2,
+"n": 15,
+"right": 13,
 "true_pos": 0
 },
 "arxiv.org|authors": {
-"cand_present": 8,
+"cand_present": 12,
 "gold_present": 14,
-"n": 14,
-"right": 8,
-"true_pos": 8
+"n": 15,
+"right": 13,
+"true_pos": 12
 },
 "arxiv.org|corresponding": {
 "cand_present": 0,
-"gold_present": 2,
-"n": 14,
-"right": 12,
+"gold_present": 1,
+"n": 15,
+"right": 14,
 "true_pos": 0
 },
 "arxiv.org|funding_statement": {
 "cand_present": 0,
-"gold_present": 1,
-"n": 14,
-"right": 13,
+"gold_present": 0,
+"n": 15,
+"right": 15,
 "true_pos": 0
 },
 "arxiv.org|license": {
-"cand_present": 8,
-"gold_present": 8,
-"n": 14,
-"right": 14,
-"true_pos": 8
+"cand_present": 12,
+"gold_present": 12,
+"n": 15,
+"right": 15,
+"true_pos": 12
 },
 "arxiv.org|pdf_url": {
-"cand_present": 8,
-"gold_present": 8,
-"n": 14,
-"right": 14,
-"true_pos": 8
+"cand_present": 12,
+"gold_present": 12,
+"n": 15,
+"right": 15,
+"true_pos": 12
 },
 "arxiv.org|references": {
 "cand_present": 0,
 "gold_present": 0,
-"n": 14,
-"right": 14,
+"n": 15,
+"right": 15,
 "true_pos": 0
 },
 "arxiv.org|references_safe": {
 "cand_present": 0,
 "gold_present": 0,
-"n": 14,
-"right": 14,
+"n": 15,
+"right": 15,
 "true_pos": 0
 },
-"biomedcentral.com|abstract": {
-"cand_present": 15,
-"gold_present": 15,
-"n": 15,
-"right": 15,
-"true_pos": 15
-},
-"biomedcentral.com|acknowledgments": {
+"biorxiv.org|abstract": {
 "cand_present": 13,
-"gold_present": 14,
+"gold_present": 13,
 "n": 15,
 "right": 13,
+"true_pos": 11
+},
+"biorxiv.org|acknowledgments": {
+"cand_present": 0,
+"gold_present": 0,
+"n": 12,
+"right": 12,
+"true_pos": 0
+},
+"biorxiv.org|affiliations": {
+"cand_present": 13,
+"gold_present": 13,
+"n": 15,
+"right": 14,
 "true_pos": 12
 },
-"biomedcentral.com|affiliations": {
-"cand_present": 15,
-"gold_present": 15,
-"n": 15,
-"right": 15,
-"true_pos": 15
-},
-"biomedcentral.com|authors": {
-"cand_present": 15,
-"gold_present": 15,
-"n": 15,
-"right": 15,
-"true_pos": 15
-},
-"biomedcentral.com|corresponding": {
-"cand_present": 15,
-"gold_present": 15,
-"n": 15,
-"right": 15,
-"true_pos": 15
-},
-"biomedcentral.com|funding_statement": {
+"biorxiv.org|authors": {
 "cand_present": 13,
 "gold_present": 13,
 "n": 15,
 "right": 15,
 "true_pos": 13
 },
-"biomedcentral.com|license": {
-"cand_present": 14,
-"gold_present": 15,
+"biorxiv.org|corresponding": {
+"cand_present": 12,
+"gold_present": 13,
 "n": 15,
 "right": 14,
-"true_pos": 14
+"true_pos": 12
 },
-"biomedcentral.com|pdf_url": {
+"biorxiv.org|funding_statement": {
+"cand_present": 0,
+"gold_present": 3,
+"n": 12,
+"right": 9,
+"true_pos": 0
+},
+"biorxiv.org|license": {
+"cand_present": 9,
+"gold_present": 10,
+"n": 15,
+"right": 14,
+"true_pos": 9
+},
+"biorxiv.org|pdf_url": {
+"cand_present": 13,
+"gold_present": 13,
+"n": 15,
+"right": 15,
+"true_pos": 13
+},
+"biorxiv.org|references": {
+"cand_present": 4,
+"gold_present": 5,
+"n": 12,
+"right": 11,
+"true_pos": 4
+},
+"biorxiv.org|references_safe": {
+"cand_present": 4,
+"gold_present": 5,
+"n": 12,
+"right": 12,
+"true_pos": 5
+},
+"bmj.com|abstract": {
+"cand_present": 10,
+"gold_present": 10,
+"n": 15,
+"right": 15,
+"true_pos": 10
+},
+"bmj.com|acknowledgments": {
+"cand_present": 3,
+"gold_present": 4,
+"n": 15,
+"right": 14,
+"true_pos": 3
+},
+"bmj.com|affiliations": {
+"cand_present": 13,
+"gold_present": 13,
+"n": 15,
+"right": 15,
+"true_pos": 13
+},
+"bmj.com|authors": {
+"cand_present": 13,
+"gold_present": 13,
+"n": 15,
+"right": 15,
+"true_pos": 13
+},
+"bmj.com|corresponding": {
+"cand_present": 8,
+"gold_present": 7,
+"n": 15,
+"right": 14,
+"true_pos": 7
+},
+"bmj.com|funding_statement": {
+"cand_present": 4,
+"gold_present": 4,
+"n": 15,
+"right": 15,
+"true_pos": 4
+},
+"bmj.com|license": {
+"cand_present": 2,
+"gold_present": 4,
+"n": 15,
+"right": 13,
+"true_pos": 2
+},
+"bmj.com|pdf_url": {
 "cand_present": 15,
 "gold_present": 15,
 "n": 15,
 "right": 15,
 "true_pos": 15
 },
-"biomedcentral.com|references": {
-"cand_present": 15,
-"gold_present": 15,
-"n": 15,
-"right": 12,
-"true_pos": 12
-},
-"biomedcentral.com|references_safe": {
-"cand_present": 15,
-"gold_present": 15,
-"n": 15,
-"right": 14,
-"true_pos": 14
-},
-"biorxiv.org|abstract": {
-"cand_present": 8,
-"gold_present": 8,
-"n": 9,
-"right": 8,
-"true_pos": 7
-},
-"biorxiv.org|acknowledgments": {
-"cand_present": 0,
-"gold_present": 0,
-"n": 9,
-"right": 9,
-"true_pos": 0
-},
-"biorxiv.org|affiliations": {
-"cand_present": 8,
-"gold_present": 8,
-"n": 9,
-"right": 9,
-"true_pos": 8
-},
-"biorxiv.org|authors": {
-"cand_present": 8,
-"gold_present": 8,
-"n": 9,
-"right": 9,
-"true_pos": 8
-},
-"biorxiv.org|corresponding": {
-"cand_present": 8,
-"gold_present": 8,
-"n": 9,
-"right": 9,
-"true_pos": 8
-},
-"biorxiv.org|funding_statement": {
-"cand_present": 0,
-"gold_present": 0,
-"n": 9,
-"right": 9,
-"true_pos": 0
-},
-"biorxiv.org|license": {
-"cand_present": 7,
-"gold_present": 7,
-"n": 9,
-"right": 9,
-"true_pos": 7
-},
-"biorxiv.org|pdf_url": {
-"cand_present": 8,
-"gold_present": 8,
-"n": 9,
-"right": 9,
-"true_pos": 8
-},
-"biorxiv.org|references": {
-"cand_present": 7,
-"gold_present": 7,
-"n": 9,
-"right": 7,
-"true_pos": 6
-},
-"biorxiv.org|references_safe": {
-"cand_present": 7,
-"gold_present": 7,
-"n": 9,
-"right": 8,
-"true_pos": 7
-},
-"bmj.com|abstract": {
-"cand_present": 15,
-"gold_present": 15,
-"n": 26,
-"right": 26,
-"true_pos": 15
-},
-"bmj.com|acknowledgments": {
-"cand_present": 3,
-"gold_present": 4,
-"n": 26,
-"right": 25,
-"true_pos": 3
-},
-"bmj.com|affiliations": {
-"cand_present": 20,
-"gold_present": 20,
-"n": 26,
-"right": 25,
-"true_pos": 19
-},
-"bmj.com|authors": {
-"cand_present": 24,
-"gold_present": 24,
-"n": 26,
-"right": 25,
-"true_pos": 23
-},
-"bmj.com|corresponding": {
-"cand_present": 10,
-"gold_present": 8,
-"n": 26,
-"right": 24,
-"true_pos": 8
-},
-"bmj.com|funding_statement": {
-"cand_present": 0,
-"gold_present": 6,
-"n": 26,
-"right": 20,
-"true_pos": 0
-},
-"bmj.com|license": {
-"cand_present": 5,
-"gold_present": 13,
-"n": 26,
-"right": 18,
-"true_pos": 5
-},
-"bmj.com|pdf_url": {
-"cand_present": 26,
-"gold_present": 26,
-"n": 26,
-"right": 26,
-"true_pos": 26
-},
 "bmj.com|references": {
-"cand_present": 0,
-"gold_present": 8,
-"n": 26,
-"right": 18,
-"true_pos": 0
+"cand_present": 1,
+"gold_present": 10,
+"n": 15,
+"right": 6,
+"true_pos": 1
 },
 "bmj.com|references_safe": {
-"cand_present": 0,
-"gold_present": 8,
-"n": 26,
-"right": 26,
-"true_pos": 8
+"cand_present": 1,
+"gold_present": 10,
+"n": 15,
+"right": 15,
+"true_pos": 10
 },
 "brill.com|abstract": {
 "cand_present": 1,
 "gold_present": 1,
-"n": 18,
-"right": 18,
+"n": 16,
+"right": 16,
 "true_pos": 1
 },
 "brill.com|acknowledgments": {
 "cand_present": 0,
 "gold_present": 0,
-"n": 18,
-"right": 18,
+"n": 16,
+"right": 16,
 "true_pos": 0
 },
 "brill.com|affiliations": {
-"cand_present": 4,
-"gold_present": 4,
-"n": 18,
-"right": 18,
-"true_pos": 4
+"cand_present": 2,
+"gold_present": 3,
+"n": 16,
+"right": 15,
+"true_pos": 2
 },
 "brill.com|authors": {
-"cand_present": 15,
-"gold_present": 16,
-"n": 18,
-"right": 17,
-"true_pos": 15
+"cand_present": 10,
+"gold_present": 10,
+"n": 16,
+"right": 15,
+"true_pos": 9
 },
 "brill.com|corresponding": {
 "cand_present": 0,
 "gold_present": 0,
-"n": 18,
-"right": 18,
+"n": 16,
+"right": 16,
 "true_pos": 0
 },
 "brill.com|funding_statement": {
 "cand_present": 0,
 "gold_present": 0,
-"n": 18,
-"right": 18,
+"n": 16,
+"right": 16,
 "true_pos": 0
 },
 "brill.com|license": {
 "cand_present": 0,
 "gold_present": 0,
-"n": 18,
-"right": 18,
+"n": 16,
+"right": 16,
 "true_pos": 0
 },
 "brill.com|pdf_url": {
-"cand_present": 13,
-"gold_present": 13,
-"n": 18,
-"right": 18,
-"true_pos": 13
+"cand_present": 10,
+"gold_present": 10,
+"n": 16,
+"right": 16,
+"true_pos": 10
 },
 "brill.com|references": {
 "cand_present": 1,
-"gold_present": 2,
-"n": 18,
-"right": 17,
+"gold_present": 1,
+"n": 16,
+"right": 16,
 "true_pos": 1
 },
 "brill.com|references_safe": {
 "cand_present": 1,
-"gold_present": 2,
-"n": 18,
-"right": 18,
-"true_pos": 2
+"gold_present": 1,
+"n": 16,
+"right": 16,
+"true_pos": 1
 },
 "cairn.info|abstract": {
 "cand_present": 4,
-"gold_present": 5,
-"n": 18,
-"right": 16,
+"gold_present": 4,
+"n": 15,
+"right": 14,
 "true_pos": 3
 },
 "cairn.info|acknowledgments": {
 "cand_present": 0,
-"gold_present": 1,
-"n": 18,
-"right": 17,
+"gold_present": 0,
+"n": 15,
+"right": 15,
 "true_pos": 0
 },
 "cairn.info|affiliations": {
-"cand_present": 3,
-"gold_present": 3,
-"n": 18,
-"right": 18,
+"cand_present": 5,
+"gold_present": 5,
+"n": 15,
+"right": 12,
 "true_pos": 3
 },
 "cairn.info|authors": {
-"cand_present": 16,
-"gold_present": 16,
-"n": 18,
-"right": 18,
-"true_pos": 16
+"cand_present": 13,
+"gold_present": 13,
+"n": 15,
+"right": 15,
+"true_pos": 13
 },
 "cairn.info|corresponding": {
 "cand_present": 0,
-"gold_present": 1,
-"n": 18,
-"right": 17,
+"gold_present": 0,
+"n": 15,
+"right": 15,
 "true_pos": 0
 },
 "cairn.info|funding_statement": {
 "cand_present": 0,
 "gold_present": 0,
-"n": 18,
-"right": 18,
+"n": 15,
+"right": 15,
 "true_pos": 0
 },
 "cairn.info|license": {
 "cand_present": 0,
 "gold_present": 4,
-"n": 18,
-"right": 14,
+"n": 15,
+"right": 11,
 "true_pos": 0
 },
 "cairn.info|pdf_url": {
-"cand_present": 11,
+"cand_present": 10,
 "gold_present": 10,
-"n": 18,
-"right": 17,
+"n": 15,
+"right": 15,
 "true_pos": 10
 },
 "cairn.info|references": {
-"cand_present": 1,
-"gold_present": 2,
-"n": 18,
-"right": 16,
+"cand_present": 0,
+"gold_present": 1,
+"n": 15,
+"right": 14,
 "true_pos": 0
 },
 "cairn.info|references_safe": {
-"cand_present": 1,
-"gold_present": 2,
-"n": 18,
-"right": 18,
-"true_pos": 2
+"cand_present": 0,
+"gold_present": 1,
+"n": 15,
+"right": 15,
+"true_pos": 1
 },
 "cambridge.org|abstract": {
-"cand_present": 17,
-"gold_present": 13,
-"n": 26,
+"cand_present": 14,
+"gold_present": 12,
+"n": 25,
 "right": 21,
-"true_pos": 12
+"true_pos": 11
 },
 "cambridge.org|acknowledgments": {
-"cand_present": 2,
-"gold_present": 3,
-"n": 26,
+"cand_present": 1,
+"gold_present": 1,
+"n": 25,
 "right": 25,
-"true_pos": 2
+"true_pos": 1
 },
 "cambridge.org|affiliations": {
-"cand_present": 12,
-"gold_present": 13,
-"n": 26,
+"cand_present": 16,
+"gold_present": 16,
+"n": 25,
 "right": 25,
-"true_pos": 12
+"true_pos": 16
 },
 "cambridge.org|authors": {
-"cand_present": 23,
-"gold_present": 23,
-"n": 26,
-"right": 25,
-"true_pos": 22
+"cand_present": 22,
+"gold_present": 22,
+"n": 25,
+"right": 24,
+"true_pos": 21
 },
 "cambridge.org|corresponding": {
-"cand_present": 5,
+"cand_present": 4,
 "gold_present": 4,
-"n": 26,
+"n": 25,
 "right": 25,
 "true_pos": 4
 },
 "cambridge.org|funding_statement": {
-"cand_present": 1,
-"gold_present": 1,
-"n": 26,
-"right": 26,
-"true_pos": 1
+"cand_present": 0,
+"gold_present": 0,
+"n": 25,
+"right": 25,
+"true_pos": 0
 },
 "cambridge.org|license": {
-"cand_present": 2,
-"gold_present": 2,
-"n": 26,
-"right": 26,
-"true_pos": 2
+"cand_present": 3,
+"gold_present": 3,
+"n": 25,
+"right": 25,
+"true_pos": 3
 },
 "cambridge.org|pdf_url": {
-"cand_present": 24,
-"gold_present": 24,
-"n": 26,
-"right": 26,
-"true_pos": 24
+"cand_present": 25,
+"gold_present": 25,
+"n": 25,
+"right": 25,
+"true_pos": 25
 },
 "cambridge.org|references": {
 "cand_present": 1,
-"gold_present": 12,
-"n": 26,
-"right": 15,
+"gold_present": 7,
+"n": 25,
+"right": 19,
 "true_pos": 1
 },
 "cambridge.org|references_safe": {
 "cand_present": 1,
-"gold_present": 12,
-"n": 26,
-"right": 26,
-"true_pos": 12
+"gold_present": 7,
+"n": 25,
+"right": 25,
+"true_pos": 7
 },
 "copernicus.org|abstract": {
-"cand_present": 6,
-"gold_present": 10,
-"n": 16,
-"right": 10,
-"true_pos": 5
+"cand_present": 4,
+"gold_present": 8,
+"n": 14,
+"right": 6,
+"true_pos": 2
 },
 "copernicus.org|acknowledgments": {
 "cand_present": 0,
-"gold_present": 2,
-"n": 16,
+"gold_present": 0,
+"n": 14,
 "right": 14,
 "true_pos": 0
 },
 "copernicus.org|affiliations": {
-"cand_present": 16,
-"gold_present": 14,
-"n": 16,
-"right": 13,
-"true_pos": 12
+"cand_present": 14,
+"gold_present": 8,
+"n": 14,
+"right": 11,
+"true_pos": 8
 },
 "copernicus.org|authors": {
-"cand_present": 16,
-"gold_present": 16,
-"n": 16,
-"right": 12,
-"true_pos": 12
+"cand_present": 14,
+"gold_present": 14,
+"n": 14,
+"right": 9,
+"true_pos": 9
 },
 "copernicus.org|corresponding": {
-"cand_present": 5,
-"gold_present": 4,
-"n": 16,
-"right": 15,
-"true_pos": 4
+"cand_present": 3,
+"gold_present": 1,
+"n": 14,
+"right": 12,
+"true_pos": 1
 },
 "copernicus.org|funding_statement": {
 "cand_present": 0,
-"gold_present": 1,
-"n": 16,
-"right": 15,
+"gold_present": 0,
+"n": 14,
+"right": 14,
 "true_pos": 0
 },
 "copernicus.org|license": {
-"cand_present": 16,
-"gold_present": 13,
-"n": 16,
-"right": 13,
-"true_pos": 13
+"cand_present": 14,
+"gold_present": 8,
+"n": 14,
+"right": 8,
+"true_pos": 8
 },
 "copernicus.org|pdf_url": {
 "cand_present": 9,
-"gold_present": 11,
-"n": 16,
-"right": 10,
-"true_pos": 6
+"gold_present": 7,
+"n": 14,
+"right": 4,
+"true_pos": 2
 },
 "copernicus.org|references": {
-"cand_present": 4,
-"gold_present": 3,
-"n": 16,
-"right": 15,
-"true_pos": 3
+"cand_present": 1,
+"gold_present": 2,
+"n": 14,
+"right": 13,
+"true_pos": 1
 },
 "copernicus.org|references_safe": {
-"cand_present": 4,
-"gold_present": 3,
-"n": 16,
-"right": 15,
-"true_pos": 3
+"cand_present": 1,
+"gold_present": 2,
+"n": 14,
+"right": 14,
+"true_pos": 2
 },
 "degruyterbrill.com|abstract": {
-"cand_present": 5,
-"gold_present": 5,
-"n": 31,
-"right": 31,
-"true_pos": 5
+"cand_present": 4,
+"gold_present": 4,
+"n": 25,
+"right": 24,
+"true_pos": 3
 },
 "degruyterbrill.com|acknowledgments": {
 "cand_present": 1,
 "gold_present": 1,
-"n": 31,
-"right": 31,
+"n": 25,
+"right": 25,
 "true_pos": 1
 },
 "degruyterbrill.com|affiliations": {
 "cand_present": 4,
 "gold_present": 4,
-"n": 31,
-"right": 31,
+"n": 25,
+"right": 25,
 "true_pos": 4
 },
 "degruyterbrill.com|authors": {
-"cand_present": 24,
-"gold_present": 24,
-"n": 31,
-"right": 31,
-"true_pos": 24
+"cand_present": 25,
+"gold_present": 25,
+"n": 25,
+"right": 25,
+"true_pos": 25
 },
 "degruyterbrill.com|corresponding": {
-"cand_present": 4,
-"gold_present": 4,
-"n": 31,
-"right": 31,
-"true_pos": 4
+"cand_present": 3,
+"gold_present": 1,
+"n": 25,
+"right": 23,
+"true_pos": 1
 },
 "degruyterbrill.com|funding_statement": {
 "cand_present": 0,
-"gold_present": 1,
-"n": 31,
-"right": 30,
+"gold_present": 0,
+"n": 25,
+"right": 25,
 "true_pos": 0
 },
 "degruyterbrill.com|license": {
-"cand_present": 2,
-"gold_present": 8,
-"n": 31,
-"right": 25,
-"true_pos": 2
+"cand_present": 1,
+"gold_present": 3,
+"n": 25,
+"right": 23,
+"true_pos": 1
 },
 "degruyterbrill.com|pdf_url": {
-"cand_present": 30,
-"gold_present": 9,
-"n": 31,
-"right": 10,
-"true_pos": 9
+"cand_present": 24,
+"gold_present": 4,
+"n": 25,
+"right": 5,
+"true_pos": 4
 },
 "degruyterbrill.com|references": {
 "cand_present": 0,
-"gold_present": 3,
-"n": 31,
-"right": 28,
+"gold_present": 2,
+"n": 25,
+"right": 23,
 "true_pos": 0
 },
 "degruyterbrill.com|references_safe": {
 "cand_present": 0,
+"gold_present": 2,
+"n": 25,
+"right": 25,
+"true_pos": 2
+},
+"dergipark.org.tr|abstract": {
+"cand_present": 14,
+"gold_present": 14,
+"n": 15,
+"right": 14,
+"true_pos": 13
+},
+"dergipark.org.tr|acknowledgments": {
+"cand_present": 2,
 "gold_present": 3,
-"n": 31,
-"right": 31,
-"true_pos": 3
+"n": 15,
+"right": 14,
+"true_pos": 2
+},
+"dergipark.org.tr|affiliations": {
+"cand_present": 10,
+"gold_present": 14,
+"n": 15,
+"right": 9,
+"true_pos": 8
+},
+"dergipark.org.tr|authors": {
+"cand_present": 14,
+"gold_present": 14,
+"n": 15,
+"right": 15,
+"true_pos": 14
+},
+"dergipark.org.tr|corresponding": {
+"cand_present": 10,
+"gold_present": 12,
+"n": 15,
+"right": 13,
+"true_pos": 10
+},
+"dergipark.org.tr|funding_statement": {
+"cand_present": 1,
+"gold_present": 2,
+"n": 15,
+"right": 13,
+"true_pos": 0
+},
+"dergipark.org.tr|license": {
+"cand_present": 4,
+"gold_present": 0,
+"n": 15,
+"right": 11,
+"true_pos": 0
+},
+"dergipark.org.tr|pdf_url": {
+"cand_present": 11,
+"gold_present": 11,
+"n": 15,
+"right": 15,
+"true_pos": 11
+},
+"dergipark.org.tr|references": {
+"cand_present": 10,
+"gold_present": 13,
+"n": 15,
+"right": 11,
+"true_pos": 9
+},
+"dergipark.org.tr|references_safe": {
+"cand_present": 10,
+"gold_present": 13,
+"n": 15,
+"right": 15,
+"true_pos": 13
 },
 "ekb.eg|abstract": {
 "cand_present": 11,
@@ -1073,17 +1073,17 @@
 },
 "ekb.eg|authors": {
 "cand_present": 12,
-"gold_present": 12,
+"gold_present": 13,
 "n": 15,
-"right": 15,
+"right": 14,
 "true_pos": 12
 },
 "ekb.eg|corresponding": {
-"cand_present": 6,
-"gold_present": 6,
+"cand_present": 7,
+"gold_present": 7,
 "n": 15,
 "right": 15,
-"true_pos": 6
+"true_pos": 7
 },
 "ekb.eg|funding_statement": {
 "cand_present": 0,
@@ -1103,8 +1103,8 @@
 "cand_present": 13,
 "gold_present": 13,
 "n": 15,
-"right": 15,
-"true_pos": 13
+"right": 14,
+"true_pos": 12
 },
 "ekb.eg|references": {
 "cand_present": 0,
@@ -1121,1712 +1121,1712 @@
 "true_pos": 1
 },
 "emerald.com|abstract": {
-"cand_present": 17,
-"gold_present": 16,
-"n": 20,
-"right": 19,
-"true_pos": 16
+"cand_present": 11,
+"gold_present": 12,
+"n": 15,
+"right": 14,
+"true_pos": 11
 },
 "emerald.com|acknowledgments": {
-"cand_present": 1,
-"gold_present": 1,
-"n": 20,
-"right": 20,
-"true_pos": 1
+"cand_present": 0,
+"gold_present": 0,
+"n": 15,
+"right": 15,
+"true_pos": 0
 },
 "emerald.com|affiliations": {
-"cand_present": 13,
-"gold_present": 14,
-"n": 20,
-"right": 18,
-"true_pos": 12
+"cand_present": 6,
+"gold_present": 6,
+"n": 15,
+"right": 15,
+"true_pos": 6
 },
 "emerald.com|authors": {
-"cand_present": 15,
-"gold_present": 17,
-"n": 20,
-"right": 17,
-"true_pos": 14
+"cand_present": 11,
+"gold_present": 11,
+"n": 15,
+"right": 13,
+"true_pos": 10
 },
 "emerald.com|corresponding": {
-"cand_present": 8,
-"gold_present": 9,
-"n": 20,
-"right": 19,
-"true_pos": 8
+"cand_present": 2,
+"gold_present": 3,
+"n": 15,
+"right": 14,
+"true_pos": 2
 },
 "emerald.com|funding_statement": {
 "cand_present": 0,
-"gold_present": 4,
-"n": 20,
-"right": 16,
+"gold_present": 0,
+"n": 15,
+"right": 15,
 "true_pos": 0
 },
 "emerald.com|license": {
-"cand_present": 0,
-"gold_present": 0,
-"n": 20,
-"right": 20,
-"true_pos": 0
+"cand_present": 1,
+"gold_present": 2,
+"n": 15,
+"right": 14,
+"true_pos": 1
 },
 "emerald.com|pdf_url": {
-"cand_present": 10,
-"gold_present": 10,
-"n": 20,
-"right": 20,
-"true_pos": 10
+"cand_present": 6,
+"gold_present": 6,
+"n": 15,
+"right": 15,
+"true_pos": 6
 },
 "emerald.com|references": {
 "cand_present": 0,
-"gold_present": 6,
-"n": 20,
-"right": 14,
+"gold_present": 3,
+"n": 15,
+"right": 12,
 "true_pos": 0
 },
 "emerald.com|references_safe": {
 "cand_present": 0,
-"gold_present": 6,
-"n": 20,
-"right": 20,
-"true_pos": 6
+"gold_present": 3,
+"n": 15,
+"right": 15,
+"true_pos": 3
 },
 "encodeproject.org|abstract": {
 "cand_present": 0,
-"gold_present": 10,
-"n": 11,
-"right": 1,
+"gold_present": 15,
+"n": 15,
+"right": 0,
 "true_pos": 0
 },
 "encodeproject.org|acknowledgments": {
 "cand_present": 0,
 "gold_present": 0,
-"n": 11,
-"right": 11,
+"n": 15,
+"right": 15,
 "true_pos": 0
 },
 "encodeproject.org|affiliations": {
 "cand_present": 0,
 "gold_present": 0,
-"n": 11,
-"right": 11,
+"n": 15,
+"right": 15,
 "true_pos": 0
 },
 "encodeproject.org|authors": {
 "cand_present": 0,
-"gold_present": 11,
-"n": 11,
-"right": 0,
+"gold_present": 14,
+"n": 15,
+"right": 1,
 "true_pos": 0
 },
 "encodeproject.org|corresponding": {
 "cand_present": 0,
 "gold_present": 0,
-"n": 11,
-"right": 11,
+"n": 15,
+"right": 15,
 "true_pos": 0
 },
 "encodeproject.org|funding_statement": {
 "cand_present": 0,
 "gold_present": 0,
-"n": 11,
-"right": 11,
+"n": 15,
+"right": 15,
 "true_pos": 0
 },
 "encodeproject.org|license": {
 "cand_present": 0,
-"gold_present": 11,
-"n": 11,
-"right": 0,
+"gold_present": 14,
+"n": 15,
+"right": 1,
 "true_pos": 0
 },
 "encodeproject.org|pdf_url": {
 "cand_present": 0,
 "gold_present": 0,
-"n": 11,
-"right": 11,
+"n": 15,
+"right": 15,
 "true_pos": 0
 },
 "encodeproject.org|references": {
 "cand_present": 0,
 "gold_present": 0,
-"n": 11,
-"right": 11,
+"n": 15,
+"right": 15,
 "true_pos": 0
 },
 "encodeproject.org|references_safe": {
 "cand_present": 0,
 "gold_present": 0,
-"n": 11,
-"right": 11,
+"n": 15,
+"right": 15,
 "true_pos": 0
 },
 "failure:cairn_no_aff|abstract": {
-"cand_present": 1,
-"gold_present": 2,
-"n": 11,
-"right": 10,
-"true_pos": 1
+"cand_present": 0,
+"gold_present": 0,
+"n": 14,
+"right": 14,
+"true_pos": 0
 },
 "failure:cairn_no_aff|acknowledgments": {
 "cand_present": 0,
 "gold_present": 0,
-"n": 11,
-"right": 11,
+"n": 14,
+"right": 14,
 "true_pos": 0
 },
 "failure:cairn_no_aff|affiliations": {
 "cand_present": 0,
-"gold_present": 2,
-"n": 11,
-"right": 9,
+"gold_present": 0,
+"n": 14,
+"right": 14,
 "true_pos": 0
 },
 "failure:cairn_no_aff|authors": {
-"cand_present": 8,
-"gold_present": 9,
-"n": 11,
-"right": 10,
-"true_pos": 8
+"cand_present": 12,
+"gold_present": 12,
+"n": 14,
+"right": 14,
+"true_pos": 12
 },
 "failure:cairn_no_aff|corresponding": {
 "cand_present": 0,
 "gold_present": 0,
-"n": 11,
-"right": 11,
+"n": 14,
+"right": 14,
 "true_pos": 0
 },
 "failure:cairn_no_aff|funding_statement": {
 "cand_present": 0,
 "gold_present": 0,
-"n": 11,
-"right": 11,
+"n": 14,
+"right": 14,
 "true_pos": 0
 },
 "failure:cairn_no_aff|license": {
-"cand_present": 0,
-"gold_present": 4,
-"n": 11,
-"right": 7,
-"true_pos": 0
-},
-"failure:cairn_no_aff|pdf_url": {
-"cand_present": 8,
-"gold_present": 8,
-"n": 11,
-"right": 11,
-"true_pos": 8
-},
-"failure:cairn_no_aff|references": {
-"cand_present": 1,
-"gold_present": 1,
-"n": 11,
+"cand_present": 2,
+"gold_present": 3,
+"n": 14,
 "right": 10,
 "true_pos": 0
 },
+"failure:cairn_no_aff|pdf_url": {
+"cand_present": 10,
+"gold_present": 10,
+"n": 14,
+"right": 14,
+"true_pos": 10
+},
+"failure:cairn_no_aff|references": {
+"cand_present": 0,
+"gold_present": 0,
+"n": 14,
+"right": 14,
+"true_pos": 0
+},
 "failure:cairn_no_aff|references_safe": {
-"cand_present": 1,
-"gold_present": 1,
-"n": 11,
-"right": 11,
-"true_pos": 1
+"cand_present": 0,
+"gold_present": 0,
+"n": 14,
+"right": 14,
+"true_pos": 0
 },
 "failure:degruyter_brill_no_aff|abstract": {
 "cand_present": 1,
-"gold_present": 1,
-"n": 23,
-"right": 23,
+"gold_present": 2,
+"n": 25,
+"right": 24,
 "true_pos": 1
 },
 "failure:degruyter_brill_no_aff|acknowledgments": {
 "cand_present": 0,
 "gold_present": 0,
-"n": 23,
-"right": 23,
+"n": 25,
+"right": 25,
 "true_pos": 0
 },
 "failure:degruyter_brill_no_aff|affiliations": {
 "cand_present": 1,
-"gold_present": 2,
-"n": 23,
-"right": 22,
+"gold_present": 1,
+"n": 25,
+"right": 25,
 "true_pos": 1
 },
 "failure:degruyter_brill_no_aff|authors": {
 "cand_present": 16,
-"gold_present": 17,
-"n": 23,
+"gold_present": 19,
+"n": 25,
 "right": 22,
 "true_pos": 16
 },
 "failure:degruyter_brill_no_aff|corresponding": {
-"cand_present": 1,
-"gold_present": 1,
-"n": 23,
-"right": 23,
-"true_pos": 1
+"cand_present": 0,
+"gold_present": 0,
+"n": 25,
+"right": 25,
+"true_pos": 0
 },
 "failure:degruyter_brill_no_aff|funding_statement": {
 "cand_present": 0,
 "gold_present": 0,
-"n": 23,
-"right": 23,
+"n": 25,
+"right": 25,
 "true_pos": 0
 },
 "failure:degruyter_brill_no_aff|license": {
-"cand_present": 1,
-"gold_present": 4,
-"n": 23,
+"cand_present": 0,
+"gold_present": 5,
+"n": 25,
 "right": 20,
-"true_pos": 1
+"true_pos": 0
 },
 "failure:degruyter_brill_no_aff|pdf_url": {
-"cand_present": 20,
-"gold_present": 7,
-"n": 23,
-"right": 10,
-"true_pos": 7
+"cand_present": 21,
+"gold_present": 10,
+"n": 25,
+"right": 14,
+"true_pos": 10
 },
 "failure:degruyter_brill_no_aff|references": {
 "cand_present": 0,
-"gold_present": 1,
-"n": 23,
-"right": 22,
+"gold_present": 0,
+"n": 25,
+"right": 25,
 "true_pos": 0
 },
 "failure:degruyter_brill_no_aff|references_safe": {
 "cand_present": 0,
-"gold_present": 1,
-"n": 23,
-"right": 23,
-"true_pos": 1
+"gold_present": 0,
+"n": 25,
+"right": 25,
+"true_pos": 0
 },
 "failure:jstor_any|abstract": {
-"cand_present": 2,
-"gold_present": 2,
-"n": 12,
-"right": 12,
-"true_pos": 2
+"cand_present": 1,
+"gold_present": 1,
+"n": 15,
+"right": 15,
+"true_pos": 1
 },
 "failure:jstor_any|acknowledgments": {
 "cand_present": 0,
 "gold_present": 0,
-"n": 12,
-"right": 12,
+"n": 15,
+"right": 15,
 "true_pos": 0
 },
 "failure:jstor_any|affiliations": {
 "cand_present": 1,
 "gold_present": 1,
-"n": 12,
-"right": 12,
+"n": 15,
+"right": 15,
 "true_pos": 1
 },
 "failure:jstor_any|authors": {
-"cand_present": 4,
-"gold_present": 5,
-"n": 12,
-"right": 10,
-"true_pos": 3
+"cand_present": 2,
+"gold_present": 2,
+"n": 15,
+"right": 15,
+"true_pos": 2
 },
 "failure:jstor_any|corresponding": {
 "cand_present": 0,
 "gold_present": 0,
-"n": 12,
-"right": 12,
+"n": 15,
+"right": 15,
 "true_pos": 0
 },
 "failure:jstor_any|funding_statement": {
 "cand_present": 0,
 "gold_present": 0,
-"n": 12,
-"right": 12,
+"n": 15,
+"right": 15,
 "true_pos": 0
 },
 "failure:jstor_any|license": {
 "cand_present": 0,
-"gold_present": 2,
-"n": 12,
-"right": 10,
+"gold_present": 0,
+"n": 15,
+"right": 15,
 "true_pos": 0
 },
 "failure:jstor_any|pdf_url": {
-"cand_present": 3,
-"gold_present": 9,
-"n": 12,
-"right": 6,
-"true_pos": 3
-},
-"failure:jstor_any|references": {
-"cand_present": 0,
-"gold_present": 0,
-"n": 12,
-"right": 12,
-"true_pos": 0
-},
-"failure:jstor_any|references_safe": {
-"cand_present": 0,
-"gold_present": 0,
-"n": 12,
-"right": 12,
-"true_pos": 0
-},
-"failure:oup_no_authors|abstract": {
-"cand_present": 0,
-"gold_present": 1,
-"n": 18,
-"right": 17,
-"true_pos": 0
-},
-"failure:oup_no_authors|acknowledgments": {
-"cand_present": 0,
-"gold_present": 0,
-"n": 18,
-"right": 18,
-"true_pos": 0
-},
-"failure:oup_no_authors|affiliations": {
-"cand_present": 0,
-"gold_present": 0,
-"n": 18,
-"right": 18,
-"true_pos": 0
-},
-"failure:oup_no_authors|authors": {
-"cand_present": 0,
-"gold_present": 1,
-"n": 18,
-"right": 17,
-"true_pos": 0
-},
-"failure:oup_no_authors|corresponding": {
-"cand_present": 0,
-"gold_present": 0,
-"n": 18,
-"right": 18,
-"true_pos": 0
-},
-"failure:oup_no_authors|funding_statement": {
-"cand_present": 0,
-"gold_present": 0,
-"n": 18,
-"right": 18,
-"true_pos": 0
-},
-"failure:oup_no_authors|license": {
 "cand_present": 1,
-"gold_present": 3,
-"n": 18,
-"right": 16,
-"true_pos": 1
-},
-"failure:oup_no_authors|pdf_url": {
-"cand_present": 3,
-"gold_present": 3,
-"n": 18,
-"right": 18,
-"true_pos": 3
-},
-"failure:oup_no_authors|references": {
-"cand_present": 0,
-"gold_present": 0,
-"n": 18,
-"right": 18,
-"true_pos": 0
-},
-"failure:oup_no_authors|references_safe": {
-"cand_present": 0,
-"gold_present": 0,
-"n": 18,
-"right": 18,
-"true_pos": 0
-},
-"failure:sd_authors_no_aff|abstract": {
-"cand_present": 8,
-"gold_present": 7,
-"n": 19,
-"right": 16,
-"true_pos": 6
-},
-"failure:sd_authors_no_aff|acknowledgments": {
-"cand_present": 1,
-"gold_present": 1,
-"n": 19,
-"right": 19,
-"true_pos": 1
-},
-"failure:sd_authors_no_aff|affiliations": {
-"cand_present": 1,
-"gold_present": 3,
-"n": 19,
-"right": 17,
-"true_pos": 1
-},
-"failure:sd_authors_no_aff|authors": {
-"cand_present": 19,
-"gold_present": 19,
-"n": 19,
-"right": 19,
-"true_pos": 19
-},
-"failure:sd_authors_no_aff|corresponding": {
-"cand_present": 2,
-"gold_present": 4,
-"n": 19,
-"right": 15,
-"true_pos": 1
-},
-"failure:sd_authors_no_aff|funding_statement": {
-"cand_present": 1,
-"gold_present": 1,
-"n": 19,
-"right": 19,
-"true_pos": 1
-},
-"failure:sd_authors_no_aff|license": {
-"cand_present": 4,
-"gold_present": 4,
-"n": 19,
-"right": 19,
-"true_pos": 4
-},
-"failure:sd_authors_no_aff|pdf_url": {
-"cand_present": 19,
-"gold_present": 6,
-"n": 19,
-"right": 4,
-"true_pos": 4
-},
-"failure:sd_authors_no_aff|references": {
-"cand_present": 0,
-"gold_present": 2,
-"n": 19,
-"right": 17,
-"true_pos": 0
-},
-"failure:sd_authors_no_aff|references_safe": {
-"cand_present": 0,
-"gold_present": 2,
-"n": 19,
-"right": 19,
-"true_pos": 2
-},
-"failure:sd_no_authors|abstract": {
-"cand_present": 4,
-"gold_present": 5,
-"n": 33,
-"right": 32,
-"true_pos": 4
-},
-"failure:sd_no_authors|acknowledgments": {
-"cand_present": 1,
-"gold_present": 1,
-"n": 33,
-"right": 33,
-"true_pos": 1
-},
-"failure:sd_no_authors|affiliations": {
-"cand_present": 4,
-"gold_present": 5,
-"n": 33,
-"right": 31,
-"true_pos": 3
-},
-"failure:sd_no_authors|authors": {
-"cand_present": 5,
-"gold_present": 7,
-"n": 33,
-"right": 30,
-"true_pos": 4
-},
-"failure:sd_no_authors|corresponding": {
-"cand_present": 3,
-"gold_present": 3,
-"n": 33,
-"right": 32,
-"true_pos": 2
-},
-"failure:sd_no_authors|funding_statement": {
-"cand_present": 1,
-"gold_present": 2,
-"n": 33,
-"right": 32,
-"true_pos": 1
-},
-"failure:sd_no_authors|license": {
-"cand_present": 1,
-"gold_present": 2,
-"n": 33,
-"right": 32,
-"true_pos": 1
-},
-"failure:sd_no_authors|pdf_url": {
-"cand_present": 15,
-"gold_present": 6,
-"n": 33,
-"right": 22,
-"true_pos": 4
-},
-"failure:sd_no_authors|references": {
-"cand_present": 0,
-"gold_present": 2,
-"n": 33,
-"right": 31,
-"true_pos": 0
-},
-"failure:sd_no_authors|references_safe": {
-"cand_present": 0,
-"gold_present": 2,
-"n": 33,
-"right": 33,
-"true_pos": 2
-},
-"failure:springer_no_corresp|abstract": {
-"cand_present": 12,
-"gold_present": 8,
-"n": 15,
-"right": 11,
-"true_pos": 8
-},
-"failure:springer_no_corresp|acknowledgments": {
-"cand_present": 2,
-"gold_present": 2,
-"n": 15,
-"right": 15,
-"true_pos": 2
-},
-"failure:springer_no_corresp|affiliations": {
-"cand_present": 13,
-"gold_present": 12,
-"n": 15,
-"right": 14,
-"true_pos": 12
-},
-"failure:springer_no_corresp|authors": {
-"cand_present": 14,
-"gold_present": 14,
-"n": 15,
-"right": 15,
-"true_pos": 14
-},
-"failure:springer_no_corresp|corresponding": {
-"cand_present": 5,
-"gold_present": 5,
-"n": 15,
-"right": 15,
-"true_pos": 5
-},
-"failure:springer_no_corresp|funding_statement": {
-"cand_present": 1,
-"gold_present": 2,
-"n": 15,
-"right": 14,
-"true_pos": 1
-},
-"failure:springer_no_corresp|license": {
-"cand_present": 0,
-"gold_present": 0,
-"n": 15,
-"right": 15,
-"true_pos": 0
-},
-"failure:springer_no_corresp|pdf_url": {
-"cand_present": 15,
-"gold_present": 15,
-"n": 15,
-"right": 15,
-"true_pos": 15
-},
-"failure:springer_no_corresp|references": {
-"cand_present": 9,
-"gold_present": 12,
-"n": 15,
-"right": 11,
-"true_pos": 8
-},
-"failure:springer_no_corresp|references_safe": {
-"cand_present": 9,
-"gold_present": 12,
-"n": 15,
-"right": 15,
-"true_pos": 12
-},
-"failure:tandf_short_abstract|abstract": {
-"cand_present": 7,
-"gold_present": 4,
-"n": 25,
-"right": 22,
-"true_pos": 4
-},
-"failure:tandf_short_abstract|acknowledgments": {
-"cand_present": 0,
-"gold_present": 0,
-"n": 25,
-"right": 25,
-"true_pos": 0
-},
-"failure:tandf_short_abstract|affiliations": {
-"cand_present": 15,
-"gold_present": 14,
-"n": 25,
-"right": 24,
-"true_pos": 14
-},
-"failure:tandf_short_abstract|authors": {
-"cand_present": 19,
-"gold_present": 19,
-"n": 25,
-"right": 25,
-"true_pos": 19
-},
-"failure:tandf_short_abstract|corresponding": {
-"cand_present": 8,
-"gold_present": 8,
-"n": 25,
-"right": 25,
-"true_pos": 8
-},
-"failure:tandf_short_abstract|funding_statement": {
-"cand_present": 1,
-"gold_present": 1,
-"n": 25,
-"right": 25,
-"true_pos": 1
-},
-"failure:tandf_short_abstract|license": {
-"cand_present": 0,
-"gold_present": 4,
-"n": 25,
-"right": 21,
-"true_pos": 0
-},
-"failure:tandf_short_abstract|pdf_url": {
-"cand_present": 25,
-"gold_present": 13,
-"n": 25,
-"right": 4,
-"true_pos": 4
-},
-"failure:tandf_short_abstract|references": {
-"cand_present": 2,
-"gold_present": 3,
-"n": 25,
-"right": 24,
-"true_pos": 2
-},
-"failure:tandf_short_abstract|references_safe": {
-"cand_present": 2,
-"gold_present": 3,
-"n": 25,
-"right": 25,
-"true_pos": 3
-},
-"failure:taylorfrancis_no_aff|abstract": {
-"cand_present": 6,
-"gold_present": 6,
-"n": 11,
-"right": 11,
-"true_pos": 6
-},
-"failure:taylorfrancis_no_aff|acknowledgments": {
-"cand_present": 0,
-"gold_present": 0,
-"n": 11,
-"right": 11,
-"true_pos": 0
-},
-"failure:taylorfrancis_no_aff|affiliations": {
-"cand_present": 0,
-"gold_present": 0,
-"n": 11,
-"right": 11,
-"true_pos": 0
-},
-"failure:taylorfrancis_no_aff|authors": {
-"cand_present": 11,
-"gold_present": 11,
-"n": 11,
-"right": 11,
-"true_pos": 11
-},
-"failure:taylorfrancis_no_aff|corresponding": {
-"cand_present": 0,
-"gold_present": 0,
-"n": 11,
-"right": 11,
-"true_pos": 0
-},
-"failure:taylorfrancis_no_aff|funding_statement": {
-"cand_present": 0,
-"gold_present": 0,
-"n": 11,
-"right": 11,
-"true_pos": 0
-},
-"failure:taylorfrancis_no_aff|license": {
-"cand_present": 0,
-"gold_present": 0,
-"n": 11,
-"right": 11,
-"true_pos": 0
-},
-"failure:taylorfrancis_no_aff|pdf_url": {
-"cand_present": 7,
-"gold_present": 7,
-"n": 11,
-"right": 11,
-"true_pos": 7
-},
-"failure:taylorfrancis_no_aff|references": {
-"cand_present": 0,
-"gold_present": 0,
-"n": 11,
-"right": 11,
-"true_pos": 0
-},
-"failure:taylorfrancis_no_aff|references_safe": {
-"cand_present": 0,
-"gold_present": 0,
-"n": 11,
-"right": 11,
-"true_pos": 0
-},
-"figshare.com|abstract": {
-"cand_present": 4,
-"gold_present": 8,
-"n": 10,
-"right": 6,
-"true_pos": 4
-},
-"figshare.com|acknowledgments": {
-"cand_present": 0,
-"gold_present": 0,
-"n": 10,
-"right": 10,
-"true_pos": 0
-},
-"figshare.com|affiliations": {
-"cand_present": 0,
-"gold_present": 0,
-"n": 10,
-"right": 10,
-"true_pos": 0
-},
-"figshare.com|authors": {
-"cand_present": 10,
-"gold_present": 10,
-"n": 10,
-"right": 9,
-"true_pos": 9
-},
-"figshare.com|corresponding": {
-"cand_present": 0,
-"gold_present": 0,
-"n": 10,
-"right": 10,
-"true_pos": 0
-},
-"figshare.com|funding_statement": {
-"cand_present": 1,
-"gold_present": 2,
-"n": 10,
-"right": 9,
-"true_pos": 1
-},
-"figshare.com|license": {
-"cand_present": 8,
-"gold_present": 8,
-"n": 10,
-"right": 10,
-"true_pos": 8
-},
-"figshare.com|pdf_url": {
-"cand_present": 8,
-"gold_present": 3,
-"n": 10,
-"right": 5,
-"true_pos": 3
-},
-"figshare.com|references": {
-"cand_present": 0,
-"gold_present": 1,
-"n": 10,
-"right": 9,
-"true_pos": 0
-},
-"figshare.com|references_safe": {
-"cand_present": 0,
-"gold_present": 1,
-"n": 10,
-"right": 10,
-"true_pos": 1
-},
-"frontiersin.org|abstract": {
-"cand_present": 13,
-"gold_present": 14,
-"n": 15,
-"right": 13,
-"true_pos": 12
-},
-"frontiersin.org|acknowledgments": {
-"cand_present": 8,
-"gold_present": 8,
-"n": 15,
-"right": 15,
-"true_pos": 8
-},
-"frontiersin.org|affiliations": {
-"cand_present": 13,
-"gold_present": 15,
-"n": 15,
-"right": 13,
-"true_pos": 13
-},
-"frontiersin.org|authors": {
-"cand_present": 13,
-"gold_present": 15,
-"n": 15,
-"right": 13,
-"true_pos": 13
-},
-"frontiersin.org|corresponding": {
-"cand_present": 13,
-"gold_present": 13,
-"n": 15,
-"right": 15,
-"true_pos": 13
-},
-"frontiersin.org|funding_statement": {
-"cand_present": 13,
-"gold_present": 13,
-"n": 15,
-"right": 15,
-"true_pos": 13
-},
-"frontiersin.org|license": {
-"cand_present": 15,
-"gold_present": 15,
-"n": 15,
-"right": 15,
-"true_pos": 15
-},
-"frontiersin.org|pdf_url": {
-"cand_present": 15,
-"gold_present": 15,
-"n": 15,
-"right": 15,
-"true_pos": 15
-},
-"frontiersin.org|references": {
-"cand_present": 0,
 "gold_present": 13,
 "n": 15,
 "right": 2,
 "true_pos": 0
 },
-"frontiersin.org|references_safe": {
+"failure:jstor_any|references": {
 "cand_present": 0,
-"gold_present": 13,
+"gold_present": 0,
 "n": 15,
 "right": 15,
+"true_pos": 0
+},
+"failure:jstor_any|references_safe": {
+"cand_present": 0,
+"gold_present": 0,
+"n": 15,
+"right": 15,
+"true_pos": 0
+},
+"failure:oup_no_authors|abstract": {
+"cand_present": 1,
+"gold_present": 1,
+"n": 20,
+"right": 18,
+"true_pos": 0
+},
+"failure:oup_no_authors|acknowledgments": {
+"cand_present": 0,
+"gold_present": 0,
+"n": 20,
+"right": 20,
+"true_pos": 0
+},
+"failure:oup_no_authors|affiliations": {
+"cand_present": 0,
+"gold_present": 1,
+"n": 20,
+"right": 19,
+"true_pos": 0
+},
+"failure:oup_no_authors|authors": {
+"cand_present": 1,
+"gold_present": 2,
+"n": 20,
+"right": 19,
+"true_pos": 1
+},
+"failure:oup_no_authors|corresponding": {
+"cand_present": 0,
+"gold_present": 0,
+"n": 20,
+"right": 20,
+"true_pos": 0
+},
+"failure:oup_no_authors|funding_statement": {
+"cand_present": 0,
+"gold_present": 0,
+"n": 20,
+"right": 20,
+"true_pos": 0
+},
+"failure:oup_no_authors|license": {
+"cand_present": 0,
+"gold_present": 0,
+"n": 20,
+"right": 20,
+"true_pos": 0
+},
+"failure:oup_no_authors|pdf_url": {
+"cand_present": 3,
+"gold_present": 3,
+"n": 20,
+"right": 20,
+"true_pos": 3
+},
+"failure:oup_no_authors|references": {
+"cand_present": 0,
+"gold_present": 0,
+"n": 20,
+"right": 20,
+"true_pos": 0
+},
+"failure:oup_no_authors|references_safe": {
+"cand_present": 0,
+"gold_present": 0,
+"n": 20,
+"right": 20,
+"true_pos": 0
+},
+"failure:sd_authors_no_aff|abstract": {
+"cand_present": 5,
+"gold_present": 4,
+"n": 20,
+"right": 19,
+"true_pos": 4
+},
+"failure:sd_authors_no_aff|acknowledgments": {
+"cand_present": 0,
+"gold_present": 0,
+"n": 20,
+"right": 20,
+"true_pos": 0
+},
+"failure:sd_authors_no_aff|affiliations": {
+"cand_present": 0,
+"gold_present": 0,
+"n": 20,
+"right": 20,
+"true_pos": 0
+},
+"failure:sd_authors_no_aff|authors": {
+"cand_present": 20,
+"gold_present": 20,
+"n": 20,
+"right": 19,
+"true_pos": 19
+},
+"failure:sd_authors_no_aff|corresponding": {
+"cand_present": 3,
+"gold_present": 1,
+"n": 20,
+"right": 16,
+"true_pos": 0
+},
+"failure:sd_authors_no_aff|funding_statement": {
+"cand_present": 1,
+"gold_present": 1,
+"n": 20,
+"right": 20,
+"true_pos": 1
+},
+"failure:sd_authors_no_aff|license": {
+"cand_present": 1,
+"gold_present": 1,
+"n": 20,
+"right": 20,
+"true_pos": 1
+},
+"failure:sd_authors_no_aff|pdf_url": {
+"cand_present": 20,
+"gold_present": 7,
+"n": 20,
+"right": 6,
+"true_pos": 6
+},
+"failure:sd_authors_no_aff|references": {
+"cand_present": 0,
+"gold_present": 0,
+"n": 20,
+"right": 20,
+"true_pos": 0
+},
+"failure:sd_authors_no_aff|references_safe": {
+"cand_present": 0,
+"gold_present": 0,
+"n": 20,
+"right": 20,
+"true_pos": 0
+},
+"failure:sd_no_authors|abstract": {
+"cand_present": 1,
+"gold_present": 2,
+"n": 25,
+"right": 24,
+"true_pos": 1
+},
+"failure:sd_no_authors|acknowledgments": {
+"cand_present": 1,
+"gold_present": 2,
+"n": 25,
+"right": 24,
+"true_pos": 1
+},
+"failure:sd_no_authors|affiliations": {
+"cand_present": 0,
+"gold_present": 2,
+"n": 25,
+"right": 23,
+"true_pos": 0
+},
+"failure:sd_no_authors|authors": {
+"cand_present": 1,
+"gold_present": 3,
+"n": 25,
+"right": 23,
+"true_pos": 1
+},
+"failure:sd_no_authors|corresponding": {
+"cand_present": 1,
+"gold_present": 1,
+"n": 25,
+"right": 23,
+"true_pos": 0
+},
+"failure:sd_no_authors|funding_statement": {
+"cand_present": 0,
+"gold_present": 0,
+"n": 25,
+"right": 25,
+"true_pos": 0
+},
+"failure:sd_no_authors|license": {
+"cand_present": 2,
+"gold_present": 7,
+"n": 25,
+"right": 20,
+"true_pos": 2
+},
+"failure:sd_no_authors|pdf_url": {
+"cand_present": 15,
+"gold_present": 9,
+"n": 25,
+"right": 12,
+"true_pos": 2
+},
+"failure:sd_no_authors|references": {
+"cand_present": 0,
+"gold_present": 1,
+"n": 25,
+"right": 24,
+"true_pos": 0
+},
+"failure:sd_no_authors|references_safe": {
+"cand_present": 0,
+"gold_present": 1,
+"n": 25,
+"right": 25,
+"true_pos": 1
+},
+"failure:springer_no_corresp|abstract": {
+"cand_present": 13,
+"gold_present": 13,
+"n": 20,
+"right": 19,
+"true_pos": 12
+},
+"failure:springer_no_corresp|acknowledgments": {
+"cand_present": 1,
+"gold_present": 1,
+"n": 20,
+"right": 20,
+"true_pos": 1
+},
+"failure:springer_no_corresp|affiliations": {
+"cand_present": 17,
+"gold_present": 17,
+"n": 20,
+"right": 19,
+"true_pos": 16
+},
+"failure:springer_no_corresp|authors": {
+"cand_present": 20,
+"gold_present": 20,
+"n": 20,
+"right": 19,
+"true_pos": 19
+},
+"failure:springer_no_corresp|corresponding": {
+"cand_present": 1,
+"gold_present": 2,
+"n": 20,
+"right": 19,
+"true_pos": 1
+},
+"failure:springer_no_corresp|funding_statement": {
+"cand_present": 1,
+"gold_present": 2,
+"n": 20,
+"right": 19,
+"true_pos": 1
+},
+"failure:springer_no_corresp|license": {
+"cand_present": 1,
+"gold_present": 1,
+"n": 20,
+"right": 20,
+"true_pos": 1
+},
+"failure:springer_no_corresp|pdf_url": {
+"cand_present": 20,
+"gold_present": 20,
+"n": 20,
+"right": 20,
+"true_pos": 20
+},
+"failure:springer_no_corresp|references": {
+"cand_present": 13,
+"gold_present": 13,
+"n": 20,
+"right": 20,
 "true_pos": 13
+},
+"failure:springer_no_corresp|references_safe": {
+"cand_present": 13,
+"gold_present": 13,
+"n": 20,
+"right": 20,
+"true_pos": 13
+},
+"failure:tandf_short_abstract|abstract": {
+"cand_present": 20,
+"gold_present": 15,
+"n": 20,
+"right": 15,
+"true_pos": 15
+},
+"failure:tandf_short_abstract|acknowledgments": {
+"cand_present": 1,
+"gold_present": 1,
+"n": 20,
+"right": 20,
+"true_pos": 1
+},
+"failure:tandf_short_abstract|affiliations": {
+"cand_present": 10,
+"gold_present": 10,
+"n": 20,
+"right": 20,
+"true_pos": 10
+},
+"failure:tandf_short_abstract|authors": {
+"cand_present": 15,
+"gold_present": 15,
+"n": 20,
+"right": 20,
+"true_pos": 15
+},
+"failure:tandf_short_abstract|corresponding": {
+"cand_present": 2,
+"gold_present": 2,
+"n": 20,
+"right": 20,
+"true_pos": 2
+},
+"failure:tandf_short_abstract|funding_statement": {
+"cand_present": 0,
+"gold_present": 0,
+"n": 20,
+"right": 20,
+"true_pos": 0
+},
+"failure:tandf_short_abstract|license": {
+"cand_present": 0,
+"gold_present": 1,
+"n": 20,
+"right": 19,
+"true_pos": 0
+},
+"failure:tandf_short_abstract|pdf_url": {
+"cand_present": 20,
+"gold_present": 15,
+"n": 20,
+"right": 1,
+"true_pos": 1
+},
+"failure:tandf_short_abstract|references": {
+"cand_present": 0,
+"gold_present": 0,
+"n": 20,
+"right": 20,
+"true_pos": 0
+},
+"failure:tandf_short_abstract|references_safe": {
+"cand_present": 0,
+"gold_present": 0,
+"n": 20,
+"right": 20,
+"true_pos": 0
+},
+"failure:taylorfrancis_no_aff|abstract": {
+"cand_present": 8,
+"gold_present": 7,
+"n": 15,
+"right": 14,
+"true_pos": 7
+},
+"failure:taylorfrancis_no_aff|acknowledgments": {
+"cand_present": 0,
+"gold_present": 0,
+"n": 15,
+"right": 15,
+"true_pos": 0
+},
+"failure:taylorfrancis_no_aff|affiliations": {
+"cand_present": 0,
+"gold_present": 0,
+"n": 15,
+"right": 15,
+"true_pos": 0
+},
+"failure:taylorfrancis_no_aff|authors": {
+"cand_present": 10,
+"gold_present": 11,
+"n": 15,
+"right": 14,
+"true_pos": 10
+},
+"failure:taylorfrancis_no_aff|corresponding": {
+"cand_present": 0,
+"gold_present": 0,
+"n": 15,
+"right": 15,
+"true_pos": 0
+},
+"failure:taylorfrancis_no_aff|funding_statement": {
+"cand_present": 0,
+"gold_present": 0,
+"n": 15,
+"right": 15,
+"true_pos": 0
+},
+"failure:taylorfrancis_no_aff|license": {
+"cand_present": 1,
+"gold_present": 1,
+"n": 15,
+"right": 15,
+"true_pos": 1
+},
+"failure:taylorfrancis_no_aff|pdf_url": {
+"cand_present": 4,
+"gold_present": 4,
+"n": 15,
+"right": 15,
+"true_pos": 4
+},
+"failure:taylorfrancis_no_aff|references": {
+"cand_present": 0,
+"gold_present": 0,
+"n": 15,
+"right": 15,
+"true_pos": 0
+},
+"failure:taylorfrancis_no_aff|references_safe": {
+"cand_present": 0,
+"gold_present": 0,
+"n": 15,
+"right": 15,
+"true_pos": 0
+},
+"figshare.com|abstract": {
+"cand_present": 8,
+"gold_present": 12,
+"n": 14,
+"right": 9,
+"true_pos": 7
+},
+"figshare.com|acknowledgments": {
+"cand_present": 1,
+"gold_present": 1,
+"n": 14,
+"right": 14,
+"true_pos": 1
+},
+"figshare.com|affiliations": {
+"cand_present": 3,
+"gold_present": 3,
+"n": 14,
+"right": 14,
+"true_pos": 3
+},
+"figshare.com|authors": {
+"cand_present": 13,
+"gold_present": 13,
+"n": 14,
+"right": 12,
+"true_pos": 11
+},
+"figshare.com|corresponding": {
+"cand_present": 0,
+"gold_present": 1,
+"n": 14,
+"right": 13,
+"true_pos": 0
+},
+"figshare.com|funding_statement": {
+"cand_present": 3,
+"gold_present": 4,
+"n": 14,
+"right": 13,
+"true_pos": 3
+},
+"figshare.com|license": {
+"cand_present": 8,
+"gold_present": 10,
+"n": 14,
+"right": 12,
+"true_pos": 8
+},
+"figshare.com|pdf_url": {
+"cand_present": 10,
+"gold_present": 7,
+"n": 14,
+"right": 11,
+"true_pos": 7
+},
+"figshare.com|references": {
+"cand_present": 0,
+"gold_present": 1,
+"n": 14,
+"right": 13,
+"true_pos": 0
+},
+"figshare.com|references_safe": {
+"cand_present": 0,
+"gold_present": 1,
+"n": 14,
+"right": 14,
+"true_pos": 1
+},
+"frontiersin.org|abstract": {
+"cand_present": 14,
+"gold_present": 14,
+"n": 14,
+"right": 14,
+"true_pos": 14
+},
+"frontiersin.org|acknowledgments": {
+"cand_present": 8,
+"gold_present": 8,
+"n": 12,
+"right": 12,
+"true_pos": 8
+},
+"frontiersin.org|affiliations": {
+"cand_present": 14,
+"gold_present": 14,
+"n": 14,
+"right": 14,
+"true_pos": 14
+},
+"frontiersin.org|authors": {
+"cand_present": 14,
+"gold_present": 14,
+"n": 14,
+"right": 14,
+"true_pos": 14
+},
+"frontiersin.org|corresponding": {
+"cand_present": 14,
+"gold_present": 14,
+"n": 14,
+"right": 14,
+"true_pos": 14
+},
+"frontiersin.org|funding_statement": {
+"cand_present": 10,
+"gold_present": 10,
+"n": 12,
+"right": 12,
+"true_pos": 10
+},
+"frontiersin.org|license": {
+"cand_present": 14,
+"gold_present": 14,
+"n": 14,
+"right": 14,
+"true_pos": 14
+},
+"frontiersin.org|pdf_url": {
+"cand_present": 14,
+"gold_present": 14,
+"n": 14,
+"right": 14,
+"true_pos": 14
+},
+"frontiersin.org|references": {
+"cand_present": 0,
+"gold_present": 12,
+"n": 12,
+"right": 0,
+"true_pos": 0
+},
+"frontiersin.org|references_safe": {
+"cand_present": 0,
+"gold_present": 12,
+"n": 12,
+"right": 12,
+"true_pos": 12
 },
 "ieee.org|abstract": {
 "cand_present": 23,
-"gold_present": 23,
-"n": 26,
-"right": 26,
-"true_pos": 23
+"gold_present": 22,
+"n": 25,
+"right": 24,
+"true_pos": 22
 },
 "ieee.org|acknowledgments": {
 "cand_present": 0,
 "gold_present": 0,
-"n": 26,
-"right": 26,
+"n": 25,
+"right": 25,
 "true_pos": 0
 },
 "ieee.org|affiliations": {
-"cand_present": 24,
-"gold_present": 24,
-"n": 26,
-"right": 26,
-"true_pos": 24
+"cand_present": 21,
+"gold_present": 21,
+"n": 25,
+"right": 25,
+"true_pos": 21
 },
 "ieee.org|authors": {
-"cand_present": 24,
-"gold_present": 24,
-"n": 26,
-"right": 26,
-"true_pos": 24
+"cand_present": 22,
+"gold_present": 22,
+"n": 25,
+"right": 25,
+"true_pos": 22
 },
 "ieee.org|corresponding": {
 "cand_present": 0,
 "gold_present": 0,
-"n": 26,
-"right": 26,
+"n": 25,
+"right": 25,
 "true_pos": 0
 },
 "ieee.org|funding_statement": {
 "cand_present": 0,
 "gold_present": 0,
-"n": 26,
-"right": 26,
+"n": 25,
+"right": 25,
 "true_pos": 0
 },
 "ieee.org|license": {
-"cand_present": 5,
-"gold_present": 7,
-"n": 26,
+"cand_present": 1,
+"gold_present": 2,
+"n": 25,
 "right": 24,
-"true_pos": 5
+"true_pos": 1
 },
 "ieee.org|pdf_url": {
-"cand_present": 0,
-"gold_present": 26,
-"n": 26,
-"right": 0,
-"true_pos": 0
+"cand_present": 1,
+"gold_present": 25,
+"n": 25,
+"right": 1,
+"true_pos": 1
 },
 "ieee.org|references": {
 "cand_present": 0,
 "gold_present": 0,
-"n": 26,
-"right": 26,
+"n": 25,
+"right": 25,
 "true_pos": 0
 },
 "ieee.org|references_safe": {
 "cand_present": 0,
 "gold_present": 0,
-"n": 26,
-"right": 26,
+"n": 25,
+"right": 25,
 "true_pos": 0
 },
 "inlibra.com|abstract": {
-"cand_present": 0,
-"gold_present": 1,
-"n": 10,
-"right": 9,
-"true_pos": 0
+"cand_present": 1,
+"gold_present": 2,
+"n": 8,
+"right": 7,
+"true_pos": 1
 },
 "inlibra.com|acknowledgments": {
 "cand_present": 0,
 "gold_present": 0,
-"n": 10,
-"right": 10,
+"n": 8,
+"right": 8,
 "true_pos": 0
 },
 "inlibra.com|affiliations": {
 "cand_present": 0,
 "gold_present": 0,
-"n": 10,
-"right": 10,
+"n": 8,
+"right": 8,
 "true_pos": 0
 },
 "inlibra.com|authors": {
-"cand_present": 1,
-"gold_present": 8,
-"n": 10,
-"right": 3,
-"true_pos": 1
+"cand_present": 4,
+"gold_present": 7,
+"n": 8,
+"right": 4,
+"true_pos": 3
 },
 "inlibra.com|corresponding": {
 "cand_present": 0,
 "gold_present": 0,
-"n": 10,
-"right": 10,
+"n": 8,
+"right": 8,
 "true_pos": 0
 },
 "inlibra.com|funding_statement": {
 "cand_present": 0,
 "gold_present": 0,
-"n": 10,
-"right": 10,
+"n": 8,
+"right": 8,
 "true_pos": 0
 },
 "inlibra.com|license": {
 "cand_present": 0,
 "gold_present": 0,
-"n": 10,
-"right": 10,
+"n": 8,
+"right": 8,
 "true_pos": 0
 },
 "inlibra.com|pdf_url": {
-"cand_present": 4,
-"gold_present": 1,
-"n": 10,
-"right": 7,
-"true_pos": 1
+"cand_present": 5,
+"gold_present": 2,
+"n": 8,
+"right": 5,
+"true_pos": 2
 },
 "inlibra.com|references": {
 "cand_present": 0,
 "gold_present": 0,
-"n": 10,
-"right": 10,
+"n": 8,
+"right": 8,
 "true_pos": 0
 },
 "inlibra.com|references_safe": {
 "cand_present": 0,
 "gold_present": 0,
-"n": 10,
-"right": 10,
+"n": 8,
+"right": 8,
 "true_pos": 0
 },
 "iop.org|abstract": {
-"cand_present": 22,
-"gold_present": 22,
-"n": 26,
-"right": 22,
-"true_pos": 18
+"cand_present": 20,
+"gold_present": 20,
+"n": 25,
+"right": 20,
+"true_pos": 15
 },
 "iop.org|acknowledgments": {
-"cand_present": 2,
-"gold_present": 2,
-"n": 26,
-"right": 26,
-"true_pos": 2
+"cand_present": 3,
+"gold_present": 5,
+"n": 25,
+"right": 23,
+"true_pos": 3
 },
 "iop.org|affiliations": {
-"cand_present": 22,
-"gold_present": 22,
-"n": 26,
-"right": 25,
-"true_pos": 21
+"cand_present": 19,
+"gold_present": 21,
+"n": 25,
+"right": 23,
+"true_pos": 19
 },
 "iop.org|authors": {
 "cand_present": 22,
 "gold_present": 22,
-"n": 26,
-"right": 26,
+"n": 25,
+"right": 25,
 "true_pos": 22
 },
 "iop.org|corresponding": {
-"cand_present": 13,
-"gold_present": 13,
-"n": 26,
-"right": 20,
+"cand_present": 12,
+"gold_present": 12,
+"n": 25,
+"right": 21,
 "true_pos": 9
 },
 "iop.org|funding_statement": {
 "cand_present": 0,
 "gold_present": 0,
-"n": 26,
-"right": 26,
+"n": 25,
+"right": 25,
 "true_pos": 0
 },
 "iop.org|license": {
-"cand_present": 8,
-"gold_present": 9,
-"n": 26,
-"right": 25,
-"true_pos": 8
+"cand_present": 4,
+"gold_present": 7,
+"n": 25,
+"right": 22,
+"true_pos": 4
 },
 "iop.org|pdf_url": {
-"cand_present": 23,
-"gold_present": 22,
-"n": 26,
+"cand_present": 21,
+"gold_present": 21,
+"n": 25,
 "right": 25,
-"true_pos": 22
+"true_pos": 21
 },
 "iop.org|references": {
 "cand_present": 0,
-"gold_present": 5,
-"n": 26,
-"right": 21,
+"gold_present": 11,
+"n": 25,
+"right": 14,
 "true_pos": 0
 },
 "iop.org|references_safe": {
 "cand_present": 0,
-"gold_present": 5,
-"n": 26,
-"right": 26,
-"true_pos": 5
+"gold_present": 11,
+"n": 25,
+"right": 25,
+"true_pos": 11
 },
 "jamanetwork.com|abstract": {
-"cand_present": 8,
+"cand_present": 5,
 "gold_present": 4,
-"n": 11,
-"right": 7,
+"n": 15,
+"right": 14,
 "true_pos": 4
 },
 "jamanetwork.com|acknowledgments": {
 "cand_present": 0,
-"gold_present": 0,
-"n": 11,
-"right": 11,
+"gold_present": 1,
+"n": 15,
+"right": 14,
 "true_pos": 0
 },
 "jamanetwork.com|affiliations": {
-"cand_present": 3,
-"gold_present": 8,
-"n": 11,
-"right": 6,
-"true_pos": 3
+"cand_present": 8,
+"gold_present": 10,
+"n": 15,
+"right": 13,
+"true_pos": 8
 },
 "jamanetwork.com|authors": {
-"cand_present": 9,
-"gold_present": 9,
-"n": 11,
-"right": 11,
-"true_pos": 9
-},
-"jamanetwork.com|corresponding": {
-"cand_present": 1,
-"gold_present": 1,
-"n": 11,
-"right": 11,
-"true_pos": 1
-},
-"jamanetwork.com|funding_statement": {
-"cand_present": 0,
-"gold_present": 1,
-"n": 11,
-"right": 10,
-"true_pos": 0
-},
-"jamanetwork.com|license": {
-"cand_present": 1,
-"gold_present": 2,
-"n": 11,
-"right": 10,
-"true_pos": 1
-},
-"jamanetwork.com|pdf_url": {
 "cand_present": 11,
 "gold_present": 11,
-"n": 11,
-"right": 11,
+"n": 15,
+"right": 15,
 "true_pos": 11
+},
+"jamanetwork.com|corresponding": {
+"cand_present": 2,
+"gold_present": 2,
+"n": 15,
+"right": 15,
+"true_pos": 2
+},
+"jamanetwork.com|funding_statement": {
+"cand_present": 1,
+"gold_present": 1,
+"n": 15,
+"right": 15,
+"true_pos": 1
+},
+"jamanetwork.com|license": {
+"cand_present": 2,
+"gold_present": 2,
+"n": 15,
+"right": 15,
+"true_pos": 2
+},
+"jamanetwork.com|pdf_url": {
+"cand_present": 12,
+"gold_present": 12,
+"n": 15,
+"right": 15,
+"true_pos": 12
 },
 "jamanetwork.com|references": {
 "cand_present": 0,
-"gold_present": 7,
-"n": 11,
-"right": 4,
+"gold_present": 9,
+"n": 15,
+"right": 6,
 "true_pos": 0
 },
 "jamanetwork.com|references_safe": {
 "cand_present": 0,
-"gold_present": 7,
-"n": 11,
-"right": 11,
-"true_pos": 7
+"gold_present": 9,
+"n": 15,
+"right": 15,
+"true_pos": 9
 },
 "jhu.edu|abstract": {
-"cand_present": 0,
-"gold_present": 1,
-"n": 11,
-"right": 10,
-"true_pos": 0
+"cand_present": 3,
+"gold_present": 4,
+"n": 15,
+"right": 14,
+"true_pos": 3
 },
 "jhu.edu|acknowledgments": {
 "cand_present": 0,
 "gold_present": 0,
-"n": 11,
-"right": 11,
+"n": 15,
+"right": 15,
 "true_pos": 0
 },
 "jhu.edu|affiliations": {
-"cand_present": 1,
+"cand_present": 0,
 "gold_present": 1,
-"n": 11,
-"right": 11,
-"true_pos": 1
+"n": 15,
+"right": 14,
+"true_pos": 0
 },
 "jhu.edu|authors": {
-"cand_present": 7,
-"gold_present": 7,
-"n": 11,
-"right": 11,
-"true_pos": 7
+"cand_present": 11,
+"gold_present": 11,
+"n": 15,
+"right": 15,
+"true_pos": 11
 },
 "jhu.edu|corresponding": {
 "cand_present": 0,
 "gold_present": 0,
-"n": 11,
-"right": 11,
+"n": 15,
+"right": 15,
 "true_pos": 0
 },
 "jhu.edu|funding_statement": {
 "cand_present": 0,
 "gold_present": 0,
-"n": 11,
-"right": 11,
+"n": 15,
+"right": 15,
 "true_pos": 0
 },
 "jhu.edu|license": {
-"cand_present": 1,
-"gold_present": 1,
-"n": 11,
-"right": 11,
-"true_pos": 1
+"cand_present": 0,
+"gold_present": 0,
+"n": 15,
+"right": 15,
+"true_pos": 0
 },
 "jhu.edu|pdf_url": {
-"cand_present": 8,
-"gold_present": 8,
-"n": 11,
-"right": 11,
-"true_pos": 8
+"cand_present": 11,
+"gold_present": 11,
+"n": 15,
+"right": 15,
+"true_pos": 11
 },
 "jhu.edu|references": {
 "cand_present": 0,
-"gold_present": 1,
-"n": 11,
+"gold_present": 5,
+"n": 15,
 "right": 10,
 "true_pos": 0
 },
 "jhu.edu|references_safe": {
 "cand_present": 0,
-"gold_present": 1,
-"n": 11,
-"right": 11,
-"true_pos": 1
+"gold_present": 5,
+"n": 15,
+"right": 15,
+"true_pos": 5
 },
 "jst.go.jp|abstract": {
-"cand_present": 11,
-"gold_present": 11,
-"n": 18,
-"right": 17,
-"true_pos": 10
+"cand_present": 16,
+"gold_present": 16,
+"n": 25,
+"right": 25,
+"true_pos": 16
 },
 "jst.go.jp|acknowledgments": {
 "cand_present": 0,
 "gold_present": 0,
-"n": 18,
-"right": 18,
+"n": 25,
+"right": 25,
 "true_pos": 0
 },
 "jst.go.jp|affiliations": {
-"cand_present": 14,
-"gold_present": 15,
-"n": 18,
-"right": 17,
-"true_pos": 14
+"cand_present": 21,
+"gold_present": 21,
+"n": 25,
+"right": 21,
+"true_pos": 17
 },
 "jst.go.jp|authors": {
-"cand_present": 15,
-"gold_present": 15,
-"n": 18,
-"right": 18,
-"true_pos": 15
+"cand_present": 21,
+"gold_present": 21,
+"n": 25,
+"right": 22,
+"true_pos": 18
 },
 "jst.go.jp|corresponding": {
-"cand_present": 1,
-"gold_present": 0,
-"n": 18,
-"right": 17,
+"cand_present": 0,
+"gold_present": 1,
+"n": 25,
+"right": 24,
 "true_pos": 0
 },
 "jst.go.jp|funding_statement": {
 "cand_present": 0,
 "gold_present": 0,
-"n": 18,
-"right": 18,
+"n": 25,
+"right": 25,
 "true_pos": 0
 },
 "jst.go.jp|license": {
-"cand_present": 0,
-"gold_present": 14,
-"n": 18,
-"right": 4,
-"true_pos": 0
+"cand_present": 2,
+"gold_present": 22,
+"n": 25,
+"right": 5,
+"true_pos": 2
 },
 "jst.go.jp|pdf_url": {
-"cand_present": 17,
-"gold_present": 17,
-"n": 18,
-"right": 18,
-"true_pos": 17
+"cand_present": 22,
+"gold_present": 22,
+"n": 25,
+"right": 25,
+"true_pos": 22
 },
 "jst.go.jp|references": {
-"cand_present": 8,
-"gold_present": 9,
-"n": 18,
-"right": 17,
-"true_pos": 8
+"cand_present": 14,
+"gold_present": 15,
+"n": 25,
+"right": 24,
+"true_pos": 14
 },
 "jst.go.jp|references_safe": {
-"cand_present": 8,
-"gold_present": 9,
-"n": 18,
-"right": 18,
-"true_pos": 9
+"cand_present": 14,
+"gold_present": 15,
+"n": 25,
+"right": 25,
+"true_pos": 15
 },
 "jstor.org|abstract": {
-"cand_present": 0,
-"gold_present": 0,
-"n": 21,
-"right": 21,
-"true_pos": 0
+"cand_present": 1,
+"gold_present": 2,
+"n": 24,
+"right": 23,
+"true_pos": 1
 },
 "jstor.org|acknowledgments": {
 "cand_present": 0,
 "gold_present": 0,
-"n": 21,
-"right": 21,
+"n": 24,
+"right": 24,
 "true_pos": 0
 },
 "jstor.org|affiliations": {
-"cand_present": 0,
-"gold_present": 0,
-"n": 21,
-"right": 21,
-"true_pos": 0
+"cand_present": 1,
+"gold_present": 1,
+"n": 24,
+"right": 24,
+"true_pos": 1
 },
 "jstor.org|authors": {
 "cand_present": 3,
-"gold_present": 7,
-"n": 21,
-"right": 17,
+"gold_present": 4,
+"n": 24,
+"right": 23,
 "true_pos": 3
 },
 "jstor.org|corresponding": {
 "cand_present": 0,
 "gold_present": 0,
-"n": 21,
-"right": 21,
+"n": 24,
+"right": 24,
 "true_pos": 0
 },
 "jstor.org|funding_statement": {
 "cand_present": 0,
 "gold_present": 0,
-"n": 21,
-"right": 21,
+"n": 24,
+"right": 24,
 "true_pos": 0
 },
 "jstor.org|license": {
-"cand_present": 1,
-"gold_present": 1,
-"n": 21,
-"right": 21,
-"true_pos": 1
+"cand_present": 0,
+"gold_present": 0,
+"n": 24,
+"right": 24,
+"true_pos": 0
 },
 "jstor.org|pdf_url": {
-"cand_present": 0,
-"gold_present": 11,
-"n": 21,
+"cand_present": 3,
+"gold_present": 15,
+"n": 24,
 "right": 10,
-"true_pos": 0
+"true_pos": 2
 },
 "jstor.org|references": {
 "cand_present": 0,
 "gold_present": 0,
-"n": 21,
-"right": 21,
+"n": 24,
+"right": 24,
 "true_pos": 0
 },
 "jstor.org|references_safe": {
 "cand_present": 0,
 "gold_present": 0,
-"n": 21,
-"right": 21,
+"n": 24,
+"right": 24,
 "true_pos": 0
 },
 "karger.com|abstract": {
-"cand_present": 10,
-"gold_present": 10,
-"n": 13,
-"right": 13,
-"true_pos": 10
+"cand_present": 11,
+"gold_present": 11,
+"n": 15,
+"right": 15,
+"true_pos": 11
 },
 "karger.com|acknowledgments": {
 "cand_present": 1,
 "gold_present": 1,
-"n": 13,
-"right": 13,
+"n": 15,
+"right": 15,
 "true_pos": 1
 },
 "karger.com|affiliations": {
-"cand_present": 7,
-"gold_present": 8,
-"n": 13,
-"right": 12,
-"true_pos": 7
+"cand_present": 11,
+"gold_present": 11,
+"n": 15,
+"right": 14,
+"true_pos": 10
 },
 "karger.com|authors": {
-"cand_present": 11,
-"gold_present": 12,
-"n": 13,
-"right": 12,
-"true_pos": 11
+"cand_present": 14,
+"gold_present": 14,
+"n": 15,
+"right": 15,
+"true_pos": 14
 },
 "karger.com|corresponding": {
-"cand_present": 6,
-"gold_present": 6,
-"n": 13,
-"right": 13,
-"true_pos": 6
+"cand_present": 5,
+"gold_present": 5,
+"n": 15,
+"right": 15,
+"true_pos": 5
 },
 "karger.com|funding_statement": {
 "cand_present": 0,
 "gold_present": 0,
-"n": 13,
-"right": 13,
+"n": 15,
+"right": 15,
 "true_pos": 0
 },
 "karger.com|license": {
-"cand_present": 3,
+"cand_present": 2,
 "gold_present": 5,
-"n": 13,
-"right": 11,
-"true_pos": 3
+"n": 15,
+"right": 12,
+"true_pos": 2
 },
 "karger.com|pdf_url": {
-"cand_present": 13,
-"gold_present": 13,
-"n": 13,
-"right": 13,
-"true_pos": 13
+"cand_present": 14,
+"gold_present": 14,
+"n": 15,
+"right": 15,
+"true_pos": 14
 },
 "karger.com|references": {
 "cand_present": 2,
-"gold_present": 4,
-"n": 13,
-"right": 9,
+"gold_present": 5,
+"n": 15,
+"right": 10,
 "true_pos": 0
 },
 "karger.com|references_safe": {
 "cand_present": 2,
-"gold_present": 4,
-"n": 13,
-"right": 13,
+"gold_present": 5,
+"n": 15,
+"right": 14,
 "true_pos": 4
 },
 "lww.com|abstract": {
-"cand_present": 14,
+"cand_present": 16,
 "gold_present": 14,
-"n": 22,
-"right": 21,
+"n": 25,
+"right": 22,
 "true_pos": 13
 },
 "lww.com|acknowledgments": {
-"cand_present": 1,
-"gold_present": 3,
-"n": 22,
-"right": 20,
-"true_pos": 1
+"cand_present": 0,
+"gold_present": 0,
+"n": 25,
+"right": 25,
+"true_pos": 0
 },
 "lww.com|affiliations": {
-"cand_present": 17,
-"gold_present": 17,
-"n": 22,
-"right": 21,
-"true_pos": 16
-},
-"lww.com|authors": {
-"cand_present": 17,
-"gold_present": 17,
-"n": 22,
+"cand_present": 18,
+"gold_present": 20,
+"n": 25,
 "right": 22,
 "true_pos": 17
 },
+"lww.com|authors": {
+"cand_present": 20,
+"gold_present": 20,
+"n": 25,
+"right": 25,
+"true_pos": 20
+},
 "lww.com|corresponding": {
-"cand_present": 9,
+"cand_present": 8,
 "gold_present": 10,
-"n": 22,
-"right": 21,
-"true_pos": 9
+"n": 25,
+"right": 23,
+"true_pos": 8
 },
 "lww.com|funding_statement": {
-"cand_present": 0,
-"gold_present": 4,
-"n": 22,
-"right": 18,
-"true_pos": 0
+"cand_present": 3,
+"gold_present": 8,
+"n": 25,
+"right": 20,
+"true_pos": 3
 },
 "lww.com|license": {
-"cand_present": 8,
-"gold_present": 9,
-"n": 22,
-"right": 15,
-"true_pos": 5
+"cand_present": 3,
+"gold_present": 13,
+"n": 25,
+"right": 13,
+"true_pos": 2
 },
 "lww.com|pdf_url": {
-"cand_present": 21,
-"gold_present": 17,
-"n": 22,
-"right": 18,
-"true_pos": 17
+"cand_present": 22,
+"gold_present": 21,
+"n": 25,
+"right": 24,
+"true_pos": 21
 },
 "lww.com|references": {
 "cand_present": 0,
-"gold_present": 4,
-"n": 22,
-"right": 18,
+"gold_present": 6,
+"n": 25,
+"right": 19,
 "true_pos": 0
 },
 "lww.com|references_safe": {
 "cand_present": 0,
-"gold_present": 4,
-"n": 22,
-"right": 22,
-"true_pos": 4
+"gold_present": 6,
+"n": 25,
+"right": 25,
+"true_pos": 6
 },
 "mdpi.com|abstract": {
-"cand_present": 13,
-"gold_present": 13,
-"n": 21,
-"right": 21,
-"true_pos": 13
+"cand_present": 18,
+"gold_present": 18,
+"n": 24,
+"right": 24,
+"true_pos": 18
 },
 "mdpi.com|acknowledgments": {
-"cand_present": 6,
-"gold_present": 5,
-"n": 21,
-"right": 20,
-"true_pos": 5
-},
-"mdpi.com|affiliations": {
-"cand_present": 13,
-"gold_present": 13,
-"n": 21,
-"right": 21,
-"true_pos": 13
-},
-"mdpi.com|authors": {
-"cand_present": 13,
-"gold_present": 13,
-"n": 21,
-"right": 21,
-"true_pos": 13
-},
-"mdpi.com|corresponding": {
-"cand_present": 13,
-"gold_present": 13,
-"n": 21,
-"right": 21,
-"true_pos": 13
-},
-"mdpi.com|funding_statement": {
-"cand_present": 11,
+"cand_present": 10,
 "gold_present": 10,
-"n": 21,
-"right": 20,
+"n": 24,
+"right": 24,
 "true_pos": 10
 },
+"mdpi.com|affiliations": {
+"cand_present": 16,
+"gold_present": 18,
+"n": 24,
+"right": 22,
+"true_pos": 16
+},
+"mdpi.com|authors": {
+"cand_present": 18,
+"gold_present": 18,
+"n": 24,
+"right": 24,
+"true_pos": 18
+},
+"mdpi.com|corresponding": {
+"cand_present": 17,
+"gold_present": 18,
+"n": 24,
+"right": 23,
+"true_pos": 17
+},
+"mdpi.com|funding_statement": {
+"cand_present": 15,
+"gold_present": 15,
+"n": 24,
+"right": 24,
+"true_pos": 15
+},
 "mdpi.com|license": {
-"cand_present": 13,
-"gold_present": 13,
-"n": 21,
-"right": 21,
-"true_pos": 13
+"cand_present": 18,
+"gold_present": 18,
+"n": 24,
+"right": 24,
+"true_pos": 18
 },
 "mdpi.com|pdf_url": {
-"cand_present": 13,
-"gold_present": 13,
-"n": 21,
-"right": 21,
-"true_pos": 13
+"cand_present": 18,
+"gold_present": 18,
+"n": 24,
+"right": 24,
+"true_pos": 18
 },
 "mdpi.com|references": {
 "cand_present": 0,
-"gold_present": 12,
-"n": 21,
-"right": 9,
+"gold_present": 17,
+"n": 24,
+"right": 7,
 "true_pos": 0
 },
 "mdpi.com|references_safe": {
 "cand_present": 0,
-"gold_present": 12,
-"n": 21,
-"right": 21,
-"true_pos": 12
+"gold_present": 17,
+"n": 24,
+"right": 24,
+"true_pos": 17
 },
 "nature.com|abstract": {
-"cand_present": 17,
-"gold_present": 17,
-"n": 19,
-"right": 19,
-"true_pos": 17
+"cand_present": 23,
+"gold_present": 19,
+"n": 25,
+"right": 20,
+"true_pos": 18
 },
 "nature.com|acknowledgments": {
 "cand_present": 10,
 "gold_present": 10,
-"n": 19,
-"right": 19,
+"n": 24,
+"right": 24,
 "true_pos": 10
 },
 "nature.com|affiliations": {
-"cand_present": 16,
-"gold_present": 16,
-"n": 19,
-"right": 19,
-"true_pos": 16
+"cand_present": 19,
+"gold_present": 19,
+"n": 25,
+"right": 25,
+"true_pos": 19
 },
 "nature.com|authors": {
-"cand_present": 16,
-"gold_present": 18,
-"n": 19,
-"right": 17,
-"true_pos": 16
+"cand_present": 21,
+"gold_present": 21,
+"n": 25,
+"right": 25,
+"true_pos": 21
 },
 "nature.com|corresponding": {
-"cand_present": 11,
-"gold_present": 11,
-"n": 19,
-"right": 19,
-"true_pos": 11
-},
-"nature.com|funding_statement": {
-"cand_present": 2,
-"gold_present": 4,
-"n": 19,
-"right": 17,
-"true_pos": 2
-},
-"nature.com|license": {
-"cand_present": 7,
-"gold_present": 10,
-"n": 19,
-"right": 16,
-"true_pos": 7
-},
-"nature.com|pdf_url": {
-"cand_present": 16,
-"gold_present": 17,
-"n": 19,
-"right": 18,
-"true_pos": 16
-},
-"nature.com|references": {
-"cand_present": 13,
+"cand_present": 14,
 "gold_present": 14,
-"n": 19,
-"right": 16,
-"true_pos": 11
-},
-"nature.com|references_safe": {
-"cand_present": 13,
-"gold_present": 14,
-"n": 19,
-"right": 19,
+"n": 25,
+"right": 25,
 "true_pos": 14
 },
-"openedition.org|abstract": {
-"cand_present": 9,
-"gold_present": 4,
-"n": 15,
-"right": 9,
+"nature.com|funding_statement": {
+"cand_present": 3,
+"gold_present": 3,
+"n": 24,
+"right": 24,
 "true_pos": 3
+},
+"nature.com|license": {
+"cand_present": 8,
+"gold_present": 14,
+"n": 25,
+"right": 19,
+"true_pos": 8
+},
+"nature.com|pdf_url": {
+"cand_present": 24,
+"gold_present": 25,
+"n": 25,
+"right": 24,
+"true_pos": 24
+},
+"nature.com|references": {
+"cand_present": 15,
+"gold_present": 15,
+"n": 24,
+"right": 24,
+"true_pos": 15
+},
+"nature.com|references_safe": {
+"cand_present": 15,
+"gold_present": 15,
+"n": 24,
+"right": 24,
+"true_pos": 15
+},
+"openedition.org|abstract": {
+"cand_present": 7,
+"gold_present": 5,
+"n": 15,
+"right": 11,
+"true_pos": 4
 },
 "openedition.org|acknowledgments": {
 "cand_present": 0,
-"gold_present": 0,
+"gold_present": 2,
 "n": 15,
-"right": 15,
+"right": 13,
 "true_pos": 0
 },
 "openedition.org|affiliations": {
-"cand_present": 6,
+"cand_present": 5,
 "gold_present": 6,
 "n": 15,
-"right": 13,
-"true_pos": 5
+"right": 10,
+"true_pos": 3
 },
 "openedition.org|authors": {
-"cand_present": 11,
-"gold_present": 13,
+"cand_present": 12,
+"gold_present": 12,
 "n": 15,
-"right": 13,
-"true_pos": 11
+"right": 15,
+"true_pos": 12
 },
 "openedition.org|corresponding": {
 "cand_present": 0,
@@ -2843,368 +2843,368 @@
 "true_pos": 0
 },
 "openedition.org|license": {
-"cand_present": 5,
-"gold_present": 12,
+"cand_present": 7,
+"gold_present": 10,
 "n": 15,
-"right": 8,
-"true_pos": 5
+"right": 12,
+"true_pos": 7
 },
 "openedition.org|pdf_url": {
-"cand_present": 5,
-"gold_present": 5,
+"cand_present": 8,
+"gold_present": 8,
 "n": 15,
 "right": 15,
-"true_pos": 5
+"true_pos": 8
 },
 "openedition.org|references": {
 "cand_present": 0,
-"gold_present": 6,
+"gold_present": 4,
 "n": 15,
-"right": 9,
+"right": 11,
 "true_pos": 0
 },
 "openedition.org|references_safe": {
 "cand_present": 0,
-"gold_present": 6,
+"gold_present": 4,
 "n": 15,
 "right": 15,
-"true_pos": 6
+"true_pos": 4
 },
 "optica.org|abstract": {
-"cand_present": 11,
-"gold_present": 11,
-"n": 16,
-"right": 16,
-"true_pos": 11
+"cand_present": 5,
+"gold_present": 5,
+"n": 12,
+"right": 12,
+"true_pos": 5
 },
 "optica.org|acknowledgments": {
 "cand_present": 0,
 "gold_present": 0,
-"n": 16,
-"right": 16,
+"n": 12,
+"right": 12,
 "true_pos": 0
 },
 "optica.org|affiliations": {
-"cand_present": 10,
-"gold_present": 10,
-"n": 16,
-"right": 15,
-"true_pos": 9
+"cand_present": 6,
+"gold_present": 6,
+"n": 12,
+"right": 12,
+"true_pos": 6
 },
 "optica.org|authors": {
-"cand_present": 14,
-"gold_present": 14,
-"n": 16,
-"right": 16,
-"true_pos": 14
+"cand_present": 8,
+"gold_present": 8,
+"n": 12,
+"right": 12,
+"true_pos": 8
 },
 "optica.org|corresponding": {
 "cand_present": 2,
-"gold_present": 4,
-"n": 16,
-"right": 14,
+"gold_present": 2,
+"n": 12,
+"right": 12,
 "true_pos": 2
 },
 "optica.org|funding_statement": {
 "cand_present": 0,
 "gold_present": 0,
-"n": 16,
-"right": 16,
+"n": 12,
+"right": 12,
 "true_pos": 0
 },
 "optica.org|license": {
 "cand_present": 0,
-"gold_present": 3,
-"n": 16,
-"right": 13,
+"gold_present": 0,
+"n": 12,
+"right": 12,
 "true_pos": 0
 },
 "optica.org|pdf_url": {
-"cand_present": 11,
-"gold_present": 11,
-"n": 16,
-"right": 16,
-"true_pos": 11
+"cand_present": 6,
+"gold_present": 6,
+"n": 12,
+"right": 12,
+"true_pos": 6
 },
 "optica.org|references": {
 "cand_present": 0,
 "gold_present": 0,
-"n": 16,
-"right": 16,
+"n": 12,
+"right": 12,
 "true_pos": 0
 },
 "optica.org|references_safe": {
 "cand_present": 0,
 "gold_present": 0,
-"n": 16,
-"right": 16,
+"n": 12,
+"right": 12,
 "true_pos": 0
 },
 "oup.com|abstract": {
-"cand_present": 12,
-"gold_present": 11,
-"n": 28,
-"right": 25,
-"true_pos": 9
+"cand_present": 14,
+"gold_present": 12,
+"n": 25,
+"right": 22,
+"true_pos": 11
 },
 "oup.com|acknowledgments": {
-"cand_present": 1,
+"cand_present": 0,
 "gold_present": 1,
-"n": 28,
-"right": 28,
-"true_pos": 1
+"n": 25,
+"right": 24,
+"true_pos": 0
 },
 "oup.com|affiliations": {
-"cand_present": 12,
-"gold_present": 13,
-"n": 28,
+"cand_present": 10,
+"gold_present": 10,
+"n": 25,
 "right": 25,
 "true_pos": 10
 },
 "oup.com|authors": {
-"cand_present": 20,
-"gold_present": 20,
-"n": 28,
-"right": 27,
-"true_pos": 19
+"cand_present": 16,
+"gold_present": 16,
+"n": 25,
+"right": 25,
+"true_pos": 16
 },
 "oup.com|corresponding": {
 "cand_present": 4,
-"gold_present": 5,
-"n": 28,
-"right": 27,
-"true_pos": 4
-},
-"oup.com|funding_statement": {
-"cand_present": 0,
-"gold_present": 0,
-"n": 28,
-"right": 28,
-"true_pos": 0
-},
-"oup.com|license": {
-"cand_present": 4,
-"gold_present": 7,
-"n": 28,
+"gold_present": 4,
+"n": 25,
 "right": 25,
 "true_pos": 4
 },
+"oup.com|funding_statement": {
+"cand_present": 1,
+"gold_present": 1,
+"n": 25,
+"right": 25,
+"true_pos": 1
+},
+"oup.com|license": {
+"cand_present": 1,
+"gold_present": 5,
+"n": 25,
+"right": 21,
+"true_pos": 1
+},
 "oup.com|pdf_url": {
-"cand_present": 18,
-"gold_present": 18,
-"n": 28,
-"right": 28,
-"true_pos": 18
+"cand_present": 13,
+"gold_present": 13,
+"n": 25,
+"right": 24,
+"true_pos": 12
 },
 "oup.com|references": {
 "cand_present": 0,
-"gold_present": 5,
-"n": 28,
-"right": 23,
+"gold_present": 4,
+"n": 25,
+"right": 21,
 "true_pos": 0
 },
 "oup.com|references_safe": {
 "cand_present": 0,
-"gold_present": 5,
-"n": 28,
-"right": 28,
-"true_pos": 5
-},
-"plos.org|abstract": {
-"cand_present": 10,
-"gold_present": 10,
-"n": 19,
-"right": 19,
-"true_pos": 10
-},
-"plos.org|acknowledgments": {
-"cand_present": 4,
 "gold_present": 4,
-"n": 19,
-"right": 19,
+"n": 25,
+"right": 25,
 "true_pos": 4
 },
+"plos.org|abstract": {
+"cand_present": 8,
+"gold_present": 8,
+"n": 15,
+"right": 15,
+"true_pos": 8
+},
+"plos.org|acknowledgments": {
+"cand_present": 5,
+"gold_present": 5,
+"n": 14,
+"right": 14,
+"true_pos": 5
+},
 "plos.org|affiliations": {
-"cand_present": 10,
-"gold_present": 10,
-"n": 19,
-"right": 19,
-"true_pos": 10
+"cand_present": 9,
+"gold_present": 8,
+"n": 15,
+"right": 15,
+"true_pos": 8
 },
 "plos.org|authors": {
-"cand_present": 12,
-"gold_present": 12,
-"n": 19,
-"right": 19,
-"true_pos": 12
+"cand_present": 9,
+"gold_present": 9,
+"n": 15,
+"right": 14,
+"true_pos": 8
 },
 "plos.org|corresponding": {
-"cand_present": 11,
-"gold_present": 10,
-"n": 19,
-"right": 18,
-"true_pos": 10
+"cand_present": 9,
+"gold_present": 8,
+"n": 15,
+"right": 14,
+"true_pos": 8
 },
 "plos.org|funding_statement": {
-"cand_present": 0,
-"gold_present": 10,
-"n": 19,
-"right": 9,
-"true_pos": 0
+"cand_present": 7,
+"gold_present": 7,
+"n": 14,
+"right": 14,
+"true_pos": 7
 },
 "plos.org|license": {
-"cand_present": 12,
-"gold_present": 12,
-"n": 19,
-"right": 19,
-"true_pos": 12
+"cand_present": 8,
+"gold_present": 8,
+"n": 15,
+"right": 15,
+"true_pos": 8
 },
 "plos.org|pdf_url": {
-"cand_present": 12,
-"gold_present": 12,
-"n": 19,
-"right": 19,
-"true_pos": 12
+"cand_present": 9,
+"gold_present": 8,
+"n": 15,
+"right": 14,
+"true_pos": 8
 },
 "plos.org|references": {
 "cand_present": 0,
-"gold_present": 12,
-"n": 19,
+"gold_present": 7,
+"n": 14,
 "right": 7,
 "true_pos": 0
 },
 "plos.org|references_safe": {
 "cand_present": 0,
-"gold_present": 12,
-"n": 19,
-"right": 19,
-"true_pos": 12
+"gold_present": 7,
+"n": 14,
+"right": 14,
+"true_pos": 7
 },
 "repository|abstract": {
-"cand_present": 52,
-"gold_present": 52,
-"n": 106,
-"right": 103,
-"true_pos": 50
+"cand_present": 45,
+"gold_present": 51,
+"n": 100,
+"right": 91,
+"true_pos": 43
 },
 "repository|acknowledgments": {
-"cand_present": 3,
-"gold_present": 3,
-"n": 106,
-"right": 106,
-"true_pos": 3
+"cand_present": 1,
+"gold_present": 1,
+"n": 100,
+"right": 100,
+"true_pos": 1
 },
 "repository|affiliations": {
-"cand_present": 25,
-"gold_present": 32,
-"n": 106,
-"right": 95,
-"true_pos": 21
+"cand_present": 19,
+"gold_present": 31,
+"n": 100,
+"right": 81,
+"true_pos": 12
 },
 "repository|authors": {
-"cand_present": 72,
+"cand_present": 70,
 "gold_present": 79,
-"n": 106,
-"right": 97,
+"n": 100,
+"right": 91,
 "true_pos": 70
 },
 "repository|corresponding": {
-"cand_present": 5,
+"cand_present": 3,
 "gold_present": 5,
-"n": 106,
-"right": 106,
-"true_pos": 5
+"n": 100,
+"right": 98,
+"true_pos": 3
 },
 "repository|funding_statement": {
-"cand_present": 1,
+"cand_present": 0,
 "gold_present": 2,
-"n": 106,
-"right": 105,
-"true_pos": 1
+"n": 100,
+"right": 98,
+"true_pos": 0
 },
 "repository|license": {
-"cand_present": 30,
-"gold_present": 39,
-"n": 106,
-"right": 89,
-"true_pos": 24
+"cand_present": 28,
+"gold_present": 35,
+"n": 100,
+"right": 86,
+"true_pos": 23
 },
 "repository|pdf_url": {
-"cand_present": 57,
-"gold_present": 59,
-"n": 106,
-"right": 100,
-"true_pos": 54
+"cand_present": 52,
+"gold_present": 49,
+"n": 100,
+"right": 94,
+"true_pos": 46
 },
 "repository|references": {
-"cand_present": 4,
+"cand_present": 3,
 "gold_present": 10,
-"n": 106,
-"right": 100,
-"true_pos": 4
+"n": 100,
+"right": 93,
+"true_pos": 3
 },
 "repository|references_safe": {
-"cand_present": 4,
+"cand_present": 3,
 "gold_present": 10,
-"n": 106,
-"right": 106,
+"n": 100,
+"right": 100,
 "true_pos": 10
 },
 "researchsquare.com|abstract": {
-"cand_present": 3,
-"gold_present": 12,
-"n": 14,
-"right": 3,
+"cand_present": 2,
+"gold_present": 15,
+"n": 15,
+"right": 2,
 "true_pos": 2
 },
 "researchsquare.com|acknowledgments": {
-"cand_present": 0,
-"gold_present": 3,
+"cand_present": 1,
+"gold_present": 4,
 "n": 14,
 "right": 11,
-"true_pos": 0
+"true_pos": 1
 },
 "researchsquare.com|affiliations": {
 "cand_present": 1,
-"gold_present": 11,
-"n": 14,
-"right": 4,
+"gold_present": 15,
+"n": 15,
+"right": 1,
 "true_pos": 1
 },
 "researchsquare.com|authors": {
-"cand_present": 12,
-"gold_present": 12,
-"n": 14,
-"right": 14,
-"true_pos": 12
+"cand_present": 15,
+"gold_present": 15,
+"n": 15,
+"right": 15,
+"true_pos": 15
 },
 "researchsquare.com|corresponding": {
-"cand_present": 11,
-"gold_present": 12,
-"n": 14,
-"right": 13,
-"true_pos": 11
+"cand_present": 15,
+"gold_present": 15,
+"n": 15,
+"right": 15,
+"true_pos": 15
 },
 "researchsquare.com|funding_statement": {
-"cand_present": 0,
-"gold_present": 3,
-"n": 14,
-"right": 11,
-"true_pos": 0
-},
-"researchsquare.com|license": {
-"cand_present": 14,
-"gold_present": 14,
-"n": 14,
-"right": 14,
-"true_pos": 14
-},
-"researchsquare.com|pdf_url": {
-"cand_present": 14,
-"gold_present": 14,
+"cand_present": 5,
+"gold_present": 5,
 "n": 14,
 "right": 13,
-"true_pos": 13
+"true_pos": 4
+},
+"researchsquare.com|license": {
+"cand_present": 15,
+"gold_present": 15,
+"n": 15,
+"right": 15,
+"true_pos": 15
+},
+"researchsquare.com|pdf_url": {
+"cand_present": 15,
+"gold_present": 15,
+"n": 15,
+"right": 15,
+"true_pos": 15
 },
 "researchsquare.com|references": {
 "cand_present": 0,
@@ -3221,865 +3221,795 @@
 "true_pos": 6
 },
 "rsc.org|abstract": {
-"cand_present": 17,
-"gold_present": 17,
-"n": 18,
-"right": 18,
-"true_pos": 17
+"cand_present": 13,
+"gold_present": 13,
+"n": 15,
+"right": 15,
+"true_pos": 13
 },
 "rsc.org|acknowledgments": {
 "cand_present": 0,
 "gold_present": 0,
-"n": 18,
-"right": 18,
+"n": 15,
+"right": 15,
 "true_pos": 0
 },
 "rsc.org|affiliations": {
 "cand_present": 10,
 "gold_present": 10,
-"n": 18,
-"right": 18,
+"n": 15,
+"right": 15,
 "true_pos": 10
 },
 "rsc.org|authors": {
-"cand_present": 17,
-"gold_present": 17,
-"n": 18,
-"right": 18,
-"true_pos": 17
+"cand_present": 13,
+"gold_present": 13,
+"n": 15,
+"right": 15,
+"true_pos": 13
 },
 "rsc.org|corresponding": {
-"cand_present": 10,
-"gold_present": 10,
-"n": 18,
-"right": 18,
-"true_pos": 10
+"cand_present": 9,
+"gold_present": 9,
+"n": 15,
+"right": 15,
+"true_pos": 9
 },
 "rsc.org|funding_statement": {
 "cand_present": 0,
 "gold_present": 0,
-"n": 18,
-"right": 18,
+"n": 15,
+"right": 15,
 "true_pos": 0
 },
 "rsc.org|license": {
-"cand_present": 3,
-"gold_present": 3,
-"n": 18,
-"right": 18,
-"true_pos": 3
+"cand_present": 4,
+"gold_present": 4,
+"n": 15,
+"right": 15,
+"true_pos": 4
 },
 "rsc.org|pdf_url": {
-"cand_present": 17,
-"gold_present": 17,
-"n": 18,
-"right": 18,
-"true_pos": 17
+"cand_present": 15,
+"gold_present": 15,
+"n": 15,
+"right": 15,
+"true_pos": 15
 },
 "rsc.org|references": {
 "cand_present": 0,
-"gold_present": 9,
-"n": 18,
-"right": 9,
+"gold_present": 10,
+"n": 15,
+"right": 5,
 "true_pos": 0
 },
 "rsc.org|references_safe": {
 "cand_present": 0,
-"gold_present": 9,
-"n": 18,
-"right": 18,
-"true_pos": 9
+"gold_present": 10,
+"n": 15,
+"right": 15,
+"true_pos": 10
 },
 "sagepub.com|abstract": {
-"cand_present": 16,
+"cand_present": 17,
 "gold_present": 17,
-"n": 29,
-"right": 28,
-"true_pos": 16
+"n": 25,
+"right": 25,
+"true_pos": 17
 },
 "sagepub.com|acknowledgments": {
-"cand_present": 2,
-"gold_present": 2,
-"n": 29,
-"right": 29,
-"true_pos": 2
+"cand_present": 1,
+"gold_present": 1,
+"n": 25,
+"right": 25,
+"true_pos": 1
 },
 "sagepub.com|affiliations": {
-"cand_present": 21,
-"gold_present": 21,
-"n": 29,
-"right": 27,
-"true_pos": 19
+"cand_present": 19,
+"gold_present": 19,
+"n": 25,
+"right": 24,
+"true_pos": 18
 },
 "sagepub.com|authors": {
-"cand_present": 26,
-"gold_present": 26,
-"n": 29,
-"right": 27,
-"true_pos": 24
+"cand_present": 22,
+"gold_present": 23,
+"n": 25,
+"right": 23,
+"true_pos": 21
 },
 "sagepub.com|corresponding": {
-"cand_present": 15,
-"gold_present": 15,
-"n": 29,
-"right": 29,
-"true_pos": 15
+"cand_present": 12,
+"gold_present": 13,
+"n": 25,
+"right": 22,
+"true_pos": 11
 },
 "sagepub.com|funding_statement": {
-"cand_present": 4,
-"gold_present": 4,
-"n": 29,
-"right": 29,
-"true_pos": 4
+"cand_present": 5,
+"gold_present": 6,
+"n": 25,
+"right": 24,
+"true_pos": 5
 },
 "sagepub.com|license": {
-"cand_present": 4,
-"gold_present": 7,
-"n": 29,
-"right": 26,
-"true_pos": 4
+"cand_present": 5,
+"gold_present": 5,
+"n": 25,
+"right": 25,
+"true_pos": 5
 },
 "sagepub.com|pdf_url": {
-"cand_present": 23,
-"gold_present": 29,
-"n": 29,
-"right": 23,
-"true_pos": 23
+"cand_present": 19,
+"gold_present": 24,
+"n": 25,
+"right": 20,
+"true_pos": 19
 },
 "sagepub.com|references": {
-"cand_present": 18,
-"gold_present": 20,
-"n": 29,
-"right": 21,
-"true_pos": 12
+"cand_present": 13,
+"gold_present": 14,
+"n": 25,
+"right": 20,
+"true_pos": 9
 },
 "sagepub.com|references_safe": {
-"cand_present": 18,
-"gold_present": 20,
-"n": 29,
-"right": 29,
-"true_pos": 20
-},
-"scielo.br|abstract": {
 "cand_present": 13,
-"gold_present": 13,
-"n": 17,
-"right": 12,
-"true_pos": 8
-},
-"scielo.br|acknowledgments": {
-"cand_present": 2,
-"gold_present": 3,
-"n": 17,
-"right": 16,
-"true_pos": 2
-},
-"scielo.br|affiliations": {
-"cand_present": 8,
-"gold_present": 13,
-"n": 17,
-"right": 10,
-"true_pos": 6
-},
-"scielo.br|authors": {
-"cand_present": 13,
-"gold_present": 13,
-"n": 17,
-"right": 17,
-"true_pos": 13
-},
-"scielo.br|corresponding": {
-"cand_present": 6,
-"gold_present": 8,
-"n": 17,
-"right": 15,
-"true_pos": 6
-},
-"scielo.br|funding_statement": {
-"cand_present": 0,
-"gold_present": 0,
-"n": 17,
-"right": 17,
-"true_pos": 0
-},
-"scielo.br|license": {
-"cand_present": 14,
 "gold_present": 14,
-"n": 17,
-"right": 17,
+"n": 25,
+"right": 25,
 "true_pos": 14
 },
-"scielo.br|pdf_url": {
-"cand_present": 14,
-"gold_present": 14,
-"n": 17,
-"right": 16,
-"true_pos": 13
+"scielo.br|abstract": {
+"cand_present": 10,
+"gold_present": 10,
+"n": 15,
+"right": 9,
+"true_pos": 4
 },
-"scielo.br|references": {
+"scielo.br|acknowledgments": {
+"cand_present": 0,
+"gold_present": 3,
+"n": 15,
+"right": 12,
+"true_pos": 0
+},
+"scielo.br|affiliations": {
+"cand_present": 6,
+"gold_present": 11,
+"n": 15,
+"right": 9,
+"true_pos": 5
+},
+"scielo.br|authors": {
 "cand_present": 11,
-"gold_present": 13,
-"n": 17,
+"gold_present": 11,
+"n": 15,
+"right": 14,
+"true_pos": 10
+},
+"scielo.br|corresponding": {
+"cand_present": 2,
+"gold_present": 4,
+"n": 15,
+"right": 13,
+"true_pos": 2
+},
+"scielo.br|funding_statement": {
+"cand_present": 3,
+"gold_present": 3,
+"n": 15,
+"right": 14,
+"true_pos": 2
+},
+"scielo.br|license": {
+"cand_present": 11,
+"gold_present": 11,
+"n": 15,
 "right": 15,
 "true_pos": 11
 },
-"scielo.br|references_safe": {
-"cand_present": 11,
-"gold_present": 13,
-"n": 17,
-"right": 17,
-"true_pos": 13
-},
-"science.org|abstract": {
-"cand_present": 6,
-"gold_present": 6,
-"n": 13,
-"right": 11,
-"true_pos": 5
-},
-"science.org|acknowledgments": {
-"cand_present": 4,
-"gold_present": 2,
-"n": 13,
-"right": 10,
-"true_pos": 1
-},
-"science.org|affiliations": {
-"cand_present": 7,
-"gold_present": 8,
-"n": 13,
-"right": 10,
-"true_pos": 6
-},
-"science.org|authors": {
-"cand_present": 9,
-"gold_present": 10,
-"n": 13,
-"right": 12,
-"true_pos": 9
-},
-"science.org|corresponding": {
-"cand_present": 4,
-"gold_present": 6,
-"n": 13,
-"right": 9,
-"true_pos": 2
-},
-"science.org|funding_statement": {
-"cand_present": 3,
-"gold_present": 2,
-"n": 13,
-"right": 10,
-"true_pos": 1
-},
-"science.org|license": {
-"cand_present": 3,
-"gold_present": 6,
-"n": 13,
-"right": 10,
-"true_pos": 3
-},
-"science.org|pdf_url": {
+"scielo.br|pdf_url": {
 "cand_present": 11,
 "gold_present": 11,
-"n": 13,
-"right": 12,
-"true_pos": 10
+"n": 15,
+"right": 15,
+"true_pos": 11
 },
-"science.org|references": {
-"cand_present": 7,
-"gold_present": 5,
-"n": 13,
-"right": 11,
-"true_pos": 5
+"scielo.br|references": {
+"cand_present": 10,
+"gold_present": 9,
+"n": 15,
+"right": 14,
+"true_pos": 9
 },
-"science.org|references_safe": {
-"cand_present": 7,
-"gold_present": 5,
-"n": 13,
-"right": 11,
-"true_pos": 5
+"scielo.br|references_safe": {
+"cand_present": 10,
+"gold_present": 9,
+"n": 15,
+"right": 14,
+"true_pos": 9
 },
 "sciencedirect.com|abstract": {
 "cand_present": 18,
 "gold_present": 18,
-"n": 29,
-"right": 28,
-"true_pos": 17
+"n": 25,
+"right": 25,
+"true_pos": 18
 },
 "sciencedirect.com|acknowledgments": {
-"cand_present": 7,
-"gold_present": 8,
-"n": 29,
-"right": 28,
-"true_pos": 7
+"cand_present": 4,
+"gold_present": 4,
+"n": 24,
+"right": 23,
+"true_pos": 3
 },
 "sciencedirect.com|affiliations": {
-"cand_present": 22,
-"gold_present": 22,
-"n": 29,
-"right": 29,
-"true_pos": 22
+"cand_present": 20,
+"gold_present": 20,
+"n": 25,
+"right": 24,
+"true_pos": 19
 },
 "sciencedirect.com|authors": {
-"cand_present": 24,
-"gold_present": 24,
-"n": 29,
-"right": 29,
-"true_pos": 24
+"cand_present": 21,
+"gold_present": 21,
+"n": 25,
+"right": 23,
+"true_pos": 19
 },
 "sciencedirect.com|corresponding": {
 "cand_present": 13,
-"gold_present": 13,
-"n": 29,
-"right": 29,
+"gold_present": 14,
+"n": 25,
+"right": 24,
 "true_pos": 13
 },
 "sciencedirect.com|funding_statement": {
-"cand_present": 1,
-"gold_present": 2,
-"n": 29,
-"right": 28,
-"true_pos": 1
+"cand_present": 4,
+"gold_present": 6,
+"n": 24,
+"right": 22,
+"true_pos": 4
 },
 "sciencedirect.com|license": {
-"cand_present": 3,
+"cand_present": 4,
 "gold_present": 4,
-"n": 29,
-"right": 28,
-"true_pos": 3
+"n": 25,
+"right": 25,
+"true_pos": 4
 },
 "sciencedirect.com|pdf_url": {
-"cand_present": 24,
-"gold_present": 6,
-"n": 29,
-"right": 9,
-"true_pos": 4
+"cand_present": 22,
+"gold_present": 7,
+"n": 25,
+"right": 6,
+"true_pos": 3
 },
 "sciencedirect.com|references": {
 "cand_present": 0,
 "gold_present": 1,
-"n": 29,
-"right": 28,
+"n": 24,
+"right": 23,
 "true_pos": 0
 },
 "sciencedirect.com|references_safe": {
 "cand_present": 0,
 "gold_present": 1,
-"n": 29,
-"right": 29,
+"n": 24,
+"right": 24,
 "true_pos": 1
 },
 "scientific.net|abstract": {
-"cand_present": 7,
-"gold_present": 8,
-"n": 9,
-"right": 8,
-"true_pos": 7
+"cand_present": 12,
+"gold_present": 12,
+"n": 15,
+"right": 15,
+"true_pos": 12
 },
 "scientific.net|acknowledgments": {
 "cand_present": 0,
 "gold_present": 0,
-"n": 9,
-"right": 9,
+"n": 15,
+"right": 15,
 "true_pos": 0
 },
 "scientific.net|affiliations": {
 "cand_present": 0,
 "gold_present": 0,
-"n": 9,
-"right": 9,
+"n": 15,
+"right": 15,
 "true_pos": 0
 },
 "scientific.net|authors": {
-"cand_present": 8,
-"gold_present": 8,
-"n": 9,
-"right": 9,
-"true_pos": 8
+"cand_present": 13,
+"gold_present": 13,
+"n": 15,
+"right": 15,
+"true_pos": 13
 },
 "scientific.net|corresponding": {
-"cand_present": 3,
-"gold_present": 3,
-"n": 9,
-"right": 9,
-"true_pos": 3
+"cand_present": 2,
+"gold_present": 2,
+"n": 15,
+"right": 15,
+"true_pos": 2
 },
 "scientific.net|funding_statement": {
 "cand_present": 0,
 "gold_present": 0,
-"n": 9,
-"right": 9,
+"n": 15,
+"right": 15,
 "true_pos": 0
 },
 "scientific.net|license": {
 "cand_present": 0,
 "gold_present": 0,
-"n": 9,
-"right": 9,
+"n": 15,
+"right": 15,
 "true_pos": 0
 },
 "scientific.net|pdf_url": {
-"cand_present": 9,
-"gold_present": 8,
-"n": 9,
-"right": 8,
-"true_pos": 8
+"cand_present": 13,
+"gold_present": 13,
+"n": 15,
+"right": 15,
+"true_pos": 13
 },
 "scientific.net|references": {
-"cand_present": 7,
-"gold_present": 7,
-"n": 9,
-"right": 9,
-"true_pos": 7
-},
-"scientific.net|references_safe": {
-"cand_present": 7,
-"gold_present": 7,
-"n": 9,
-"right": 9,
-"true_pos": 7
-},
-"spiedigitallibrary.org|abstract": {
 "cand_present": 11,
-"gold_present": 11,
-"n": 14,
+"gold_present": 12,
+"n": 15,
 "right": 14,
 "true_pos": 11
+},
+"scientific.net|references_safe": {
+"cand_present": 11,
+"gold_present": 12,
+"n": 15,
+"right": 15,
+"true_pos": 12
+},
+"spiedigitallibrary.org|abstract": {
+"cand_present": 12,
+"gold_present": 13,
+"n": 15,
+"right": 14,
+"true_pos": 12
 },
 "spiedigitallibrary.org|acknowledgments": {
 "cand_present": 0,
 "gold_present": 0,
-"n": 14,
-"right": 14,
+"n": 15,
+"right": 15,
 "true_pos": 0
 },
 "spiedigitallibrary.org|affiliations": {
-"cand_present": 11,
-"gold_present": 11,
-"n": 14,
-"right": 14,
-"true_pos": 11
+"cand_present": 14,
+"gold_present": 14,
+"n": 15,
+"right": 13,
+"true_pos": 12
 },
 "spiedigitallibrary.org|authors": {
-"cand_present": 11,
-"gold_present": 11,
-"n": 14,
-"right": 14,
+"cand_present": 14,
+"gold_present": 14,
+"n": 15,
+"right": 12,
 "true_pos": 11
 },
 "spiedigitallibrary.org|corresponding": {
 "cand_present": 0,
 "gold_present": 0,
-"n": 14,
-"right": 14,
+"n": 15,
+"right": 15,
 "true_pos": 0
 },
 "spiedigitallibrary.org|funding_statement": {
 "cand_present": 0,
 "gold_present": 0,
-"n": 14,
-"right": 14,
+"n": 15,
+"right": 15,
 "true_pos": 0
 },
 "spiedigitallibrary.org|license": {
 "cand_present": 0,
 "gold_present": 0,
-"n": 14,
-"right": 14,
+"n": 15,
+"right": 15,
 "true_pos": 0
 },
 "spiedigitallibrary.org|pdf_url": {
-"cand_present": 11,
-"gold_present": 10,
-"n": 14,
-"right": 13,
-"true_pos": 10
+"cand_present": 14,
+"gold_present": 14,
+"n": 15,
+"right": 15,
+"true_pos": 14
 },
 "spiedigitallibrary.org|references": {
 "cand_present": 0,
 "gold_present": 0,
-"n": 14,
-"right": 14,
+"n": 15,
+"right": 15,
 "true_pos": 0
 },
 "spiedigitallibrary.org|references_safe": {
 "cand_present": 0,
 "gold_present": 0,
-"n": 14,
-"right": 14,
+"n": 15,
+"right": 15,
 "true_pos": 0
 },
 "springer.com|abstract": {
-"cand_present": 15,
-"gold_present": 15,
-"n": 17,
-"right": 16,
-"true_pos": 14
+"cand_present": 19,
+"gold_present": 17,
+"n": 25,
+"right": 23,
+"true_pos": 17
 },
 "springer.com|acknowledgments": {
-"cand_present": 8,
-"gold_present": 8,
-"n": 17,
-"right": 17,
-"true_pos": 8
+"cand_present": 4,
+"gold_present": 4,
+"n": 25,
+"right": 25,
+"true_pos": 4
 },
 "springer.com|affiliations": {
-"cand_present": 16,
-"gold_present": 16,
-"n": 17,
-"right": 17,
-"true_pos": 16
+"cand_present": 20,
+"gold_present": 20,
+"n": 25,
+"right": 24,
+"true_pos": 19
 },
 "springer.com|authors": {
-"cand_present": 16,
-"gold_present": 16,
-"n": 17,
-"right": 17,
-"true_pos": 16
+"cand_present": 21,
+"gold_present": 21,
+"n": 25,
+"right": 24,
+"true_pos": 20
 },
 "springer.com|corresponding": {
 "cand_present": 14,
-"gold_present": 14,
-"n": 17,
-"right": 17,
-"true_pos": 14
-},
-"springer.com|funding_statement": {
-"cand_present": 6,
-"gold_present": 6,
-"n": 17,
-"right": 17,
-"true_pos": 6
-},
-"springer.com|license": {
-"cand_present": 4,
-"gold_present": 5,
-"n": 17,
-"right": 16,
-"true_pos": 4
-},
-"springer.com|pdf_url": {
-"cand_present": 17,
-"gold_present": 16,
-"n": 17,
-"right": 16,
-"true_pos": 16
-},
-"springer.com|references": {
-"cand_present": 14,
-"gold_present": 14,
-"n": 17,
-"right": 16,
+"gold_present": 13,
+"n": 25,
+"right": 24,
 "true_pos": 13
 },
+"springer.com|funding_statement": {
+"cand_present": 3,
+"gold_present": 3,
+"n": 25,
+"right": 25,
+"true_pos": 3
+},
+"springer.com|license": {
+"cand_present": 3,
+"gold_present": 3,
+"n": 25,
+"right": 25,
+"true_pos": 3
+},
+"springer.com|pdf_url": {
+"cand_present": 24,
+"gold_present": 24,
+"n": 25,
+"right": 25,
+"true_pos": 24
+},
+"springer.com|references": {
+"cand_present": 18,
+"gold_present": 21,
+"n": 25,
+"right": 20,
+"true_pos": 16
+},
 "springer.com|references_safe": {
-"cand_present": 14,
-"gold_present": 14,
-"n": 17,
-"right": 17,
-"true_pos": 14
+"cand_present": 18,
+"gold_present": 21,
+"n": 25,
+"right": 23,
+"true_pos": 19
 },
 "ssrn.com|abstract": {
-"cand_present": 21,
-"gold_present": 21,
-"n": 23,
-"right": 22,
-"true_pos": 20
+"cand_present": 25,
+"gold_present": 24,
+"n": 25,
+"right": 24,
+"true_pos": 24
 },
 "ssrn.com|acknowledgments": {
 "cand_present": 0,
 "gold_present": 0,
-"n": 23,
-"right": 23,
+"n": 25,
+"right": 25,
 "true_pos": 0
 },
 "ssrn.com|affiliations": {
-"cand_present": 21,
-"gold_present": 21,
-"n": 23,
-"right": 19,
-"true_pos": 17
-},
-"ssrn.com|authors": {
-"cand_present": 21,
-"gold_present": 21,
-"n": 23,
+"cand_present": 25,
+"gold_present": 25,
+"n": 25,
 "right": 23,
-"true_pos": 21
-},
-"ssrn.com|corresponding": {
-"cand_present": 21,
-"gold_present": 21,
-"n": 23,
-"right": 23,
-"true_pos": 21
-},
-"ssrn.com|funding_statement": {
-"cand_present": 0,
-"gold_present": 2,
-"n": 23,
-"right": 21,
-"true_pos": 0
-},
-"ssrn.com|license": {
-"cand_present": 0,
-"gold_present": 0,
-"n": 23,
-"right": 23,
-"true_pos": 0
-},
-"ssrn.com|pdf_url": {
-"cand_present": 21,
-"gold_present": 21,
-"n": 23,
-"right": 23,
-"true_pos": 21
-},
-"ssrn.com|references": {
-"cand_present": 0,
-"gold_present": 0,
-"n": 23,
-"right": 23,
-"true_pos": 0
-},
-"ssrn.com|references_safe": {
-"cand_present": 0,
-"gold_present": 0,
-"n": 23,
-"right": 23,
-"true_pos": 0
-},
-"tail|abstract": {
-"cand_present": 404,
-"gold_present": 428,
-"n": 604,
-"right": 550,
-"true_pos": 382
-},
-"tail|acknowledgments": {
-"cand_present": 10,
-"gold_present": 14,
-"n": 604,
-"right": 598,
-"true_pos": 8
-},
-"tail|affiliations": {
-"cand_present": 289,
-"gold_present": 338,
-"n": 604,
-"right": 528,
-"true_pos": 263
-},
-"tail|authors": {
-"cand_present": 442,
-"gold_present": 515,
-"n": 604,
-"right": 511,
-"true_pos": 422
-},
-"tail|corresponding": {
-"cand_present": 73,
-"gold_present": 85,
-"n": 604,
-"right": 582,
-"true_pos": 68
-},
-"tail|funding_statement": {
-"cand_present": 7,
-"gold_present": 26,
-"n": 604,
-"right": 583,
-"true_pos": 5
-},
-"tail|license": {
-"cand_present": 255,
-"gold_present": 284,
-"n": 604,
-"right": 553,
-"true_pos": 241
-},
-"tail|pdf_url": {
-"cand_present": 469,
-"gold_present": 454,
-"n": 604,
-"right": 557,
-"true_pos": 431
-},
-"tail|references": {
-"cand_present": 111,
-"gold_present": 217,
-"n": 604,
-"right": 475,
-"true_pos": 88
-},
-"tail|references_safe": {
-"cand_present": 111,
-"gold_present": 217,
-"n": 604,
-"right": 598,
-"true_pos": 211
-},
-"tandfonline.com|abstract": {
-"cand_present": 14,
-"gold_present": 13,
-"n": 24,
-"right": 23,
-"true_pos": 13
-},
-"tandfonline.com|acknowledgments": {
-"cand_present": 6,
-"gold_present": 6,
-"n": 24,
-"right": 23,
-"true_pos": 5
-},
-"tandfonline.com|affiliations": {
-"cand_present": 16,
-"gold_present": 16,
-"n": 24,
-"right": 24,
-"true_pos": 16
-},
-"tandfonline.com|authors": {
-"cand_present": 19,
-"gold_present": 19,
-"n": 24,
-"right": 24,
-"true_pos": 19
-},
-"tandfonline.com|corresponding": {
-"cand_present": 14,
-"gold_present": 14,
-"n": 24,
-"right": 24,
-"true_pos": 14
-},
-"tandfonline.com|funding_statement": {
-"cand_present": 5,
-"gold_present": 5,
-"n": 24,
-"right": 24,
-"true_pos": 5
-},
-"tandfonline.com|license": {
-"cand_present": 1,
-"gold_present": 3,
-"n": 24,
-"right": 22,
-"true_pos": 1
-},
-"tandfonline.com|pdf_url": {
-"cand_present": 22,
-"gold_present": 10,
-"n": 24,
-"right": 6,
-"true_pos": 4
-},
-"tandfonline.com|references": {
-"cand_present": 2,
-"gold_present": 2,
-"n": 24,
-"right": 23,
-"true_pos": 1
-},
-"tandfonline.com|references_safe": {
-"cand_present": 2,
-"gold_present": 2,
-"n": 24,
-"right": 24,
-"true_pos": 2
-},
-"taylorfrancis.com|abstract": {
-"cand_present": 15,
-"gold_present": 16,
-"n": 24,
-"right": 22,
-"true_pos": 14
-},
-"taylorfrancis.com|acknowledgments": {
-"cand_present": 0,
-"gold_present": 0,
-"n": 24,
-"right": 24,
-"true_pos": 0
-},
-"taylorfrancis.com|affiliations": {
-"cand_present": 2,
-"gold_present": 2,
-"n": 24,
-"right": 24,
-"true_pos": 2
-},
-"taylorfrancis.com|authors": {
-"cand_present": 23,
-"gold_present": 23,
-"n": 24,
-"right": 24,
 "true_pos": 23
 },
-"taylorfrancis.com|corresponding": {
-"cand_present": 0,
-"gold_present": 0,
-"n": 24,
-"right": 24,
-"true_pos": 0
-},
-"taylorfrancis.com|funding_statement": {
-"cand_present": 0,
-"gold_present": 0,
-"n": 24,
-"right": 24,
-"true_pos": 0
-},
-"taylorfrancis.com|license": {
-"cand_present": 1,
-"gold_present": 2,
-"n": 24,
-"right": 23,
-"true_pos": 1
-},
-"taylorfrancis.com|pdf_url": {
-"cand_present": 12,
-"gold_present": 12,
-"n": 24,
-"right": 24,
-"true_pos": 12
-},
-"taylorfrancis.com|references": {
-"cand_present": 0,
-"gold_present": 0,
-"n": 24,
-"right": 24,
-"true_pos": 0
-},
-"taylorfrancis.com|references_safe": {
-"cand_present": 0,
-"gold_present": 0,
-"n": 24,
-"right": 24,
-"true_pos": 0
-},
-"template:acs.org (Silverchair)|abstract": {
+"ssrn.com|authors": {
 "cand_present": 25,
 "gold_present": 25,
 "n": 25,
 "right": 25,
 "true_pos": 25
 },
-"template:acs.org (Silverchair)|acknowledgments": {
+"ssrn.com|corresponding": {
+"cand_present": 25,
+"gold_present": 25,
+"n": 25,
+"right": 25,
+"true_pos": 25
+},
+"ssrn.com|funding_statement": {
+"cand_present": 0,
+"gold_present": 3,
+"n": 25,
+"right": 22,
+"true_pos": 0
+},
+"ssrn.com|license": {
+"cand_present": 0,
+"gold_present": 0,
+"n": 25,
+"right": 25,
+"true_pos": 0
+},
+"ssrn.com|pdf_url": {
+"cand_present": 25,
+"gold_present": 25,
+"n": 25,
+"right": 25,
+"true_pos": 25
+},
+"ssrn.com|references": {
+"cand_present": 0,
+"gold_present": 0,
+"n": 25,
+"right": 25,
+"true_pos": 0
+},
+"ssrn.com|references_safe": {
+"cand_present": 0,
+"gold_present": 0,
+"n": 25,
+"right": 25,
+"true_pos": 0
+},
+"tail|abstract": {
+"cand_present": 354,
+"gold_present": 387,
+"n": 595,
+"right": 526,
+"true_pos": 330
+},
+"tail|acknowledgments": {
+"cand_present": 15,
+"gold_present": 17,
+"n": 593,
+"right": 589,
+"true_pos": 14
+},
+"tail|affiliations": {
+"cand_present": 264,
+"gold_present": 316,
+"n": 595,
+"right": 509,
+"true_pos": 233
+},
+"tail|authors": {
+"cand_present": 419,
+"gold_present": 483,
+"n": 595,
+"right": 506,
+"true_pos": 395
+},
+"tail|corresponding": {
+"cand_present": 60,
+"gold_present": 87,
+"n": 595,
+"right": 552,
+"true_pos": 51
+},
+"tail|funding_statement": {
+"cand_present": 12,
+"gold_present": 26,
+"n": 593,
+"right": 578,
+"true_pos": 11
+},
+"tail|license": {
+"cand_present": 188,
+"gold_present": 224,
+"n": 595,
+"right": 534,
+"true_pos": 174
+},
+"tail|pdf_url": {
+"cand_present": 435,
+"gold_present": 422,
+"n": 595,
+"right": 540,
+"true_pos": 393
+},
+"tail|references": {
+"cand_present": 86,
+"gold_present": 184,
+"n": 593,
+"right": 488,
+"true_pos": 79
+},
+"tail|references_safe": {
+"cand_present": 86,
+"gold_present": 184,
+"n": 593,
+"right": 591,
+"true_pos": 182
+},
+"tandfonline.com|abstract": {
+"cand_present": 14,
+"gold_present": 14,
+"n": 25,
+"right": 24,
+"true_pos": 13
+},
+"tandfonline.com|acknowledgments": {
+"cand_present": 3,
+"gold_present": 3,
+"n": 25,
+"right": 23,
+"true_pos": 1
+},
+"tandfonline.com|affiliations": {
+"cand_present": 15,
+"gold_present": 15,
+"n": 25,
+"right": 25,
+"true_pos": 15
+},
+"tandfonline.com|authors": {
+"cand_present": 20,
+"gold_present": 20,
+"n": 25,
+"right": 25,
+"true_pos": 20
+},
+"tandfonline.com|corresponding": {
+"cand_present": 12,
+"gold_present": 12,
+"n": 25,
+"right": 25,
+"true_pos": 12
+},
+"tandfonline.com|funding_statement": {
 "cand_present": 5,
 "gold_present": 5,
 "n": 25,
 "right": 25,
 "true_pos": 5
 },
-"template:acs.org (Silverchair)|affiliations": {
-"cand_present": 25,
-"gold_present": 25,
+"tandfonline.com|license": {
+"cand_present": 3,
+"gold_present": 4,
 "n": 25,
-"right": 22,
-"true_pos": 22
+"right": 23,
+"true_pos": 2
+},
+"tandfonline.com|pdf_url": {
+"cand_present": 25,
+"gold_present": 15,
+"n": 25,
+"right": 7,
+"true_pos": 7
+},
+"tandfonline.com|references": {
+"cand_present": 4,
+"gold_present": 4,
+"n": 25,
+"right": 23,
+"true_pos": 2
+},
+"tandfonline.com|references_safe": {
+"cand_present": 4,
+"gold_present": 4,
+"n": 25,
+"right": 24,
+"true_pos": 3
+},
+"taylorfrancis.com|abstract": {
+"cand_present": 15,
+"gold_present": 13,
+"n": 25,
+"right": 23,
+"true_pos": 13
+},
+"taylorfrancis.com|acknowledgments": {
+"cand_present": 0,
+"gold_present": 0,
+"n": 25,
+"right": 25,
+"true_pos": 0
+},
+"taylorfrancis.com|affiliations": {
+"cand_present": 2,
+"gold_present": 2,
+"n": 25,
+"right": 23,
+"true_pos": 1
+},
+"taylorfrancis.com|authors": {
+"cand_present": 23,
+"gold_present": 22,
+"n": 25,
+"right": 23,
+"true_pos": 21
+},
+"taylorfrancis.com|corresponding": {
+"cand_present": 0,
+"gold_present": 0,
+"n": 25,
+"right": 25,
+"true_pos": 0
+},
+"taylorfrancis.com|funding_statement": {
+"cand_present": 0,
+"gold_present": 0,
+"n": 25,
+"right": 25,
+"true_pos": 0
+},
+"taylorfrancis.com|license": {
+"cand_present": 0,
+"gold_present": 0,
+"n": 25,
+"right": 25,
+"true_pos": 0
+},
+"taylorfrancis.com|pdf_url": {
+"cand_present": 13,
+"gold_present": 13,
+"n": 25,
+"right": 25,
+"true_pos": 13
+},
+"taylorfrancis.com|references": {
+"cand_present": 0,
+"gold_present": 0,
+"n": 25,
+"right": 25,
+"true_pos": 0
+},
+"taylorfrancis.com|references_safe": {
+"cand_present": 0,
+"gold_present": 0,
+"n": 25,
+"right": 25,
+"true_pos": 0
+},
+"template:acs.org (Silverchair)|abstract": {
+"cand_present": 17,
+"gold_present": 17,
+"n": 25,
+"right": 25,
+"true_pos": 17
+},
+"template:acs.org (Silverchair)|acknowledgments": {
+"cand_present": 3,
+"gold_present": 4,
+"n": 25,
+"right": 24,
+"true_pos": 3
+},
+"template:acs.org (Silverchair)|affiliations": {
+"cand_present": 23,
+"gold_present": 19,
+"n": 25,
+"right": 21,
+"true_pos": 19
 },
 "template:acs.org (Silverchair)|authors": {
 "cand_present": 25,
@@ -4089,25 +4019,25 @@
 "true_pos": 25
 },
 "template:acs.org (Silverchair)|corresponding": {
-"cand_present": 25,
-"gold_present": 25,
+"cand_present": 16,
+"gold_present": 17,
 "n": 25,
-"right": 25,
-"true_pos": 25
+"right": 24,
+"true_pos": 16
 },
 "template:acs.org (Silverchair)|funding_statement": {
 "cand_present": 0,
-"gold_present": 2,
+"gold_present": 3,
 "n": 25,
-"right": 23,
+"right": 22,
 "true_pos": 0
 },
 "template:acs.org (Silverchair)|license": {
-"cand_present": 5,
-"gold_present": 5,
+"cand_present": 13,
+"gold_present": 13,
 "n": 25,
 "right": 25,
-"true_pos": 5
+"true_pos": 13
 },
 "template:acs.org (Silverchair)|pdf_url": {
 "cand_present": 25,
@@ -4118,87 +4048,87 @@
 },
 "template:acs.org (Silverchair)|references": {
 "cand_present": 0,
-"gold_present": 21,
+"gold_present": 17,
 "n": 25,
-"right": 4,
+"right": 8,
 "true_pos": 0
 },
 "template:acs.org (Silverchair)|references_safe": {
 "cand_present": 0,
-"gold_present": 21,
+"gold_present": 17,
 "n": 25,
 "right": 25,
-"true_pos": 21
+"true_pos": 17
 },
 "template:frontiersin.org (V4)|abstract": {
-"cand_present": 24,
-"gold_present": 22,
-"n": 24,
-"right": 22,
-"true_pos": 22
+"cand_present": 25,
+"gold_present": 23,
+"n": 25,
+"right": 23,
+"true_pos": 23
 },
 "template:frontiersin.org (V4)|acknowledgments": {
-"cand_present": 9,
-"gold_present": 8,
-"n": 24,
-"right": 23,
-"true_pos": 8
+"cand_present": 6,
+"gold_present": 6,
+"n": 22,
+"right": 22,
+"true_pos": 6
 },
 "template:frontiersin.org (V4)|affiliations": {
-"cand_present": 24,
-"gold_present": 24,
-"n": 24,
-"right": 24,
-"true_pos": 24
+"cand_present": 25,
+"gold_present": 25,
+"n": 25,
+"right": 25,
+"true_pos": 25
 },
 "template:frontiersin.org (V4)|authors": {
-"cand_present": 24,
-"gold_present": 24,
-"n": 24,
-"right": 24,
-"true_pos": 24
+"cand_present": 25,
+"gold_present": 25,
+"n": 25,
+"right": 25,
+"true_pos": 25
 },
 "template:frontiersin.org (V4)|corresponding": {
-"cand_present": 24,
-"gold_present": 24,
-"n": 24,
-"right": 24,
-"true_pos": 24
+"cand_present": 25,
+"gold_present": 25,
+"n": 25,
+"right": 25,
+"true_pos": 25
 },
 "template:frontiersin.org (V4)|funding_statement": {
-"cand_present": 22,
-"gold_present": 22,
-"n": 24,
-"right": 24,
-"true_pos": 22
+"cand_present": 21,
+"gold_present": 21,
+"n": 22,
+"right": 22,
+"true_pos": 21
 },
 "template:frontiersin.org (V4)|license": {
-"cand_present": 24,
-"gold_present": 24,
-"n": 24,
-"right": 24,
-"true_pos": 24
+"cand_present": 25,
+"gold_present": 25,
+"n": 25,
+"right": 25,
+"true_pos": 25
 },
 "template:frontiersin.org (V4)|pdf_url": {
-"cand_present": 24,
-"gold_present": 24,
-"n": 24,
-"right": 24,
-"true_pos": 24
+"cand_present": 25,
+"gold_present": 25,
+"n": 25,
+"right": 25,
+"true_pos": 25
 },
 "template:frontiersin.org (V4)|references": {
 "cand_present": 0,
-"gold_present": 22,
-"n": 24,
-"right": 2,
+"gold_present": 21,
+"n": 22,
+"right": 1,
 "true_pos": 0
 },
 "template:frontiersin.org (V4)|references_safe": {
 "cand_present": 0,
-"gold_present": 22,
-"n": 24,
-"right": 24,
-"true_pos": 22
+"gold_present": 21,
+"n": 22,
+"right": 22,
+"true_pos": 21
 },
 "template:mdpi.com (Nuxt)|abstract": {
 "cand_present": 25,
@@ -4208,18 +4138,18 @@
 "true_pos": 25
 },
 "template:mdpi.com (Nuxt)|acknowledgments": {
-"cand_present": 10,
-"gold_present": 10,
-"n": 25,
-"right": 25,
-"true_pos": 10
+"cand_present": 5,
+"gold_present": 5,
+"n": 24,
+"right": 24,
+"true_pos": 5
 },
 "template:mdpi.com (Nuxt)|affiliations": {
 "cand_present": 25,
 "gold_present": 25,
 "n": 25,
-"right": 21,
-"true_pos": 21
+"right": 24,
+"true_pos": 24
 },
 "template:mdpi.com (Nuxt)|authors": {
 "cand_present": 25,
@@ -4230,17 +4160,17 @@
 },
 "template:mdpi.com (Nuxt)|corresponding": {
 "cand_present": 25,
-"gold_present": 25,
+"gold_present": 24,
 "n": 25,
-"right": 25,
-"true_pos": 25
+"right": 23,
+"true_pos": 23
 },
 "template:mdpi.com (Nuxt)|funding_statement": {
-"cand_present": 20,
-"gold_present": 20,
-"n": 25,
-"right": 25,
-"true_pos": 20
+"cand_present": 12,
+"gold_present": 12,
+"n": 24,
+"right": 24,
+"true_pos": 12
 },
 "template:mdpi.com (Nuxt)|license": {
 "cand_present": 25,
@@ -4258,402 +4188,472 @@
 },
 "template:mdpi.com (Nuxt)|references": {
 "cand_present": 0,
-"gold_present": 20,
-"n": 25,
-"right": 5,
+"gold_present": 12,
+"n": 24,
+"right": 12,
 "true_pos": 0
 },
 "template:mdpi.com (Nuxt)|references_safe": {
 "cand_present": 0,
-"gold_present": 20,
-"n": 25,
-"right": 25,
-"true_pos": 20
+"gold_present": 12,
+"n": 24,
+"right": 24,
+"true_pos": 12
 },
 "template:rsc.org (Silverchair)|abstract": {
-"cand_present": 18,
-"gold_present": 18,
-"n": 22,
-"right": 22,
-"true_pos": 18
+"cand_present": 21,
+"gold_present": 21,
+"n": 25,
+"right": 25,
+"true_pos": 21
 },
 "template:rsc.org (Silverchair)|acknowledgments": {
-"cand_present": 6,
-"gold_present": 6,
-"n": 22,
-"right": 22,
-"true_pos": 6
+"cand_present": 4,
+"gold_present": 4,
+"n": 24,
+"right": 24,
+"true_pos": 4
 },
 "template:rsc.org (Silverchair)|affiliations": {
-"cand_present": 13,
-"gold_present": 13,
-"n": 22,
-"right": 22,
-"true_pos": 13
+"cand_present": 6,
+"gold_present": 6,
+"n": 25,
+"right": 25,
+"true_pos": 6
 },
 "template:rsc.org (Silverchair)|authors": {
-"cand_present": 18,
-"gold_present": 18,
-"n": 22,
-"right": 22,
-"true_pos": 18
+"cand_present": 21,
+"gold_present": 21,
+"n": 25,
+"right": 25,
+"true_pos": 21
 },
 "template:rsc.org (Silverchair)|corresponding": {
-"cand_present": 13,
-"gold_present": 13,
-"n": 22,
-"right": 22,
-"true_pos": 13
+"cand_present": 6,
+"gold_present": 6,
+"n": 25,
+"right": 25,
+"true_pos": 6
 },
 "template:rsc.org (Silverchair)|funding_statement": {
 "cand_present": 0,
 "gold_present": 0,
-"n": 22,
-"right": 22,
+"n": 24,
+"right": 24,
 "true_pos": 0
 },
 "template:rsc.org (Silverchair)|license": {
 "cand_present": 11,
 "gold_present": 11,
-"n": 22,
-"right": 22,
+"n": 25,
+"right": 25,
 "true_pos": 11
 },
 "template:rsc.org (Silverchair)|pdf_url": {
-"cand_present": 22,
-"gold_present": 22,
-"n": 22,
-"right": 22,
-"true_pos": 22
+"cand_present": 25,
+"gold_present": 25,
+"n": 25,
+"right": 25,
+"true_pos": 25
 },
 "template:rsc.org (Silverchair)|references": {
 "cand_present": 0,
-"gold_present": 13,
-"n": 22,
-"right": 9,
+"gold_present": 6,
+"n": 24,
+"right": 18,
 "true_pos": 0
 },
 "template:rsc.org (Silverchair)|references_safe": {
 "cand_present": 0,
-"gold_present": 13,
-"n": 22,
-"right": 22,
-"true_pos": 13
+"gold_present": 6,
+"n": 24,
+"right": 24,
+"true_pos": 6
 },
 "thieme-connect.de|abstract": {
-"cand_present": 10,
-"gold_present": 9,
-"n": 21,
-"right": 17,
-"true_pos": 6
+"cand_present": 9,
+"gold_present": 6,
+"n": 14,
+"right": 9,
+"true_pos": 4
 },
 "thieme-connect.de|acknowledgments": {
 "cand_present": 0,
 "gold_present": 0,
-"n": 21,
-"right": 21,
+"n": 14,
+"right": 14,
 "true_pos": 0
 },
 "thieme-connect.de|affiliations": {
-"cand_present": 6,
-"gold_present": 6,
-"n": 21,
-"right": 21,
+"cand_present": 7,
+"gold_present": 8,
+"n": 14,
+"right": 12,
 "true_pos": 6
 },
 "thieme-connect.de|authors": {
-"cand_present": 12,
-"gold_present": 14,
-"n": 21,
-"right": 17,
-"true_pos": 10
+"cand_present": 8,
+"gold_present": 12,
+"n": 14,
+"right": 10,
+"true_pos": 8
 },
 "thieme-connect.de|corresponding": {
 "cand_present": 2,
-"gold_present": 1,
-"n": 21,
-"right": 18,
+"gold_present": 0,
+"n": 14,
+"right": 12,
 "true_pos": 0
 },
 "thieme-connect.de|funding_statement": {
 "cand_present": 0,
-"gold_present": 1,
-"n": 21,
-"right": 20,
+"gold_present": 0,
+"n": 14,
+"right": 14,
 "true_pos": 0
 },
 "thieme-connect.de|license": {
-"cand_present": 2,
-"gold_present": 4,
-"n": 21,
-"right": 19,
-"true_pos": 2
+"cand_present": 0,
+"gold_present": 2,
+"n": 14,
+"right": 12,
+"true_pos": 0
 },
 "thieme-connect.de|pdf_url": {
-"cand_present": 14,
-"gold_present": 15,
-"n": 21,
-"right": 18,
-"true_pos": 13
+"cand_present": 10,
+"gold_present": 10,
+"n": 14,
+"right": 14,
+"true_pos": 10
 },
 "thieme-connect.de|references": {
-"cand_present": 2,
+"cand_present": 3,
 "gold_present": 4,
-"n": 21,
-"right": 19,
+"n": 14,
+"right": 12,
 "true_pos": 2
 },
 "thieme-connect.de|references_safe": {
-"cand_present": 2,
+"cand_present": 3,
 "gold_present": 4,
-"n": 21,
-"right": 21,
+"n": 14,
+"right": 14,
 "true_pos": 4
 },
+"uchicago.edu|abstract": {
+"cand_present": 6,
+"gold_present": 6,
+"n": 15,
+"right": 15,
+"true_pos": 6
+},
+"uchicago.edu|acknowledgments": {
+"cand_present": 0,
+"gold_present": 0,
+"n": 15,
+"right": 15,
+"true_pos": 0
+},
+"uchicago.edu|affiliations": {
+"cand_present": 7,
+"gold_present": 8,
+"n": 15,
+"right": 14,
+"true_pos": 7
+},
+"uchicago.edu|authors": {
+"cand_present": 9,
+"gold_present": 10,
+"n": 15,
+"right": 14,
+"true_pos": 9
+},
+"uchicago.edu|corresponding": {
+"cand_present": 0,
+"gold_present": 1,
+"n": 15,
+"right": 14,
+"true_pos": 0
+},
+"uchicago.edu|funding_statement": {
+"cand_present": 0,
+"gold_present": 0,
+"n": 15,
+"right": 15,
+"true_pos": 0
+},
+"uchicago.edu|license": {
+"cand_present": 0,
+"gold_present": 1,
+"n": 15,
+"right": 14,
+"true_pos": 0
+},
+"uchicago.edu|pdf_url": {
+"cand_present": 13,
+"gold_present": 14,
+"n": 15,
+"right": 14,
+"true_pos": 13
+},
+"uchicago.edu|references": {
+"cand_present": 1,
+"gold_present": 3,
+"n": 15,
+"right": 12,
+"true_pos": 0
+},
+"uchicago.edu|references_safe": {
+"cand_present": 1,
+"gold_present": 3,
+"n": 15,
+"right": 15,
+"true_pos": 3
+},
 "unresolved|abstract": {
-"cand_present": 20,
+"cand_present": 18,
 "gold_present": 21,
-"n": 41,
-"right": 39,
-"true_pos": 19
+"n": 50,
+"right": 47,
+"true_pos": 18
 },
 "unresolved|acknowledgments": {
 "cand_present": 0,
-"gold_present": 1,
-"n": 41,
-"right": 40,
+"gold_present": 0,
+"n": 50,
+"right": 50,
 "true_pos": 0
 },
 "unresolved|affiliations": {
-"cand_present": 14,
+"cand_present": 11,
 "gold_present": 15,
-"n": 41,
-"right": 40,
-"true_pos": 14
+"n": 50,
+"right": 46,
+"true_pos": 11
 },
 "unresolved|authors": {
-"cand_present": 22,
-"gold_present": 28,
-"n": 41,
-"right": 33,
-"true_pos": 20
+"cand_present": 16,
+"gold_present": 21,
+"n": 50,
+"right": 45,
+"true_pos": 16
 },
 "unresolved|corresponding": {
-"cand_present": 6,
-"gold_present": 8,
-"n": 41,
-"right": 39,
-"true_pos": 6
+"cand_present": 1,
+"gold_present": 1,
+"n": 50,
+"right": 50,
+"true_pos": 1
 },
 "unresolved|funding_statement": {
-"cand_present": 0,
-"gold_present": 1,
-"n": 41,
-"right": 40,
-"true_pos": 0
+"cand_present": 3,
+"gold_present": 4,
+"n": 50,
+"right": 48,
+"true_pos": 2
 },
 "unresolved|license": {
-"cand_present": 4,
-"gold_present": 12,
-"n": 41,
-"right": 33,
-"true_pos": 4
+"cand_present": 11,
+"gold_present": 11,
+"n": 50,
+"right": 48,
+"true_pos": 10
 },
 "unresolved|pdf_url": {
-"cand_present": 27,
-"gold_present": 21,
-"n": 41,
-"right": 31,
-"true_pos": 18
+"cand_present": 25,
+"gold_present": 12,
+"n": 50,
+"right": 37,
+"true_pos": 12
 },
 "unresolved|references": {
-"cand_present": 3,
-"gold_present": 8,
-"n": 41,
-"right": 36,
-"true_pos": 3
+"cand_present": 4,
+"gold_present": 6,
+"n": 50,
+"right": 48,
+"true_pos": 4
 },
 "unresolved|references_safe": {
-"cand_present": 3,
-"gold_present": 8,
-"n": 41,
-"right": 41,
-"true_pos": 8
+"cand_present": 4,
+"gold_present": 6,
+"n": 50,
+"right": 50,
+"true_pos": 6
 },
 "wall|abstract": {
-"cand_present": 1,
-"gold_present": 1,
-"n": 44,
+"cand_present": 7,
+"gold_present": 6,
+"n": 47,
 "right": 44,
-"true_pos": 1
+"true_pos": 4
 },
 "wall|acknowledgments": {
-"cand_present": 0,
-"gold_present": 0,
-"n": 44,
-"right": 44,
-"true_pos": 0
-},
-"wall|affiliations": {
 "cand_present": 1,
 "gold_present": 1,
-"n": 44,
-"right": 44,
+"n": 47,
+"right": 47,
 "true_pos": 1
+},
+"wall|affiliations": {
+"cand_present": 7,
+"gold_present": 6,
+"n": 47,
+"right": 46,
+"true_pos": 6
 },
 "wall|authors": {
-"cand_present": 1,
-"gold_present": 3,
-"n": 44,
-"right": 42,
-"true_pos": 1
+"cand_present": 8,
+"gold_present": 12,
+"n": 47,
+"right": 43,
+"true_pos": 8
 },
 "wall|corresponding": {
-"cand_present": 0,
-"gold_present": 0,
-"n": 44,
-"right": 44,
-"true_pos": 0
+"cand_present": 1,
+"gold_present": 1,
+"n": 47,
+"right": 47,
+"true_pos": 1
 },
 "wall|funding_statement": {
-"cand_present": 0,
-"gold_present": 0,
-"n": 44,
-"right": 44,
-"true_pos": 0
+"cand_present": 1,
+"gold_present": 1,
+"n": 47,
+"right": 47,
+"true_pos": 1
 },
 "wall|license": {
-"cand_present": 0,
-"gold_present": 0,
-"n": 44,
-"right": 44,
-"true_pos": 0
+"cand_present": 1,
+"gold_present": 2,
+"n": 47,
+"right": 46,
+"true_pos": 1
 },
 "wall|pdf_url": {
-"cand_present": 0,
-"gold_present": 0,
-"n": 44,
-"right": 44,
-"true_pos": 0
+"cand_present": 3,
+"gold_present": 3,
+"n": 47,
+"right": 47,
+"true_pos": 3
 },
 "wall|references": {
 "cand_present": 0,
-"gold_present": 0,
-"n": 44,
-"right": 44,
+"gold_present": 1,
+"n": 47,
+"right": 46,
 "true_pos": 0
 },
 "wall|references_safe": {
 "cand_present": 0,
-"gold_present": 0,
-"n": 44,
-"right": 44,
-"true_pos": 0
+"gold_present": 1,
+"n": 47,
+"right": 47,
+"true_pos": 1
 },
 "wiley.com|abstract": {
-"cand_present": 19,
-"gold_present": 19,
-"n": 29,
-"right": 26,
-"true_pos": 16
+"cand_present": 17,
+"gold_present": 17,
+"n": 25,
+"right": 25,
+"true_pos": 17
 },
 "wiley.com|acknowledgments": {
-"cand_present": 4,
-"gold_present": 4,
-"n": 29,
-"right": 29,
-"true_pos": 4
+"cand_present": 2,
+"gold_present": 2,
+"n": 24,
+"right": 24,
+"true_pos": 2
 },
 "wiley.com|affiliations": {
-"cand_present": 22,
-"gold_present": 22,
-"n": 29,
-"right": 28,
-"true_pos": 21
+"cand_present": 20,
+"gold_present": 20,
+"n": 25,
+"right": 25,
+"true_pos": 20
 },
 "wiley.com|authors": {
-"cand_present": 25,
-"gold_present": 25,
-"n": 29,
-"right": 28,
-"true_pos": 24
+"cand_present": 21,
+"gold_present": 21,
+"n": 25,
+"right": 25,
+"true_pos": 21
 },
 "wiley.com|corresponding": {
-"cand_present": 13,
+"cand_present": 14,
 "gold_present": 15,
-"n": 29,
-"right": 27,
-"true_pos": 13
+"n": 25,
+"right": 24,
+"true_pos": 14
 },
 "wiley.com|funding_statement": {
 "cand_present": 0,
-"gold_present": 4,
-"n": 29,
-"right": 25,
+"gold_present": 2,
+"n": 24,
+"right": 22,
 "true_pos": 0
 },
 "wiley.com|license": {
-"cand_present": 4,
-"gold_present": 7,
-"n": 29,
-"right": 26,
-"true_pos": 4
-},
-"wiley.com|pdf_url": {
-"cand_present": 27,
-"gold_present": 27,
-"n": 29,
-"right": 29,
-"true_pos": 27
-},
-"wiley.com|references": {
-"cand_present": 10,
-"gold_present": 10,
-"n": 29,
-"right": 29,
-"true_pos": 10
-},
-"wiley.com|references_safe": {
-"cand_present": 10,
-"gold_present": 10,
-"n": 29,
-"right": 29,
-"true_pos": 10
-},
-"worldscientific.com|abstract": {
-"cand_present": 9,
-"gold_present": 10,
-"n": 15,
-"right": 13,
-"true_pos": 8
-},
-"worldscientific.com|acknowledgments": {
-"cand_present": 0,
-"gold_present": 0,
-"n": 15,
-"right": 15,
-"true_pos": 0
-},
-"worldscientific.com|affiliations": {
-"cand_present": 9,
-"gold_present": 6,
-"n": 15,
-"right": 8,
+"cand_present": 2,
+"gold_present": 5,
+"n": 25,
+"right": 22,
 "true_pos": 2
 },
-"worldscientific.com|authors": {
-"cand_present": 10,
-"gold_present": 10,
+"wiley.com|pdf_url": {
+"cand_present": 22,
+"gold_present": 22,
+"n": 25,
+"right": 25,
+"true_pos": 22
+},
+"wiley.com|references": {
+"cand_present": 7,
+"gold_present": 8,
+"n": 24,
+"right": 20,
+"true_pos": 5
+},
+"wiley.com|references_safe": {
+"cand_present": 7,
+"gold_present": 8,
+"n": 24,
+"right": 22,
+"true_pos": 7
+},
+"worldscientific.com|abstract": {
+"cand_present": 7,
+"gold_present": 7,
 "n": 15,
 "right": 15,
-"true_pos": 10
+"true_pos": 7
 },
-"worldscientific.com|corresponding": {
-"cand_present": 5,
-"gold_present": 9,
+"worldscientific.com|acknowledgments": {
+"cand_present": 1,
+"gold_present": 1,
+"n": 15,
+"right": 15,
+"true_pos": 1
+},
+"worldscientific.com|affiliations": {
+"cand_present": 7,
+"gold_present": 5,
 "n": 15,
 "right": 11,
-"true_pos": 5
+"true_pos": 3
+},
+"worldscientific.com|authors": {
+"cand_present": 7,
+"gold_present": 7,
+"n": 15,
+"right": 15,
+"true_pos": 7
+},
+"worldscientific.com|corresponding": {
+"cand_present": 2,
+"gold_present": 4,
+"n": 15,
+"right": 13,
+"true_pos": 2
 },
 "worldscientific.com|funding_statement": {
 "cand_present": 0,
@@ -4663,122 +4663,122 @@
 "true_pos": 0
 },
 "worldscientific.com|license": {
-"cand_present": 0,
-"gold_present": 1,
+"cand_present": 2,
+"gold_present": 4,
 "n": 15,
-"right": 14,
-"true_pos": 0
+"right": 13,
+"true_pos": 2
 },
 "worldscientific.com|pdf_url": {
-"cand_present": 13,
-"gold_present": 13,
+"cand_present": 14,
+"gold_present": 14,
 "n": 15,
-"right": 11,
-"true_pos": 9
+"right": 9,
+"true_pos": 8
 },
 "worldscientific.com|references": {
 "cand_present": 0,
-"gold_present": 4,
+"gold_present": 2,
 "n": 15,
-"right": 11,
+"right": 13,
 "true_pos": 0
 },
 "worldscientific.com|references_safe": {
 "cand_present": 0,
-"gold_present": 4,
+"gold_present": 2,
 "n": 15,
 "right": 15,
-"true_pos": 4
+"true_pos": 2
 },
 "zenodo.org|abstract": {
-"cand_present": 5,
-"gold_present": 6,
-"n": 16,
-"right": 15,
-"true_pos": 5
+"cand_present": 7,
+"gold_present": 13,
+"n": 25,
+"right": 19,
+"true_pos": 7
 },
 "zenodo.org|acknowledgments": {
 "cand_present": 0,
 "gold_present": 0,
-"n": 16,
-"right": 16,
+"n": 25,
+"right": 25,
 "true_pos": 0
 },
 "zenodo.org|affiliations": {
-"cand_present": 2,
-"gold_present": 2,
-"n": 16,
-"right": 16,
-"true_pos": 2
+"cand_present": 8,
+"gold_present": 8,
+"n": 25,
+"right": 25,
+"true_pos": 8
 },
 "zenodo.org|authors": {
-"cand_present": 6,
-"gold_present": 6,
-"n": 16,
-"right": 15,
-"true_pos": 5
+"cand_present": 14,
+"gold_present": 15,
+"n": 25,
+"right": 24,
+"true_pos": 14
 },
 "zenodo.org|corresponding": {
 "cand_present": 0,
-"gold_present": 0,
-"n": 16,
-"right": 16,
+"gold_present": 2,
+"n": 25,
+"right": 23,
 "true_pos": 0
 },
 "zenodo.org|funding_statement": {
 "cand_present": 0,
 "gold_present": 0,
-"n": 16,
-"right": 16,
+"n": 25,
+"right": 25,
 "true_pos": 0
 },
 "zenodo.org|license": {
-"cand_present": 6,
-"gold_present": 6,
-"n": 16,
-"right": 16,
-"true_pos": 6
+"cand_present": 14,
+"gold_present": 15,
+"n": 25,
+"right": 24,
+"true_pos": 14
 },
 "zenodo.org|pdf_url": {
-"cand_present": 6,
-"gold_present": 5,
-"n": 16,
-"right": 15,
-"true_pos": 5
+"cand_present": 14,
+"gold_present": 10,
+"n": 25,
+"right": 21,
+"true_pos": 10
 },
 "zenodo.org|references": {
 "cand_present": 0,
-"gold_present": 0,
-"n": 16,
-"right": 16,
+"gold_present": 2,
+"n": 25,
+"right": 23,
 "true_pos": 0
 },
 "zenodo.org|references_safe": {
 "cand_present": 0,
-"gold_present": 0,
-"n": 16,
-"right": 16,
-"true_pos": 0
+"gold_present": 2,
+"n": 25,
+"right": 25,
+"true_pos": 2
 }
 },
-"commit": "0670fffdb1d239627b38fbc84bf3ce102b190e1a",
-"computed_at": "2026-11-25T18:48:39+00:00",
-"corpus": "v1.8",
+"commit": "370bb07",
+"computed_at": "2026-12-01T17:14:30+00:00",
+"corpus": "v2.0",
 "other_paper": {
 "crash": 0,
 "emits": {
-"abstract": 8,
-"acknowledgments": 3,
-"affiliations": 8,
-"authors": 16,
-"corresponding": 6,
-"funding_statement": 6,
-"license": 7,
-"pdf_url": 18,
-"references": 0,
-"references_safe": 0
+"abstract": 7,
+"acknowledgments": 1,
+"affiliations": 3,
+"authors": 12,
+"corresponding": 1,
+"funding_statement": 1,
+"license": 4,
+"pdf_url": 9,
+"references": 1,
+"references_safe": 1
 },
-"pages": 22
+"pages": 16
 },
-"pages": 1972
+"pages": 1990
 }
