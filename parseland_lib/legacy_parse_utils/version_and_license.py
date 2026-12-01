@@ -761,6 +761,16 @@ def page_potential_license_text(page, keep_site_chrome=False, ojs_page=False, jo
         # record cc-by, an open copy (oxjob #1165, ticket 23016: 51,244 Durham pages with no file read cc-by; ~146K
         # across Worktribe hosts). The output's own licence ("Publisher Licence URL" in its file details) stays.
         "//div[contains(@class, 'modal')][contains(normalize-space(.), 'uses the following open-source libraries')]",
+        # Springer Nature's article template (link.springer.com, nature.com, BMC) prints the reference list and the
+        # listed footnotes on every page, paywalled or not. What a cited work or a footnote says of its own licence is
+        # not this article's: a reference to an open OUP article ("This is an Open Access article distributed under
+        # the terms of the Creative Commons Attribution License (http://creativecommons.org/licenses/by/3.0/)"), a
+        # Wikimedia figure source ("Licensed under CC BY 3.0"), a Nature reference's export metadata ("Cc license
+        # type: cc by") or a footnote ("This implies that data is in the public domain") made sold chapters cc-by or
+        # public-domain, hybrid OA (oxjob #1191, ticket 28850: 4 of 15 sampled hybrid Springer chapters whose only
+        # licence is the page's). The article's own licence is in its "Rights and permissions" section, which stays.
+        "//li[contains(@class, 'c-article-references__item')]",
+        "//li[contains(@class, 'c-article-footnote--listed__item')]",
     ]
     if 'component-table-of-contents' in page:
         # PubFactory book pages (Brill) print the book's table of contents on every chapter page, each chapter with
