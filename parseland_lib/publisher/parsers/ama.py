@@ -24,11 +24,20 @@ _AFTER = re.compile(
     r"This (?:work|study|paper|article|investigation|report|research|project|is)|The (?:opinions|views|work|study|authors?|"
     r"expenses|present|material)|An? (?:modified|abridged|complete|preliminary|bibliograph|portion|abstract|list)|"
     r"These (?:studies|investigations)|Part of|Work done|Published|Portions?|Because of|Owing to|Funding|Dedicated|"
-    r"Special Fellow|Sponsored|Abstract of|Abridg|Deceased|Grants?|For the)\b)")
+    r"Special Fellow|Sponsored|Abstract of|Abridg\w*|Deceased|Grants?|For the|Established|Former\w*|Currently|Presently|"
+    r"Present address|Doctors? \w+|Most of|For further|(?:LC?DR|CDR|Capt|Maj|Lt|Col)\.? \w+ is)\b)")
+# the rest of a note is about somebody's later post, or who paid
+_NOW = r"(?:(?:is\s+)?now|formerly|presently|present address|currently)\b"
+_LATER = re.compile(
+    r"[,;(]\s*(?:and\s+)?(?:%s|(?:aided|supported) by\b|with the (?:assistance|aid|support) of\b|"
+    r"(?:Drs?|Doctors?)\.? \w[\w.\- ]{1,40} (?:is|are) now\b).*$" % _NOW, re.I | re.S)
+# ", Dr. Eugene F. Traub, chairman": who heads the department
+_HEAD = re.compile(r"[,;]\s*(?:the\s+)?(?:services? of\s+)?Drs?\.? [^,;()]{3,60}, (?:\w+ in )?"
+                   r"(?:director|chief|chairman|head|pathologist)s?\b(?: (?:of|in) (?:staff|chief))?", re.I)
 _LEAD = re.compile(r"^\W*(?:author affiliations?:\s*)?(?:(?:contributed\s+)?from\s+)?(?:the\s+(?=[a-z]))?", re.I)
 _NOT_PLACE = re.compile(r"lecture|address|prize|read (?:before|at|in|by)|presented|chairman|thesis|"
                         r"editor|fellowship|aided|grant|reprint|e-?mail|@|symposium|meeting|oration|section on|"
-                        r"\bM\. ?D\b|translated|deceased|retired|practice|\bnow\b|study|investigat|"
+                        r"\bM\. ?D\b|translated|deceased|retired|practice|in the chair|trustees|committee|\bnow\b|study|investigat|"
                         r"^\W*MD\b|\bMD, ?[A-Z]{2}|F\. ?A\. ?C|\bsee\b|dr\.? ", re.I)
 _TITLES = r"(?:Drs?|Mrs?|Mss?|Miss|Misses|Messrs|Profs?)\b\.?"
 _WHO = re.compile(r"\(\s*((?:%s)[^()]*)\)" % _TITLES)
@@ -38,7 +47,12 @@ _SENTENCE = re.compile(  # a sentence's end, not "Mass. General Hospital"
     r";|(?<=[a-z]{3})(?<!Mass)(?<!Calif)(?<!Conn)(?<!Minn)(?<!Mich)(?<!Tenn)(?<!Univ)(?<!Wash)\.\s+(?=[A-Z])")
 _POSITION = re.compile(
     r"^\W*(?:\w+ ){0,2}(?:professor|director|chief|instructor|assistant|associate|resident|fellow|surgeon|physician|"
-    r"intern|lecturer|pathologist|president|superintendent|student|captain|major|lieutenant|colonel)\b", re.I)
+    r"intern|lecturer|pathologist|president|superintendent|student|captain|major|lieutenant|colonel|commissioner|chairman|"
+    r"secretary|editor|consultant|attending|member)\b", re.I)
+# an employer's name, not only a subject ("Associate Commissioner for Health Affairs")
+_EMPLOYER = re.compile(
+    r"universit|hospital|clinic|college|school|institut|foundation|laborator|department|academy|association|army|navy|"
+    r"infirmary|bureau|cent(?:er|re)\b|\binc\b|\bcorp|ministry|society|library|compan|service|office|u\. ?s\.", re.I)
 
 
 def _fold(text):
@@ -64,7 +78,8 @@ def ama_cut_opening(soup, abstract):
     145-154). An opening is body text, not an abstract (gold convention, #1791 EXPLORE § 6); the ones that describe their
     work come back through openalex.abstracts.repo_description_fill."""
     text = re.sub(r"<[^<>]{1,300}>", " ", abstract or "").strip()
-    if not 130 <= len(text.split()) <= 160 or re.search(r"[.?!)\]\"'”’]$", text):
+    # "... Arch Dermatol. 1997;133:331-336" also ends a whole abstract (~70 works)
+    if not 130 <= len(text.split()) <= 160 or re.search(r"[.?!)\]\"'”’]$|\d{4} ?[;:] ?\d+ ?[:;(].{0,14}\d$", text):
         return False
     date = soup.find("meta", {"name": "citation_publication_date"})
     year = re.match(r"\d{4}", (date.get("content") or "").strip()) if date else None
@@ -109,11 +124,14 @@ class AMA(PublisherParser):
             head = re.search(r"\b(?:chairman|director|chief|head)\b", who.group(), re.I)
             return " " if head and not cls._named(names, who.group(1)) else who.group()
 
-        notes = [_WHO.sub(not_a_head, re.sub(r"\(?\s*\S+@\S+\s*\)?", " ", n)) for n in notes]
+        notes = [_WHO.sub(not_a_head, re.sub(r"\(\s*\S+@\S+\s*\)|[^\s()]+@[^\s()]+", " ", n)) for n in notes]
         notes = [part for n in notes for part in re.split(r"(?<=\.);", re.sub(r"\s+", " ", n))]  # joined footnotes
         for note in dict.fromkeys(re.sub(r"^\W*\d{1,2}[.)]\s+", "", n).strip() for n in notes):
             if cut := _AFTER.search(note):
                 note = note[:cut.start() + 1] if cut.start() or cut.group() else ""
+            note = _HEAD.sub("", _LATER.sub("", note)).strip()
+            if _POSITION.match(note) and not _EMPLOYER.search(note):
+                continue
             if not note or re.match(r"\W*not available\b", note, re.I):
                 continue
             if _WHO.search(note):
@@ -151,8 +169,10 @@ class AMA(PublisherParser):
             return [[place] for _ in names] if place else none
         shared = [_affiliation(o) for o in orgs]
         # the place belongs to the institution's address: "Mount Sinai Hospital" + "NEW YORK"
+        # ... unless an author has moved: the place in the byline may be the new one
         if (place and len(shared) == 1 and _ORG.search(shared[0].split(",")[-1])
-                and _fold(place.split(",")[0]) not in _fold(shared[0])):
+                and _fold(place.split(",")[0]) not in _fold(shared[0])
+                and not re.search(_NOW, " ".join(notes), re.I)):
             shared = [f"{shared[0].rstrip('.')}, {place}"]
         return [list(shared) for _ in names]
 
@@ -164,6 +184,10 @@ class AMA(PublisherParser):
             groups, start, shared_from, prefix = [], 0, 0, None  # groups: [text, who]
             for who in _WHO.finditer(note):
                 text = note[start:who.start()]
+                if not groups:  # "From the Mayo Clinic. Fellow in Surgery (Dr. Aldrete) ...": the first sentence is everybody's
+                    everybody, text = cls._split_first_sentence(text)
+                    for affiliations in found if everybody else []:
+                        affiliations.append(everybody)
                 if groups:
                     trail, text = cls._split_after_names(text)
                     if trail:
@@ -185,6 +209,13 @@ class AMA(PublisherParser):
                     if text and text not in found[i]:
                         found[i].append(text)
         return found
+
+    @staticmethod
+    def _split_first_sentence(text):
+        ends = [m for m in _SENTENCE.finditer(text) if m.group() != ";"]
+        if not ends or not _WHOLE_ORG.search(text[:ends[-1].start()]):
+            return "", text
+        return _tidy(text[:ends[-1].start()]), text[ends[-1].end():]
 
     @staticmethod
     def _split_after_names(text):

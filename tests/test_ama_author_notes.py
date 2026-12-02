@@ -73,6 +73,39 @@ def test_names_in_parentheses_keep_their_owner():
     ]) == [["Department of Dermatology, New York University, New York."]] * 2
 
 
+def test_later_posts_heads_and_bare_positions_are_not_affiliations():
+    assert affiliations(["Norman M. Scott", "David E. Langdon"], [
+        "From the Gastroenterology Service, Walter Reed General Hospital, Washington, DC. Doctor Scott is now at the "
+        "Letterman General Hospital, San Francisco; Dr. Langdon is at Andrews Air Force Base Hospital, Md."]) == [["Gastroenterology Service, Walter Reed General Hospital, "
+                                                                        "Washington, DC."]] * 2
+    assert affiliations(["A. One"], ["General Surgery Service, Fitzsimons Army Medical Center, Aurora, Colo, Dr Ferraris is now "
+                                     "with Letterman Army Hospital"]) == [["General Surgery Service, Fitzsimons Army Medical "
+                                                                           "Center, Aurora, Colo"]]
+    assert affiliations(["A. One"], ["Department of Dermatology, New York Medical College, Dr. Eugene F. Traub, chairman"]) == [
+        ["Department of Dermatology, New York Medical College"]]
+    assert affiliations(["Stuart L. Nightingale"], ["Associate Commissioner for Health Affairs"]) == [[]]
+    assert affiliations(["A. One"], ["President, in the Chair"]) == [[]]
+    # the byline's city is the present address of an author who moved
+    assert affiliations(["THOMAS H. PETTIT", "SAMUEL J. KIMURA"], [
+        "Los Angeles", "Special Fellow, National Institute of Neurological Diseases; present address: University of California "
+        "at Los Angeles Medical Center (Dr. Pettit).; From the Francis I. Proctor Foundation, University of California, San "
+        "Francisco Medical Center."]) == [["Francis I. Proctor Foundation, University of California, San Francisco Medical Center"]] * 2
+
+
+def test_first_sentence_is_everybodys_and_an_email_stays_inside_its_parenthesis():
+    assert affiliations(["JOAQUIN S. ALDRETE", "EDWARD S. JUDD"], [
+        "ROCHESTER, MINN", "From the Mayo Clinic and Mayo Graduate School of Medicine. Fellow in Surgery (Dr. Aldrete), and "
+        "Section of Surgery (Dr. Judd)."]) == [
+            ["Mayo Clinic and Mayo Graduate School of Medicine", "Fellow in Surgery"],
+            ["Mayo Clinic and Mayo Graduate School of Medicine", "Section of Surgery"]]
+    assert affiliations(["Zhidong Wang", "Yuanyuan Ji", "Zongfang Li"], [
+        "Author Affiliations: Department of General Surgery (Drs Wang and Li; lzf2568@yeah.net ) and Scientific Research Center "
+        "(Dr Ji), Second Affiliated Hospital, Xi'an, China."]) == [
+            ["Department of General Surgery, Second Affiliated Hospital, Xi'an, China"],
+            ["Scientific Research Center, Second Affiliated Hospital, Xi'an, China"],
+            ["Department of General Surgery, Second Affiliated Hospital, Xi'an, China"]]
+
+
 def test_one_note_each_in_order():
     # 10.1001/jama.1987.03400050055025 and 10.1001/archotol.1926.00590010174009
     assert affiliations(["Harold I. Goldberg", "David I. Cohen"], [
@@ -108,6 +141,7 @@ WORDS = "The vestibular tests in themselves need no introduction but a few words
     (150, "", 1936, "jamanetwork.com", False),  # the first 150 words, cut mid-sentence
     (150, ".", 1936, "jamanetwork.com", True),  # a whole abstract
     (150, ".&lt;/p&gt;", 1936, "jamanetwork.com", True),  # the same, with markup at its end
+    (147, " Arch Dermatol. 1997;133:331-336", 1997, "jamanetwork.com", True),  # whole, with its citation
     (60, "", 1936, "jamanetwork.com", True),  # cut, but not the site's 150 words
     (150, "", 2012, "jamanetwork.com", True),  # modern pages print real abstracts
     (150, "", 1936, "example.org", True),  # another site
