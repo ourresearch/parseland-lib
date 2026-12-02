@@ -16,6 +16,7 @@ from parseland_lib.digibib import digibib_creator_values, digibib_pdf, is_digibi
 from parseland_lib.repository.parsers.zenodo import zenodo_affiliations
 from parseland_lib.not_abstract import clean_abstract, is_not_abstract
 from parseland_lib.parse_publisher_authors_abstract import get_authors_and_abstract
+from parseland_lib.publisher.parsers.ama import ama_cut_opening
 from parseland_lib.publisher.parsers.aps import aps_abstract, aps_corresponding_names
 from parseland_lib.publisher.parsers.copernicus import copernicus_corresponding_names
 from parseland_lib.publisher.parsers.cup import cambridge_marked_openings, is_cambridge_core_page
@@ -907,6 +908,9 @@ def parse_page(lp_content, namespace, resolved_url=None):
     # won the page: the generic parser reads the same opening from the meta tags (#2162). T&F books mark it
     # "first-paragraph" in their product data, Cambridge Core as an "extract".
     if (chosen := authors_and_abstract.get('abstract')) and any(same_opening_text(chosen, o) for o in openings):
+        authors_and_abstract['abstract'] = None
+    if namespace == "doi" and _has(lp_content, "jamanetwork.com") and ama_cut_opening(
+            soup, authors_and_abstract.get('abstract')):
         authors_and_abstract['abstract'] = None
     # Nor is another item's abstract this page's, whichever reader found it: a review report's page carries the
     # reviewed article's, a figure's or table's page the whole article's, a person's profile a biography (round 3).

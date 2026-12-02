@@ -61,6 +61,18 @@ def test_a_shared_institution_between_two_groups_stays_with_the_first():
     assert otoole[1] == "Department of Medicine, University of Oregon, Portland"
 
 
+def test_names_in_parentheses_keep_their_owner():
+    # "head" inside a surname, a byline author who is also the chief, and a head who is not an author
+    assert affiliations(["Alice Whitehead", "Bob Jones"], ["From the Department of Surgery (Dr Whitehead), University A."]) == [
+        ["Department of Surgery, University A."], []]
+    assert affiliations(["J. R. Smith, Jr.", "Bob Jones"], [
+        "From the Department of Medicine (Dr. J.R. Smith, Chief), Harvard Medical School; and Yale University (Dr. Jones)."
+    ]) == [["Department of Medicine, Harvard Medical School"], ["Yale University"]]
+    assert affiliations(["A. One", "B. Two"], [
+        "From the Department of Dermatology (Dr. Marion B. Sulzberger, Chairman), New York University, New York."
+    ]) == [["Department of Dermatology, New York University, New York."]] * 2
+
+
 def test_one_note_each_in_order():
     # 10.1001/jama.1987.03400050055025 and 10.1001/archotol.1926.00590010174009
     assert affiliations(["Harold I. Goldberg", "David I. Cohen"], [
@@ -73,6 +85,10 @@ def test_one_note_each_in_order():
 @pytest.mark.parametrize("names, notes", [
     (["A. One", "B. Two"], ["Professor of Chemistry, State College San Diego, Calif."]),  # whose?
     (["A. One", "B. Two", "C. Three"], ["Oregon State University Corvallis", "Philomath Clinic Philomath, Ore"]),
+    (["A. One", "B. Two"], ["From the Mayo Clinic.", "From the Peter Bent Brigham Hospital."]),  # two of the article's
+    (["A. One"], ["2. Supported by a grant from the National Heart Institute."]),
+    (["A. One", "B. Two"], ["Deceased (Dr. One)."]),
+    (["A. One"], ["Now in private practice."]),
     (["A. One"], ["Not Available"]),
     (["A. One"], ["The William Allen Pusey Memorial Lecture, 1960."]),
     (["A. One"], []),
@@ -83,3 +99,24 @@ def test_notes_that_do_not_say_whose_give_nothing(names, notes):
 
 def test_meta_tag_affiliations_win():
     assert affiliations(["A. One"], ["From the Mayo Clinic, Rochester, Minn."], institution="Yale University") == [["Yale University"]]
+
+
+WORDS = "The vestibular tests in themselves need no introduction but a few words about their use will not be amiss "
+
+
+@pytest.mark.parametrize("words, end, year, host, kept", [
+    (150, "", 1936, "jamanetwork.com", False),  # the first 150 words, cut mid-sentence
+    (150, ".", 1936, "jamanetwork.com", True),  # a whole abstract
+    (150, ".&lt;/p&gt;", 1936, "jamanetwork.com", True),  # the same, with markup at its end
+    (60, "", 1936, "jamanetwork.com", True),  # cut, but not the site's 150 words
+    (150, "", 2012, "jamanetwork.com", True),  # modern pages print real abstracts
+    (150, "", 1936, "example.org", True),  # another site
+])
+def test_first_150_words_are_not_the_abstract(words, end, year, host, kept):
+    text = " ".join((WORDS * 10).split()[:words]) + end
+    from parseland_lib.parse import parse_page
+    html = (f'<html><head><link rel="canonical" href="https://{host}/journals/jama/article-abstract/1"/>'
+            f'<meta name="citation_author" content="A. One"/><meta name="citation_publication_date" content="{year}/05/01"/>'
+            f'<meta name="citation_abstract" content="{text}"/></head><body><span class="wi-fullname">A. One</span>'
+            f'<a href="https://jamanetwork.com/">JAMA</a><p>{text}</p></body></html>')
+    assert bool(parse_page(html, "doi", "https://doi.org/10.1001/x")["abstract"]) is kept

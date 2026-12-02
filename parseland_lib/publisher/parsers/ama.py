@@ -14,31 +14,41 @@ _ORG = re.compile(
     r"academy|army|navy|usaf|air force|medical|health|infirmary|section|program|unit\b|bureau|board|society|association|"
     r"council|compan|\binc\b|group|office|journal|corps|faculty|dispensary|sanat|sanit|ministry|asylum|\bhome\b", re.I)
 _WHOLE_ORG = re.compile(
-    r"universit|hospital|clinic\b|college|(?:medical|health|sciences?|cancer) cent(?:er|re)|infirmary|foundation|institutes? of health|"
-    r"institute\b|\binc\b|\bcorp", re.I)
+    r"universit|hospital|clinic\b|college|(?:medical|health|sciences?|cancer) cent(?:er|re)|infirmary|foundation|"
+    r"institutes? of health|institute\b|\binc\b|\bcorp", re.I)
 # where the affiliation ends and the note goes on: "... Atlanta. Dr Todd is now with ...", "... Reprint requests to ..."
 _AFTER = re.compile(
-    r"(?<!\bDr)(?<!\bDrs)(?<!\bMr)(?<!\bMs)(?:\.|\)|\d|^)\s*(?=(?:Drs?|Mrs?|Mss?|Miss|Messrs)\.? \w|(?:"
+    r"(?<!\bDr)(?<!\bDrs)(?<!\bMr)(?<!\bMs)(?:\.|\)|^)\s*(?=(?:Drs?|Mrs?|Mss?|Miss|Messrs)\.? \w|(?:"
     r"Reprints?|Read (?:before|at|in|by)|Presented|Supported|Aided|Assisted|Submitted|Received|Accepted|"
     r"Address (?:reprint|corr|all)|Corresponding|Correspondence|Financial|Group Information|For a (?:list|complete)|"
     r"This (?:work|study|paper|article|investigation|report|research|project|is)|The (?:opinions|views|work|study|authors?|"
     r"expenses|present|material)|An? (?:modified|abridged|complete|preliminary|bibliograph|portion|abstract|list)|"
     r"These (?:studies|investigations)|Part of|Work done|Published|Portions?|Because of|Owing to|Funding|Dedicated|"
-    r"Special Fellow|Sponsored|Abstract of|Abridg|Second|First|With the)\b)")
+    r"Special Fellow|Sponsored|Abstract of|Abridg|Deceased|Grants?|For the)\b)")
 _LEAD = re.compile(r"^\W*(?:author affiliations?:\s*)?(?:(?:contributed\s+)?from\s+)?(?:the\s+(?=[a-z]))?", re.I)
 _NOT_PLACE = re.compile(r"lecture|address|prize|read (?:before|at|in|by)|presented|chairman|thesis|"
                         r"editor|fellowship|aided|grant|reprint|e-?mail|@|symposium|meeting|oration|section on|"
-                        r"\bM\. ?D\b|translated|deceased|dr\.? ", re.I)
+                        r"\bM\. ?D\b|translated|deceased|retired|practice|\bnow\b|study|investigat|"
+                        r"^\W*MD\b|\bMD, ?[A-Z]{2}|F\. ?A\. ?C|\bsee\b|dr\.? ", re.I)
 _TITLES = r"(?:Drs?|Mrs?|Mss?|Miss|Misses|Messrs|Profs?)\b\.?"
 _WHO = re.compile(r"\(\s*((?:%s)[^()]*)\)" % _TITLES)
-_SHARED_HEAD = re.compile(r"^(?:the\s+)?(department|division|section|service|laborator|school|branch)(?:e?s|ies)?\s+of\s+", re.I)
-_POSITION = re.compile(r"^\W*(?:\w+ ){0,2}(?:professor|director|chief|instructor|assistant|associate|resident|fellow|surgeon|"
-                       r"physician|intern|lecturer|pathologist|president|superintendent|student|captain|major|lieutenant|colonel)\b", re.I)
+_SHARED_HEAD = re.compile(
+    r"^(?:the\s+)?(department|division|section|service|laborator|school|branch)(?:e?s|ies)?\s+of\s+", re.I)
+_SENTENCE = re.compile(  # a sentence's end, not "Mass. General Hospital"
+    r";|(?<=[a-z]{3})(?<!Mass)(?<!Calif)(?<!Conn)(?<!Minn)(?<!Mich)(?<!Tenn)(?<!Univ)(?<!Wash)\.\s+(?=[A-Z])")
+_POSITION = re.compile(
+    r"^\W*(?:\w+ ){0,2}(?:professor|director|chief|instructor|assistant|associate|resident|fellow|surgeon|physician|"
+    r"intern|lecturer|pathologist|president|superintendent|student|captain|major|lieutenant|colonel)\b", re.I)
 
 
 def _fold(text):
-    text = unicodedata.normalize("NFKD", text or "")
-    return re.sub(r"[^a-z ]", "", "".join(c for c in text if not unicodedata.combining(c)).lower().replace("-", " ")).strip()
+    text = "".join(c for c in unicodedata.normalize("NFKD", text or "") if not unicodedata.combining(c)).lower()
+    return re.sub(r"[^a-z ]", "", re.sub(r"[-.]", " ", text)).strip()
+
+
+def _name_words(name):
+    words = _fold(name).split()
+    return words[:-1] if len(words) > 1 and words[-1] in ("jr", "sr", "ii", "iii", "iv") else words
 
 
 def _tidy(text):
@@ -46,6 +56,19 @@ def _tidy(text):
     text = re.sub(r"^(?:[\s,;.:]|(?:and|from|the)\s+)+", "", text)
     text = re.sub(r"(?:[\s,;:]|\band\b(?=\W*$))+$", "", text)
     return re.sub(r"(?<=[a-z]{4})\.$", "", text).strip()
+
+
+def ama_cut_opening(soup, abstract):
+    """True when a JAMA Network page's "Abstract" is the article's first 150 words, cut mid-sentence: what the site shows
+    for older articles without an abstract (oxjob #2816: 214,986 works before ~1998 showed one; the word counts spike at
+    145-154). An opening is body text, not an abstract (gold convention, #1791 EXPLORE § 6); the ones that describe their
+    work come back through openalex.abstracts.repo_description_fill."""
+    text = re.sub(r"<[^<>]{1,300}>", " ", abstract or "").strip()
+    if not 130 <= len(text.split()) <= 160 or re.search(r"[.?!)\]\"'”’]$", text):
+        return False
+    date = soup.find("meta", {"name": "citation_publication_date"})
+    year = re.match(r"\d{4}", (date.get("content") or "").strip()) if date else None
+    return bool(year) and int(year.group()) < 2000 and AMA(soup).is_publisher_specific_parser()
 
 
 def _affiliation(note):
@@ -82,29 +105,35 @@ class AMA(PublisherParser):
         none = [[] for _ in names]
         orgs, places, whose = [], [], []
         # an e-mail, or who heads the department ("(Dr. Marion B. Sulzberger, Chairman)"), is nobody's affiliation
-        notes = [re.sub(r"\(?\s*\S+@\S+\s*\)?|\([^()]*(?:chairman|director|chief|head)\b[^()]*\)", " ", n, flags=re.I)
-                 for n in notes]
+        def not_a_head(who):
+            head = re.search(r"\b(?:chairman|director|chief|head)\b", who.group(), re.I)
+            return " " if head and not cls._named(names, who.group(1)) else who.group()
+
+        notes = [_WHO.sub(not_a_head, re.sub(r"\(?\s*\S+@\S+\s*\)?", " ", n)) for n in notes]
         notes = [part for n in notes for part in re.split(r"(?<=\.);", re.sub(r"\s+", " ", n))]  # joined footnotes
-        for note in dict.fromkeys(n.strip() for n in notes):
+        for note in dict.fromkeys(re.sub(r"^\W*\d{1,2}[.)]\s+", "", n).strip() for n in notes):
             if cut := _AFTER.search(note):
                 note = note[:cut.start() + 1] if cut.start() or cut.group() else ""
             if not note or re.match(r"\W*not available\b", note, re.I):
                 continue
             if _WHO.search(note):
-                whose.append(note)
+                if _ORG.search(note):
+                    whose.append(note)
             elif _ORG.search(note) or re.search(r"medicine|associates|^\W*from\b", note, re.I):
                 if not re.search(r"\blecture\b|\bread (?:before|at|in|by)\b", note, re.I):
                     orgs.append(note)
-            elif len(note) <= 60 and not _NOT_PLACE.search(note):
+            elif len(note) <= 60 and re.search(r"[^\W\d]{3}", note) and not _NOT_PLACE.search(note):
                 places.append(note)
         # "From the Department ..." is the whole article's; "Fellow in Surgery, Mayo Foundation" one unnamed author's
-        if len(names) > 1 and (paper := [o for o in orgs if re.match(r"\W*(?:contributed )?from\b", o, re.I)]):
+        paper = [o for o in orgs if re.match(r"\W*(?:contributed )?from\b", o, re.I)]
+        if len(names) > 1 and paper:
             orgs = paper
         if whose:
             rest = [_affiliation(orgs[0])] if len(orgs) == 1 and not _POSITION.match(orgs[0]) else []
             return [found or list(rest) for found in cls._by_surname(names, whose)]
         if len(names) > 1:
-            if len(orgs) == len(names) and len(orgs) > 1:
+            # a letter prints each signer's own address under the name, in order; "From ..." notes are the article's
+            if len(orgs) == len(names) and not paper:
                 return [[_affiliation(o)] for o in orgs]
             if len(orgs) > 1 or (orgs and _POSITION.match(orgs[0])):
                 return none
@@ -139,7 +168,7 @@ class AMA(PublisherParser):
                     trail, text = cls._split_after_names(text)
                     if trail:
                         cls._add_shared(groups[shared_from:], trail)
-                        shared_from = len(groups)
+                        shared_from, prefix = len(groups), None
                 text = _tidy(text)
                 if head := _SHARED_HEAD.match(text):
                     prefix = head.group(1)
@@ -150,7 +179,7 @@ class AMA(PublisherParser):
                     text = prefix_text + text
                 groups.append([text, who.group(1)])
                 start = who.end()
-            cls._add_shared(groups[shared_from:], _tidy(re.split(r"(?<=[a-z]{3})\.\s+(?=[A-Z])|;", note[start:])[0]))
+            cls._add_shared(groups[shared_from:], _tidy(_SENTENCE.split(note[start:])[0]))
             for text, who in groups:
                 for i in cls._named(names, who):
                     if text and text not in found[i]:
@@ -177,16 +206,18 @@ class AMA(PublisherParser):
     @staticmethod
     def _named(names, who):
         """Indexes of the authors a "(Drs D. Abramson, Coleman and Ms Hedlund)" names."""
-        folded = [_fold(n).split() for n in names]
+        folded = [_name_words(n) for n in names]
         out = []
         for person in re.split(r",|&|\band\b|;", re.sub(r"\b" + _TITLES, " ", who)):
-            words = _fold(person).split()
+            words = _name_words(person)
             initials, surname = [w for w in words if len(w) == 1], [w for w in words if len(w) > 1]
             if not surname:
                 continue
-            hits = [i for i, n in enumerate(folded) if n[-len(surname):] == surname]
-            if len(hits) > 1 and initials:
-                hits = [i for i in hits if folded[i][0][0] == initials[0]]
+            hits = ([i for i, n in enumerate(folded) if n[-len(surname):] == surname]
+                    or [i for i, n in enumerate(folded) if n[-1:] == surname[-1:]])  # "Dr John Smith" / John A. Smith
+            first = (initials or [surname[0][0]])[0] if initials or len(surname) > 1 else None
+            if len(hits) > 1 and first:
+                hits = [i for i in hits if folded[i][0][0] == first]
             if len(hits) == 1:
                 out.append(hits[0])
         return out
