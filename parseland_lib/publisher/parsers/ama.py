@@ -1,5 +1,55 @@
+import re
+import unicodedata
+
 from parseland_lib.publisher.parsers.generic import GenericPublisherParser
 from parseland_lib.publisher.parsers.parser import PublisherParser
+
+# JAMA Network pages before ~2000 carry no citation_author_institution tag: the affiliation is in the article's own
+# author note, div.meta-author-notes .authorInfo (oxjob #2816; of 226 such notes on 700 sampled pages with authors and
+# no affiliation, 32% named an institution). Two notes are usual: the place ("BOSTON") and the institution ("From the
+# Department of Neurology, Harvard Medical School."). With several authors the institution note says who is where by
+# surname: "Department of Surgery (Drs Foster and O'Toole), Medford Clinic, Medford, Ore, and ...".
+_ORG = re.compile(
+    r"universit|hospital|colleg|department|school|institut|clinic|cent(?:er|re)|laborator|division|foundation|service|"
+    r"academy|army|navy|usaf|air force|medical|health|infirmary|section|program|unit\b|bureau|board|society|association|"
+    r"council|compan|\binc\b|group|office|journal|corps|faculty|dispensary|sanat|sanit|ministry|asylum|\bhome\b", re.I)
+_WHOLE_ORG = re.compile(
+    r"universit|hospital|clinic\b|college|(?:medical|health|sciences?|cancer) cent(?:er|re)|infirmary|foundation|institutes? of health|"
+    r"institute\b|\binc\b|\bcorp", re.I)
+# where the affiliation ends and the note goes on: "... Atlanta. Dr Todd is now with ...", "... Reprint requests to ..."
+_AFTER = re.compile(
+    r"(?<!\bDr)(?<!\bDrs)(?<!\bMr)(?<!\bMs)(?:\.|\)|\d|^)\s*(?=(?:Drs?|Mrs?|Mss?|Miss|Messrs)\.? \w|(?:"
+    r"Reprints?|Read (?:before|at|in|by)|Presented|Supported|Aided|Assisted|Submitted|Received|Accepted|"
+    r"Address (?:reprint|corr|all)|Corresponding|Correspondence|Financial|Group Information|For a (?:list|complete)|"
+    r"This (?:work|study|paper|article|investigation|report|research|project|is)|The (?:opinions|views|work|study|authors?|"
+    r"expenses|present|material)|An? (?:modified|abridged|complete|preliminary|bibliograph|portion|abstract|list)|"
+    r"These (?:studies|investigations)|Part of|Work done|Published|Portions?|Because of|Owing to|Funding|Dedicated|"
+    r"Special Fellow|Sponsored|Abstract of|Abridg|Second|First|With the)\b)")
+_LEAD = re.compile(r"^\W*(?:author affiliations?:\s*)?(?:(?:contributed\s+)?from\s+)?(?:the\s+(?=[a-z]))?", re.I)
+_NOT_PLACE = re.compile(r"lecture|address|prize|read (?:before|at|in|by)|presented|chairman|thesis|"
+                        r"editor|fellowship|aided|grant|reprint|e-?mail|@|symposium|meeting|oration|section on|"
+                        r"\bM\. ?D\b|translated|deceased|dr\.? ", re.I)
+_TITLES = r"(?:Drs?|Mrs?|Mss?|Miss|Misses|Messrs|Profs?)\b\.?"
+_WHO = re.compile(r"\(\s*((?:%s)[^()]*)\)" % _TITLES)
+_SHARED_HEAD = re.compile(r"^(?:the\s+)?(department|division|section|service|laborator|school|branch)(?:e?s|ies)?\s+of\s+", re.I)
+_POSITION = re.compile(r"^\W*(?:\w+ ){0,2}(?:professor|director|chief|instructor|assistant|associate|resident|fellow|surgeon|"
+                       r"physician|intern|lecturer|pathologist|president|superintendent|student|captain|major|lieutenant|colonel)\b", re.I)
+
+
+def _fold(text):
+    text = unicodedata.normalize("NFKD", text or "")
+    return re.sub(r"[^a-z ]", "", "".join(c for c in text if not unicodedata.combining(c)).lower().replace("-", " ")).strip()
+
+
+def _tidy(text):
+    text = re.sub(r"\s+([,;.])", r"\1", re.sub(r"\s+", " ", re.sub(r"\(\s*\)", " ", text or "")))
+    text = re.sub(r"^(?:[\s,;.:]|(?:and|from|the)\s+)+", "", text)
+    text = re.sub(r"(?:[\s,;:]|\band\b(?=\W*$))+$", "", text)
+    return re.sub(r"(?<=[a-z]{4})\.$", "", text).strip()
+
+
+def _affiliation(note):
+    return _tidy(_LEAD.sub("", note)) or note
 
 
 class AMA(PublisherParser):
@@ -19,4 +69,124 @@ class AMA(PublisherParser):
             for author in msg['authors']:
                 if author['name'] in corr_text:
                     author['is_corresponding'] = True
+        if msg['authors'] and not any(a.get('affiliations') for a in msg['authors']):
+            notes = [n.get_text(" ") for n in self.soup.select('.meta-author-notes .authorInfo')]
+            for author, affiliations in zip(msg['authors'], self.note_affiliations([a['name'] for a in msg['authors']], notes)):
+                author['affiliations'] = affiliations
         return msg
+
+    @classmethod
+    def note_affiliations(cls, names, notes):
+        """The affiliations each author gets from the article's author notes, one list per name; [] when the notes
+        don't say whose an affiliation is."""
+        none = [[] for _ in names]
+        orgs, places, whose = [], [], []
+        # an e-mail, or who heads the department ("(Dr. Marion B. Sulzberger, Chairman)"), is nobody's affiliation
+        notes = [re.sub(r"\(?\s*\S+@\S+\s*\)?|\([^()]*(?:chairman|director|chief|head)\b[^()]*\)", " ", n, flags=re.I)
+                 for n in notes]
+        notes = [part for n in notes for part in re.split(r"(?<=\.);", re.sub(r"\s+", " ", n))]  # joined footnotes
+        for note in dict.fromkeys(n.strip() for n in notes):
+            if cut := _AFTER.search(note):
+                note = note[:cut.start() + 1] if cut.start() or cut.group() else ""
+            if not note or re.match(r"\W*not available\b", note, re.I):
+                continue
+            if _WHO.search(note):
+                whose.append(note)
+            elif _ORG.search(note) or re.search(r"medicine|associates|^\W*from\b", note, re.I):
+                if not re.search(r"\blecture\b|\bread (?:before|at|in|by)\b", note, re.I):
+                    orgs.append(note)
+            elif len(note) <= 60 and not _NOT_PLACE.search(note):
+                places.append(note)
+        # "From the Department ..." is the whole article's; "Fellow in Surgery, Mayo Foundation" one unnamed author's
+        if len(names) > 1 and (paper := [o for o in orgs if re.match(r"\W*(?:contributed )?from\b", o, re.I)]):
+            orgs = paper
+        if whose:
+            rest = [_affiliation(orgs[0])] if len(orgs) == 1 and not _POSITION.match(orgs[0]) else []
+            return [found or list(rest) for found in cls._by_surname(names, whose)]
+        if len(names) > 1:
+            if len(orgs) == len(names) and len(orgs) > 1:
+                return [[_affiliation(o)] for o in orgs]
+            if len(orgs) > 1 or (orgs and _POSITION.match(orgs[0])):
+                return none
+            # one author's place each, in order: "JACKSONVILLE, ILL.; CHICAGO"
+            if not orgs:
+                places = [p for note in places for p in note.split(";")]
+                if len(places) == len(names):
+                    return [[t] if (t := _tidy(p)) else [] for p in places]
+            elif ";" in orgs[0] and not re.match(r"\W*from\b", orgs[0], re.I):
+                parts = orgs[0].split(";")
+                each = len(parts) == len(names) and all(map(_WHOLE_ORG.search, parts))
+                return [[_tidy(p)] for p in parts] if each else none
+        place = _tidy(places[0]) if len(places) == 1 and ";" not in places[0] else ""
+        if not orgs:
+            return [[place] for _ in names] if place else none
+        shared = [_affiliation(o) for o in orgs]
+        # the place belongs to the institution's address: "Mount Sinai Hospital" + "NEW YORK"
+        if (place and len(shared) == 1 and _ORG.search(shared[0].split(",")[-1])
+                and _fold(place.split(",")[0]) not in _fold(shared[0])):
+            shared = [f"{shared[0].rstrip('.')}, {place}"]
+        return [list(shared) for _ in names]
+
+    @classmethod
+    def _by_surname(cls, names, notes):
+        found = [[] for _ in names]
+        for note in notes:
+            note = _LEAD.sub("", note)
+            groups, start, shared_from, prefix = [], 0, 0, None  # groups: [text, who]
+            for who in _WHO.finditer(note):
+                text = note[start:who.start()]
+                if groups:
+                    trail, text = cls._split_after_names(text)
+                    if trail:
+                        cls._add_shared(groups[shared_from:], trail)
+                        shared_from = len(groups)
+                text = _tidy(text)
+                if head := _SHARED_HEAD.match(text):
+                    prefix = head.group(1)
+                elif prefix and text and not _ORG.search(text):  # "Departments of Neurology (...) and Hematology (...)"
+                    prefix_text = ("Laboratory" if prefix.lower() == "laborator" else prefix.capitalize()) + " of "
+                    if groups and (plural := _SHARED_HEAD.match(groups[-1][0])) and " and " not in groups[-1][0]:
+                        groups[-1][0] = prefix_text + groups[-1][0][plural.end():]
+                    text = prefix_text + text
+                groups.append([text, who.group(1)])
+                start = who.end()
+            cls._add_shared(groups[shared_from:], _tidy(re.split(r"(?<=[a-z]{3})\.\s+(?=[A-Z])|;", note[start:])[0]))
+            for text, who in groups:
+                for i in cls._named(names, who):
+                    if text and text not in found[i]:
+                        found[i].append(text)
+        return found
+
+    @staticmethod
+    def _split_after_names(text):
+        """The text between two "(Drs ...)": what still belongs to the names before it, and the next affiliation."""
+        cut = re.search(";", text) or re.search(r",\s+and\s", text) or re.search(r"(?<=\w),\s+(?=the\s)", text)
+        if not cut or re.match(r"\s*(?:[,;.]\s*)?(?:and\b|;)", text):
+            return "", text
+        return _tidy(text[:cut.start()]), text[cut.end():]
+
+    @staticmethod
+    def _add_shared(groups, trail):
+        """", Mayo Clinic, Rochester, Minn" after the last names completes each of the affiliations before it."""
+        if not trail or len(trail) > 200:
+            return
+        for group in groups:
+            if (not _ORG.search(trail) or not _WHOLE_ORG.search(group[0])) and _fold(trail) not in _fold(group[0]):
+                group[0] = f"{group[0].rstrip('.')}, {trail}" if group[0] else trail
+
+    @staticmethod
+    def _named(names, who):
+        """Indexes of the authors a "(Drs D. Abramson, Coleman and Ms Hedlund)" names."""
+        folded = [_fold(n).split() for n in names]
+        out = []
+        for person in re.split(r",|&|\band\b|;", re.sub(r"\b" + _TITLES, " ", who)):
+            words = _fold(person).split()
+            initials, surname = [w for w in words if len(w) == 1], [w for w in words if len(w) > 1]
+            if not surname:
+                continue
+            hits = [i for i, n in enumerate(folded) if n[-len(surname):] == surname]
+            if len(hits) > 1 and initials:
+                hits = [i for i in hits if folded[i][0][0] == initials[0]]
+            if len(hits) == 1:
+                out.append(hits[0])
+        return out
