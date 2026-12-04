@@ -344,7 +344,7 @@ def parse_publisher_fulltext_location(soup, resolved_url, ojs_page=False):
             pdf_link = DuckLink(
                 ieee_pdf.group(1).replace('iel7', 'ielx7'), 'download')
         elif any(resolved_host.endswith(x) for x in
-                 ['osf.io', 'psyarxiv.com']):
+                 ['osf.io', 'psyarxiv.com']) and _is_osf_work_page(soup):
             pdf_link = DuckLink(get_link_target('download', resolved_url),
                                 'download')
         elif am_ovs := detect_sd_author_manuscript(soup):
@@ -445,3 +445,12 @@ def parse_repo_fulltext_location(soup, resolved_url, ojs_page=False):
         'license': license,
         'version': version
     }
+
+
+def _is_osf_work_page(soup):
+    """An OSF page that presents a work whose file "download" serves: it carries the work's citation_title, and is not
+    a project ("dc.type" collection: its files are data, not the work's text). An unrendered app shell has neither."""
+    if soup.find("meta", attrs={"name": "citation_title"}) is None:
+        return False
+    kind = soup.find("meta", attrs={"name": "dc.type"})
+    return kind is None or (kind.get("content") or "").strip().lower() != "collection"

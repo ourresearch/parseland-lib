@@ -8,13 +8,20 @@ class Emerald(PublisherParser):
     def is_publisher_specific_parser(self):
         return self.domain_in_canonical_link("emerald.com")
 
+    def _block(self):
+        # book parts print the same contributor divs in a plain span.contrib-group
+        return self.soup.find("span", class_="m:contributor-display") or self.soup.select_one(
+            "section#intent_contributors span.contrib-group")
+
     def authors_found(self):
-        return self.soup.find("span", class_="m:contributor-display")
+        return self._block()
 
     def parse(self):
         results = []
-        author_soup = self.soup.find("span", class_="m:contributor-display")
+        author_soup = self._block()
         authors = author_soup.findAll("div", {"contrib-type": "author"})
+        if not authors:  # a review's sole contributor is typed "reviewer"; the page credits no one else
+            authors = author_soup.select("div.intent_contributor")
         if not authors:
             return results
         # The Emerald Insight template marks the corresponding author with JATS corresp="yes" on the author's div

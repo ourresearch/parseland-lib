@@ -12,7 +12,11 @@ class EMM(PublisherParser):
         return self.domain_in_canonical_link('minervamedica.it')
 
     def authors_found(self):
-        return bool(self.soup.select('h4 + p'))
+        # "h4 + p" is any page's heading and paragraph: only on Minerva Medica's own pages is it the byline
+        return bool(self.soup.select('h4 + p')) and bool(
+            self.is_publisher_specific_parser() or self.soup.find(
+                ['a', 'link', 'meta'], href=re.compile('minervamedica', re.I)) or self.soup.find(
+                'meta', content=re.compile('minervamedica', re.I)))
 
     def parse_affs(self):
         affs = {}

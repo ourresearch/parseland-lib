@@ -7,6 +7,14 @@ from parseland_lib.elements import Author, Affiliation, AuthorAffiliations
 from parseland_lib.publisher.parsers.parser import PublisherParser
 
 
+_NATURE_BACK_SECTIONS = {
+    "references", "data availability", "author information", "acknowledgements", "acknowledgments",
+    "ethics declarations", "additional information", "rights and permissions", "about this article",
+    "supplementary information", "change history", "funding", "author contributions", "competing interests",
+    "code availability", "notes", "further reading", "this article is cited by",
+}
+
+
 class Springer(PublisherParser):
     parser_name = "springer"
 
@@ -1319,7 +1327,19 @@ class Springer(PublisherParser):
             or self.domain_in_meta_og_url("nature.com")
         ):
             return None
+        # A correction notice or a one-paragraph research highlight is the whole item, not its abstract
+        kind = self.soup.find("meta", attrs={"name": "citation_article_type"})
+        if kind and (kind.get("content") or "").strip().lower() in ("author correction", "correction", "erratum",
+                                                                     "publisher correction", "research highlight"):
+            return None
         for node in self.soup.select("div.c-article-section__content"):
+            # back-matter sections (reference list, data availability, author information ...) are no summary
+            section = node.find_parent("section")
+            heading = node.parent.find("h2") if node.parent is not None else None
+            titles = {(section.get("data-title") or "") if section is not None else "",
+                      heading.get_text(" ", strip=True) if heading is not None else ""}
+            if {t.strip().lower() for t in titles} & _NATURE_BACK_SECTIONS:
+                continue
             text = re.sub(r"\s+", " ", node.get_text(" ", strip=True)).strip()
             lower = text.lower()
             if len(text) < 120:

@@ -104,6 +104,9 @@ _KEY_PATTERNS = [
     r"presents the copyright information for the conference(?: may include reprint permission information)?",
     rf"provides a listing of (?:current )?{_ROLES}(?:(?: and)? {_ROLES})*",
     r"presents a listing of conference committees",
+    # a preprint server's withdrawal notice in the abstract's place ("The authors have requested that this preprint be
+    # withdrawn due to erroneous posting.")
+    rf"(?:the )?authors? (?:have|has) requested that this (?:preprint|{_ITEM}|manuscript) be withdrawn(?: [a-z0-9 ]{{0,160}})?",
     r"lists the conference organizers sponsors patrons and or committee members",
     r"presents the welcome message from this conference",
     r"provides notice of upcoming conference events of interest to practitioners and researchers",
@@ -265,6 +268,23 @@ def _is_book_list(text: str) -> bool:
     return len(cited) >= 2 and sum(map(len, cited)) >= 0.6 * sum(map(len, lines))
 
 
+# A book review's "abstract" that is the reviewed book's citation alone: 'A Life By Jane Doe New York: Some
+# Press, 2010, 400 pp.', '... Madrid, Editorial Ejemplo, 2020, 300 páginas.' (a short text with a page
+# count or an ISBN and a year). A review's own summary that names the book ("Review of: ...") describes the work.
+_BOOK_EXTENT_RE = re.compile(r"\bISBN\b|\b\d{2,4}\s?pp\b|\bPp\. [vixlc]+\b|\b\d{2,4} (?:páginas|pages|Seiten)\b|"
+                             r"\b\d{2,4} p\.\s*$", re.I)
+
+
+def _is_book_citation(text: str) -> bool:
+    plain = " ".join(text.split())
+    return (len(plain) <= 600 and bool(_BOOK_EXTENT_RE.search(plain)) and bool(re.search(r"\b(?:1[5-9]|20)\d\d\b", plain))
+            and not re.match(r"\W*review of\b", plain, re.I))
+
+
+# A letter to the editor opens with its salutation: its body is not an abstract
+_LETTER_RE = re.compile(r"\W*(?:to the editors?|dear (?:editors?|sir))\b", re.I)
+
+
 def _plain_lines(text: str):
     return re.split(r"\s*(?:\n|<br\s*/?>|</p>\s*<p[^>]*>)\s*", text)
 
@@ -309,7 +329,7 @@ def is_not_abstract(text) -> bool:
         return True
     if len(k) <= 200 and _KEY_RE.fullmatch(k):
         return True
-    if _is_book_list(text) or _is_name_list(text):
+    if _is_book_list(text) or _is_name_list(text) or _is_book_citation(plain) or _LETTER_RE.match(plain):
         return True
     return len(plain) <= 1500 and (bool(_FURNITURE_RE.search(plain)) or any(r.match(plain) for r in _TEMPLATE_RES))
 

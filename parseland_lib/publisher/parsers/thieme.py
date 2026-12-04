@@ -334,9 +334,15 @@ class Thieme(PublisherParser):
             flags=re.I,
         )
         text = re.sub(r"^(?:PDF Download\s+)", "", text, flags=re.I)
+        # a correspondence line printed before the "Abstract" heading:
+        # the abstract is what follows the heading
+        lead = re.match(r"^(?:Address for correspondence|Correspondence)\b.*?\s(?:Abstract|Summary)[:\s]+",
+                        text, flags=re.S)
+        if lead and len(text) - lead.end() > 50:
+            text = text[lead.end():]
         text = re.sub(r"^(Abstract|Summary|Zusammenfassung)[:.\s]+", "", text, flags=re.I)
         text = re.split(
-            r"\s+(?:Abstract|Summary|Key words|Keywords|Schlüsselwörter)[:\s]+",
+            r"\s+(?:Abstract|Summary|Key words|Keywords|Schlüsselwörter|Publication History|Article published online)[:\s]+",
             text,
             maxsplit=1,
         )[0]

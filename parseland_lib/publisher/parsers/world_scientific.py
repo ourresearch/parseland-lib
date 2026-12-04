@@ -1,42 +1,60 @@
+import re
+
 from parseland_lib.elements import AuthorAffiliations
 from parseland_lib.publisher.parsers.parser import PublisherParser
 
 
+_LABEL = re.compile(r"\W*(?:correspond(?:ing|ence) authors?|authors? for correspondence|correspond(?:ence|ing) to)\b",
+                    re.I)
+_NOT_AFF = re.compile(r"\W*(?:e-?mail|search for more papers|tel\b|fax\b)", re.I)
+
+
 class WorldScientific(PublisherParser):
     parser_name = "world_scientific"
+    # its cards are the byline: an author whose card names no institution has none (not the ORCID line the generic
+    # Atypon readers take for one)
+    prefer_publisher_authors_over_generic = True
 
     def is_publisher_specific_parser(self):
         if pub_name_tag := self.soup.select_one("meta[name='dc.Publisher']"):
-            return 'World Scientific' in pub_name_tag['content']
-        return False
+            if 'World Scientific' in pub_name_tag.get('content', ''):
+                return True
+        # pages with no dc.Publisher tag: the site's own Atypon context
+        context = self.soup.select_one('meta[name="pbContext"]')
+        return context is not None and "wspc-site" in (context.get("content") or "")
 
     def authors_found(self):
         return self.soup.find("div", class_="loa-wrapper")
 
     def parse_authors(self):
+        """One author per byline accordion tab: the name from its link, the affiliations from the info card's plain
+        paragraphs (not the author-type line, the ORCID line, the e-mail link, the "Corresponding author." /
+        "Correspondence author" label or the "Search for more papers" footer). The corresponding author is the one
+        whose name link carries the envelope icon (icon-Email), or whose card has the label. Reads without changing
+        the soup: other readers use the same cards."""
         result_authors = []
         author_soup = self.soup.find("div", class_="loa-wrapper")
-        authors = author_soup.findAll("div",
-                                      class_="accordion-tabbed__tab-mobile")
-        for author in authors:
-            name = author.a.text.strip()
-
-            affiliations = []
-            affiliation_soup = author.find("div", class_="author-info")
-            if affiliation_soup:
-                author.find("div", class_="bottom-info").decompose()
-                if bottom_info := affiliation_soup.find('a'):
-                    bottom_info.decompose()
-                aff_tag = affiliation_soup.find(lambda
-                                                    tag: tag.name == 'p' and 'correspond' not in tag.text.lower() and len(
-                    tag.text) > 3)
-                affiliations.append(aff_tag.text.strip())
-
-            result_authors.append(
-                AuthorAffiliations(name=name,
-                                   affiliations=affiliations,
-                                   is_corresponding='correspond' in affiliation_soup.text.lower())
-            )
+        for author in author_soup.find_all("div", class_="accordion-tabbed__tab-mobile"):
+            name_tag = author.select_one("a.author-name") or author.a
+            if name_tag is None:
+                continue
+            name = re.sub(r"\s+", " ", name_tag.get_text(" ")).strip()
+            affiliations, corresponding = [], name_tag.select_one("i.icon-Email") is not None
+            info = author.find("div", class_="author-info")
+            for para in info.find_all("p") if info else []:
+                if set(para.get("class") or []) & {"author-type", "orcid-account"} or para.find_parent(
+                        "div", class_="bottom-info"):
+                    continue
+                text = re.sub(r"\s+", " ", para.get_text(" ")).strip()
+                if _LABEL.match(text):
+                    corresponding = True
+                    continue
+                if len(text) <= 3 or para.select_one('a[href*="email-protection"], a[href^="mailto:"]') or \
+                        _NOT_AFF.match(text):
+                    continue
+                affiliations.append(text)
+            result_authors.append(AuthorAffiliations(name=name, affiliations=affiliations,
+                                                     is_corresponding=corresponding))
         return result_authors
 
     def parse_abstract(self):
