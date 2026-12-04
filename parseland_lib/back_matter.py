@@ -574,25 +574,34 @@ def ojs_back_matter(soup, themed=False):
     if not lines:
         return plain_citation_tags(soup)
     printed = lines
+    if not ojs2 and _printed_lines_whole(printed):
+        # the lines as printed already make a whole list: read as before #2849's repairs (on journals they weren't
+        # checked on, a repair can turn a right list wrong)
+        lines, _ = _without_list_numbers(printed)
+        return {"references": [{"raw": line, "doi": _printed_doi(line)} for line in lines], "references_complete": True}
     lines = _numbered_rests_joined(_glued_entries_split(lines))
-    joined = lines != printed
     lines, numbered = _without_list_numbers(lines)
     whole = _ojs_list_whole(lines, numbered, ojs2, value)
     # a line holding only a link is never an entry of its own (a later check rejects a list with link-first entries)
     linked = any(_LINK_LINE.match(line) and _DOI_IN_LINK.search(line) for line in lines)
-    mended_whole = False
     if (not whole or linked) and numbered and (mended := _mended_lines(lines)) != lines and _ojs_list_whole(
             mended, numbered, ojs2, value) and not _ojs2_list_breaks(mended) and not any(
             _LOOSE_PIECE.search(line) for line in mended) and (
             # links set on their own lines: every entry dated (a line cut after the authors holds no year)
             not linked or all(_YEAR.search(line) for line in mended)):
-        lines, whole, mended_whole = mended, True, True
+        lines, whole = mended, True
     refs = [{"raw": line, "doi": _printed_doi(line)} for line in lines]
     found = {"references": refs, "references_complete": whole}
     # a whole call only #2849's repairs make (the OJS 2 block, joined or mended lines, a "1990a" year): parse.py gates it
-    if whole and (ojs2 or joined or mended_whole or sum(not _YEAR.search(line) for line in lines) > 0.2 * len(lines)):
+    if whole:
         found["references_via"] = "ojs:repaired"
     return found
+
+
+def _printed_lines_whole(printed):
+    """The whole call on the lines as printed, before #2849's repairs."""
+    lines, numbered = _without_list_numbers(printed)
+    return numbered and sum(not _YEAR.search(line) for line in lines) <= 0.2 * len(lines) and not _has_broken_entry(lines)
 
 
 # an author-year entry glued to the one before it with no space: "... London: Penguin.Doe, J. (1990a). ..."
