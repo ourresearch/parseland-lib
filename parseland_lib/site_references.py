@@ -9,7 +9,7 @@ import copy
 import re
 from urllib.parse import unquote
 
-from parseland_lib.back_matter import _clean_doi, _numbering_whole, _pick_doi, _printed_doi, _references_on_another_page, _without_list_numbers
+from parseland_lib.back_matter import _clean_doi, _numbering_whole, _pick_doi, _printed_doi, _without_list_numbers
 from parseland_lib.publisher.parsers.utils import raw_has, squash
 
 _BRACKET_LEFTOVER = re.compile(r"\s*\[\s*\]")
@@ -504,23 +504,21 @@ def keyed_citation_tags(soup):
         return {}  # mostly printed text: a list in the plain form, where one key=value tag is a stray (#2239)
     if _printed_in_body(soup, texts):
         return {}  # the page prints its list: the tags are not what it shows
-    refs, seen = [], set()
-    for text in texts:
-        if not text or text in seen:
-            continue  # a tag repeated word for word states the same reference again, not another entry
-        seen.add(text)
+    refs = []
+    for text in texts:  # one entry per tag, in tag order: a repeated tag is its own entry (charter § 6 2026-12-04 06:45)
+        if not text:
+            continue
         if "citation_" in text:
             m = _KV_DOI.search(text)
             doi = _clean_doi(m.group(1).strip()) if m else None
         else:
             doi = _printed_doi(text)
         refs.append({"raw": text, "doi": doi})
-    # IOP Publishing loads its list into a "Show references" panel (the tags can hold only part of it); a page that
-    # links "References" to another page (EDP Sciences' tab) prints its list there
-    # a tag naming one author twice holds several references run together (ACS writes a numbered entry's lettered
-    # parts into one tag): a list made mostly of such tags is not one entry per reference
-    whole = all(texts) and sum(map(_repeats_an_author, texts)) <= len(texts) / 3 and not _references_on_another_page(soup) and not soup.find(
-        "meta", attrs={"name": "citation_publisher", "content": re.compile(r"^IOP Publishing", re.I)})
+    # whole when every tag holds an entry and nothing on the page says entries are missing (a References tab that is
+    # empty, still loading or on another page doesn't say so). A tag naming one author twice holds several references
+    # run together (ACS writes a numbered entry's lettered parts into one tag): a list made mostly of such tags is not
+    # one entry per reference.
+    whole = all(texts) and sum(map(_repeats_an_author, texts)) <= len(texts) / 3
     return _result(refs, whole)
 
 
