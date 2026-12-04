@@ -981,7 +981,7 @@ _CHECKED_WHOLE_HOSTS = {
                             "oup.com", "redalyc.org", "rsc.org"),
     "literatum:ref__wrapper": ("cell.com",),
     "literatum:references__item": ("auajournals.org", "worldscientific.com"),
-    "ojs:repaired": ("unm.ac.id",),
+    "ojs:repaired": (),
     "ojs_themed": (),
     "research_square": (),  # 1 list in 52 not the page's whole list
     "site:degruyter": ("degruyter.com",),
