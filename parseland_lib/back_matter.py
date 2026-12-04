@@ -6,6 +6,7 @@ Every reader takes the page's soup before the parsers run (some parsers change i
 found: {"references": [...], "references_complete": bool, "acknowledgments": str, "funding_statement": str}.
 """
 import copy
+import html
 import re
 import unicodedata
 from itertools import islice
@@ -111,7 +112,7 @@ def _numbering_whole(labels):
 
 _ACK_HEADING = re.compile(r"^acknowledge?ments?$", re.I)
 _FUNDING_HEADING = re.compile(r"^(?:funding(?: information| sources?| statement|/support| and support)?|"
-                              r"financial support(?: and sponsorship)?|grant support|sources? of (?:funding|support)|"
+                              r"financial support(?: and sponsorship)?|grant support|commercial support|sources? of (?:funding|support)|"
                               r"role of (?:the )?funding sources?)$", re.I)  # #2630: LWW's "Financial support and sponsorship", JAMA's "Funding/Support"
 
 
@@ -138,6 +139,12 @@ def _springer_entry_doi(item, text, raw):
     link = text.find("a", href=_DOI_LINK)
     button = item.find("a", attrs={"data-doi": True})
     on_button = _clean_doi(button["data-doi"]) if button is not None else None
+    if button is None:  # older pages: the "Article" button is a doi.org link in the entry's link row ("10.1037%2Fh0070013")
+        for row in item.select("p.c-article-references__links"):
+            for a in row.find_all("a", href=_DOI_LINK):
+                if squash(a.get_text()).lower() == "article":
+                    on_button = _clean_doi(unquote(a["href"]))
+                    break
     on_link = _clean_doi(unquote(link["href"])) if link is not None else None
     if on_button and on_link and _doi_letters(on_button) != _doi_letters(on_link) \
             and not on_button.lower().startswith(on_link.lower()) and not on_link.lower().startswith(on_button.lower()):
@@ -189,9 +196,23 @@ def _section_parts(content):
 _PREPUB_NOTICE = re.compile(r"^The pre-publication history for this paper can be accessed here", re.I)
 
 
+_KV_FIELD = re.compile(r"(?:^|;)\s*(citation_doi|citation_id)=([^;]+)")
+
+
+def _tagged_reference_dois(soup):
+    """{citation_id: citation_doi} from the page's key=value citation_reference tags."""
+    out = {}
+    for meta in soup.find_all("meta", attrs={"name": "citation_reference"}):
+        fields = dict((k, v.strip()) for k, v in _KV_FIELD.findall(meta.get("content") or ""))
+        if fields.get("citation_id") and (doi := _clean_doi(fields.get("citation_doi"))):
+            out.setdefault(fields["citation_id"], doi)
+    return out
+
+
 def springer_nature_back_matter(soup, lp_content=None):
     found = {}
     items, refs = [], []
+    tagged = None
     for item in soup.select("li.c-article-references__item"):
         text = item.select_one("p.c-article-references__text")
         raw = squash(text.get_text()) if text else ""
@@ -200,9 +221,17 @@ def springer_nature_back_matter(soup, lp_content=None):
         items.append(item)
         if not raw:
             continue
-        refs.append({"raw": raw, "doi": _springer_entry_doi(item, text, raw)})
+        doi = _springer_entry_doi(item, text, raw)
+        if doi is None and (ref_id := (text.get("id") or "")).startswith("ref-"):
+            # the entry's citation_reference tag (citation_id=CR3 for <p id="ref-CR3">) can carry the DOI the entry
+            # neither prints nor links
+            if tagged is None:
+                tagged = _tagged_reference_dois(soup)
+            doi = tagged.get(ref_id[4:])
+        refs.append({"raw": raw, "doi": doi})
     if refs:
         found["references"] = refs
+        found["references_delimited"] = True
         # Every entry kept and, where the list numbers its entries, numbered 1..n: endnote lists ("Notes",
         # "Literatur") print only the notes that cite something, numbered with gaps.
         counters = [item.get("data-counter") for item in items]
@@ -228,23 +257,73 @@ _LITERATUM_ENTRIES = (  # (raw marker checked first, so a page without the shape
     ("references-Section", "[id^=references-Section] ul.references > li"),  # Taylor & Francis: <li id="CIT0001">
     ("article-section__references", "section.article-section__references li[data-bib-id]"),  # Wiley
     ("citation-content", "section#references div.citation, #bibliography div.citation"),  # core template
-    ("refnumber", "table.references tr[id^=bibr]"),  # SAGE's older template: <tr id="bibr1-..."><td class="refnumber">
+    ("refnumber", "table.references tr[id^=bibr], table.references tr[id^=atypb]"),  # SAGE's older template: <tr id="bibr1-..."><td class="refnumber">
+    # the Atypon template most society sites run (World Scientific, ACP, ASHA, AUA, SIAM, Hogrefe, Liebert ...): one
+    # <li class="references__item"> per entry, the text in span.references__note or div.references__body, the link
+    # buttons in span.references__suffix or div.references__footer
+    ("references__item", "ul.rlist > li.references__item, ul.references__list > li.references__item, "
+                         "ol.rlist > li.references__item"),
+    # Elsevier's society journals on Atypon (Cell Press, Gastroenterology, CHEST ...): <ol class="ref__wrapper">
+    # <li class="ref">, the buttons in div.ref__controls
+    ("ref__wrapper", "ol.ref__wrapper > li.ref"),
 )
 # link buttons, labels and placeholders printed inside an entry: not its text
 _LITERATUM_NOT_TEXT = (".xlinks-container, .googleScholar-container, .refLink-block, ul.getFTR, .external-links, "
                        ".extra-links, .citation-links, .label, .bullet, .ref-google, .ref-xLink, .ref-SFXLink, td.refnumber")
+# ... and in the references__item template's entries: the number, the link buttons ("Crossref", "Medline", "Web of
+# Science", "Link" to the site's own copy) and the "First citation in article" back link
+_ITEM_NOT_TEXT = (".ref__controls, .references__suffix, .references__footer, .references__counter, .ref__number, a[href*=linkout], "
+                  "a.tab-link-return, a[href^='#'], a[href^='/doi/']")
 _BLOCKS = ["div", "p", "br", "td", "li", "tr"]
 _LINKOUT_KEY = re.compile(r"[?&]key=(10\.\d{4,9}/[^&\s]+)")
 _REF_DOI_PARAM = re.compile(r"[?&](?:refDoi|doiOfLink)=(10\.\d{4,9}/[^&\s]+)")
 
 
+def _labelled_crossref_doi(entry):
+    """The key= DOI of a linkout labelled "Crossref" that isn't numbered as one (SAGE's dbid=4)."""
+    for link in entry.find_all("a", href=True):
+        href = unquote(link["href"])
+        if "linkout" in href.lower() and squash(link.get_text()).lower() == "crossref" and (
+                match := _LINKOUT_KEY.search(href)):
+            return match.group(1).rstrip(".,;")
+    return None
+
+
 def _entry_doi(entry, text):
-    """The cited work's DOI: the one the entry's links carry, else the one it prints."""
+    """The cited work's DOI: the one the entry's links carry, else the one it prints (a labelled Crossref linkout's
+    only after the printed one)."""
     linked = _linked_doi(entry)
+    if linked is None:
+        return _pick_doi(_printed_doi(text), _labelled_crossref_doi(entry), _scholar_query_doi(entry))
     if linked and "?" in linked:  # a hyphen Wiley's hidden data-doi lost: the entry's doi.org link has it (#2239 round 8)
         link = entry.find("a", href=_DOI_LINK)
         return _pick_doi(linked, _clean_doi(unquote(link["href"])) if link is not None else None, _printed_doi(text))
     return _pick_doi(linked, _printed_doi(text))
+
+
+_SCHOLAR_QUERY_DOI = re.compile(r"[?&]q=[^&]*?(10\.\d{4,9}/[^&\s]+)$")
+_SCHOLAR_LOOKUP_DOI = re.compile(r"/scholar_lookup\?(?:[^#]*&)?doi=(10\.\d{4,9}/[^&\s]+)")
+
+
+def _scholar_query_doi(entry):
+    """The cited work's DOI in a core-template entry's Google Scholar link: its scholar_lookup doi=, or the DOI that ends
+    its query (authors, title, journal, volume, year, pages
+    and the cited work's DOI run together: "...Nat.+Mater.17201839440510.1038%2Fs41563-018-0018-4")."""
+    link = entry.select_one(".core-xlink-google-scholar a[href]")
+    if link is None:
+        return None
+    href = unquote(link["href"])
+    if match := _SCHOLAR_LOOKUP_DOI.search(href):
+        return _clean_doi(match.group(1))
+    if not (match := _SCHOLAR_QUERY_DOI.search(href.replace("+", " ").strip())):
+        return None
+    # an article number printed after a DOI that ends with it runs on into the query ("10.1177/2473011423115771924730114
+    # 231157719" for 10.1177/24730114231157719, e-locator 24730114231157719)
+    prefix, _, suffix = match.group(1).partition("/")
+    half = len(suffix) // 2
+    if len(suffix) % 2 == 0 and suffix[:half] == suffix[half:]:
+        suffix = suffix[:half]
+    return _clean_doi(f"{prefix}/{suffix}")
 
 
 def _linked_doi(entry):
@@ -263,17 +342,49 @@ def _linked_doi(entry):
                 return match.group(1).rstrip(".,;")
         elif "doi.org/10." in href and "scholar" not in href:
             return _clean_doi(href)
+        # ACM's "Digital Library" button: the cited work's own page in the DL (/doi/10.1145/...), the DOI the page
+        # gives for the entry (the rubric's), its 10.5555/ catalogue numbers included
+        elif href.startswith("/doi/10.") and squash(link.get_text()).lower() == "digital library":
+            return _clean_doi(href[5:])
     return None
 
 
-def _entry_text(entry):
+_SITE_DOI_LINK = re.compile(r"^/doi/(?:abs/|full/|pdf/|book/)?(10\.\d{4,9}/.+)")
+_ITEM_LEAD = re.compile(r"^[\s:;,.]+")  # what's left before an entry with no author once its number is gone (": Title")
+
+
+def _site_link_doi(entry):
+    """The DOI of an entry's button to the cited work's page on the same Atypon site ("Link", "Abstract", "ASHAWire":
+    /doi/10.x/..., /doi/abs/10.x/...)."""
+    for link in entry.find_all("a", href=True):
+        if match := _SITE_DOI_LINK.match(unquote(link["href"])):
+            return _clean_doi(match.group(1))
+    return None
+
+
+def _linkout_key_doi(entry):
+    """A DOI an entry's linkout carries as its key= (the site's own "Abstract" / "Full Text" buttons, dbid=4; PubMed's
+    and Scopus's keys are their own ids, never a DOI)."""
+    for link in entry.find_all("a", href=True):
+        href = unquote(link["href"])
+        if "linkout" in href.lower() and (match := _LINKOUT_KEY.search(href)):
+            return match.group(1).rstrip(".,;")
+    return None
+
+
+def _entry_text(entry, extra=None, spaced=None):
     entry = copy.copy(entry)  # the parsers still read this soup
-    for tag in entry.select(_LITERATUM_NOT_TEXT):
+    for tag in entry.select(_LITERATUM_NOT_TEXT + (", " + extra if extra else "")):
         tag.decompose()
+    for tag in entry.select(spaced) if spaced else []:  # fields printed in elements of their own, no space between
+        tag.append(" ")
     for block in entry.find_all(_BLOCKS):  # a space between block parts (the core template: author, title, journal
         block.append(" ")                 # in separate <div>s); inline markup joins as printed ("79-94", "(2016)")
     text = squash(entry.get_text())
     return re.sub(r"([(\[]) ", r"\1", re.sub(r" ([,.;:)\]])", r"\1", text))
+
+
+_DOUBLED_DOI = re.compile(r"(10\.\d{4,9}/\S+)\.\1$")
 
 
 def plain_citation_tags(soup):
@@ -282,6 +393,9 @@ def plain_citation_tags(soup):
     texts = [squash(m.get("content")) for m in soup.find_all("meta", attrs={"name": "citation_reference"})]
     if not texts or any(not t or "citation_" in t for t in texts):
         return {}
+    # PubFactory escapes the tag's text twice ("006&lt;0963:ADICVS&gt;2.0.CO;2") and appends the entry's DOI to it
+    # again after the printed one ("https://doi.org/10.1029/2006WR005714.10.1029/2006WR005714")
+    texts = [_DOUBLED_DOI.sub(r"\1.", html.unescape(t) if re.search(r"&(?:lt|gt|amp);", t) else t) for t in texts]
     texts, numbered = _without_list_numbers(texts)
     refs = [{"raw": t, "doi": _printed_doi(t)} for t in texts]
     # One or two tags show no numbering to prove the list whole; on a page that prints its list on another page (EDP
@@ -337,6 +451,14 @@ def literatum_back_matter(soup, lp_content):
         label = entry.select_one(".label, .bullet")
         labels.append(label.get_text(strip=True) if label else None)
         parts = _compound_entries(entry) if marker == "article-section__references" else None
+        if marker in ("references__item", "ref__wrapper"):
+            raw = _ITEM_LEAD.sub("", _entry_text(entry, _ITEM_NOT_TEXT, spaced="span, date-in-citation, a"))
+            parts = [{"raw": raw, "doi": _pick_doi(_printed_doi(raw), _linked_doi(entry), _site_link_doi(entry),
+                                                   _linkout_key_doi(entry))}] \
+                if raw else []
+            # a link the access date follows with no space between ("...theory</a><date-in-citation>accessed on"): its
+            # text is printed run together, and transcribed either way
+            whole = whole and not entry.select("a + date-in-citation")
         if parts is None:
             parts = [{"raw": raw, "doi": _entry_doi(entry, raw)}] if (raw := _entry_text(entry)) else []
         # an entry with no text, or a lettered one that still holds a second reference ("a) ...; b) ..." with no link
@@ -347,13 +469,14 @@ def literatum_back_matter(soup, lp_content):
     if not refs:
         return {}
     # whole when every entry has text and, where the list numbers its entries, they run 1..n
-    return {"references": refs, "references_complete": whole and _numbering_whole(labels)}
+    return {"references": refs, "references_complete": whole and _numbering_whole(labels), "references_delimited": True}
 
 
 # Open Journal Systems: the article page's "References" item prints the journal's reference text one entry per <p>,
 # <li> or line break, and the same entries go to citation_reference tags (plain text).
 _LINE_BREAK = "\u2028"  # a <br> in the references text, before splitting it into entries
 _YEAR = re.compile(r"\b(1[5-9]|20)\d{2}\b|\b[nN]\.\s?d\.")
+_DATED = re.compile(r"\b(1[5-9]|20)\d{2}[a-z]?\b|\b[nN]\.\s?d\.")  # ... and "(1990a)", a year's second work
 
 
 _TYPED_NUMBER = re.compile(r"^[\[(]?(\d{1,3})[.)\]][\s.–-]*(?=\S)")  # a number the author typed: "12. ", "[12] ",
@@ -411,19 +534,127 @@ def _lines(value):
     return [squash(line) for line in value.get_text().split(_LINE_BREAK)]
 
 
-def ojs_back_matter(soup):
-    """For an Open Journal Systems page (parse.py checks with is_ojs_page)."""
-    value = soup.select_one("section.item.references .value, div.item.references .value")
+# OJS 2 lists typed by hand show their breaks: a sub-heading line ("Printed sources (Źródła drukowane)": no digit, no
+# stop), two author-year entries run into one paragraph ("... Jakarta: BPS. Ginting, M. S., Ginting, R., & Lubis, S. N.
+# (2013). ..."), an entry cut at a line break whose rest opens the next line ("... (2017) Use of CRISPR/Cas Genome
+# Editing" / "Technology for Targeted Mutagenesis ...")
+_SUBHEADING = re.compile(r"^[^\d.,;:]{1,60}$")
+_RUN_IN_ENTRY = re.compile(r"[.)]\s+[A-ZÀ-ÖØ-Þ][\w'’-]+,\s(?:[A-Z]\.\s?){1,3}(?:,|&|\()[^()]{0,120}\(\d{4}[a-z]?\)")
+_ENTRY_REST = re.compile(r"^(?:[a-zà-ÿ]|[A-Z][a-z]+ (?:for|of|in|and|on|to|with|from|the|by|at)\s)")
+
+
+def _ojs2_list_breaks(texts):
+    if any(_SUBHEADING.match(t) for t in texts) or any(_RUN_IN_ENTRY.search(t, 10) for t in texts):
+        return True
+    return any((a[-1] == "," or (a[-1].isalpha() and not _URL_END.search(a))) and _ENTRY_REST.match(b)
+               for a, b in zip(texts, texts[1:]))
+
+
+def ojs_back_matter(soup, themed=False):
+    """For an Open Journal Systems page (parse.py checks with is_ojs_page). `themed`: read the list Bootstrap-style
+    themes print in <div class="article-references-content"> or <div class="article-details-references-value">
+    instead of the default theme's <section class="item references"><div class="value">."""
+    value = soup.select_one("div.article-references-content, div.article-details-references-value" if themed else
+                            "section.item.references .value, div.item.references .value")
+    ojs2 = False
+    if value is None and (block := soup.select_one("div#articleCitations")) is not None:
+        # OJS 2: <div id="articleCitations"><h4>References</h4><div><p>entry</p>...; the block holds the "Cited By"
+        # links instead on some journals
+        heading = block.find(["h4", "h3", "h2"])
+        if heading is None or not re.match(r"cited\s+by", squash(heading.get_text()), re.I):
+            value, ojs2 = block.find("div"), True
     lines = [line for line in _lines(value) if line] if value else []
     if not lines:
         return plain_citation_tags(soup)
+    lines = _numbered_rests_joined(_glued_entries_split(lines))
     lines, numbered = _without_list_numbers(lines)
+    whole = _ojs_list_whole(lines, numbered, ojs2, value)
+    # a line holding only a link is never an entry of its own (a later check rejects a list with link-first entries)
+    linked = any(_LINK_LINE.match(line) and _DOI_IN_LINK.search(line) for line in lines)
+    if (not whole or linked) and numbered and (mended := _mended_lines(lines)) != lines and _ojs_list_whole(
+            mended, numbered, ojs2, value) and not _ojs2_list_breaks(mended) and not any(
+            _LOOSE_PIECE.search(line) for line in mended) and (
+            # links set on their own lines: every entry dated (a line cut after the authors holds no year)
+            not linked or all(_YEAR.search(line) for line in mended)):
+        lines, whole = mended, True
     refs = [{"raw": line, "doi": _printed_doi(line)} for line in lines]
+    return {"references": refs, "references_complete": whole}
+
+
+# an author-year entry glued to the one before it with no space: "... London: Penguin.Doe, J. (1990a). ..."
+_GLUED_ENTRY = re.compile(r"(?<=[a-zà-ÿ]\.)(?=[A-ZÀ-Þ][\w'’-]+,\s(?:[A-ZÀ-Þ]\.\s?){1,3}(?:[,&][^()]{0,120})?\(\d{4}[a-z]?\))")
+_AUTHOR_YEAR_ENTRY = re.compile(r"^[A-ZÀ-Þ][\w'’-]+,\s(?:[A-ZÀ-Þ]\.\s?){1,3}.{0,160}?\((?:\d{4}|\[\d{4})")
+
+
+def _glued_entries_split(lines):
+    """In an author-year list ("Doe, J. (1990). ..."), two entries glued at a full stop with no space between are
+    two entries."""
+    if len(lines) < 4 or sum(bool(_AUTHOR_YEAR_ENTRY.match(line)) for line in lines) < 0.8 * len(lines):
+        return lines
+    out = []
+    for line in lines:
+        out.extend(part.strip() for part in _GLUED_ENTRY.split(line) if part.strip())
+    return out
+
+
+def _numbered_rests_joined(lines):
+    """In a list typed "[1] ... [26] ..." whose numbers run 1..n, a line with no number is the rest of the entry
+    before it, which its typist broke onto a new line ("[7] ... J Chem, 2010," / "12(3), p. 45."): joined to it."""
+    numbers = [m.group(1) if (m := _TYPED_NUMBER.match(t)) else None for t in lines]
+    typed = [n for n in numbers if n is not None]
+    if (len(lines) < 3 or numbers[0] is None or None not in numbers or len(typed) < 0.8 * len(lines)
+            or not _numbering_whole(typed)):
+        return lines
+    out = []
+    for line, number in zip(lines, numbers):
+        # (a capitalised line after a closed entry may be an entry that lost its number: it stays, and the list is
+        # not called whole)
+        if number is None and (_LINK_LINE.match(line) or not re.search(r"[.)\]]$", out[-1])
+                               or re.match(r"[\da-zà-ÿ]", line)):
+            out[-1] = out[-1] + " " + line
+        else:
+            out.append(line)
+    return out
+
+
+def _ojs_list_whole(lines, numbered, ojs2, value):
     # A journal whose source text broke references across lines prints fragments ("Silica from Spent Hydrafluoric
     # Acid – How"): a list where many entries carry no year is not one we can call whole.
-    undated = sum(not _YEAR.search(line) for line in lines)
-    return {"references": refs, "references_complete": undated <= 0.2 * len(lines) and numbered
-            and not _has_broken_entry(lines)}
+    undated = sum(not _DATED.search(line) for line in lines)
+    whole = undated <= 0.2 * len(lines) and numbered and not _has_broken_entry(lines)
+    if ojs2 and whole:  # ... and paragraphs holding several line-broken entries
+        whole = not _ojs2_list_breaks(lines) and not any(
+            p.find("br") and p.find("br").find_next(string=re.compile(r"\w")) in p.find_all(string=True)
+            for p in value.find_all("p"))
+    return whole
+
+
+# the rest of an entry its typist broke onto a new line: it opens in lower case (a word, a link)
+_CONTINUATION = re.compile(r"^[a-zà-ÿ]")
+# ... and signs of a break the mending can't place: a line that opens with a bracket, punctuation or a page range, or
+# one that stops on a hyphen, a colon or an unfinished link ("DO" / "org/10...")
+_LOOSE_PIECE = re.compile(r"^(?:[(\[),;:.]|\d+\s*[-–]\s*\d+)|[-:]$|\bDOI?$")
+
+
+# a line that is only a link (the entry's DOI or web address the typist put on a line of its own); a DOI line joins
+# the entry before it when that entry has no link of its own (gold keeps other link lines as entries on some sites)
+_LINK_LINE = re.compile(r"^(?:(?:https?://|www\.|doi:\s*|DOI:?\s*(?:https?://)?)\S+\s*)+$")
+_DOI_IN_LINK = re.compile(r"(?:doi\.org/|doi:\s*)10\.\d{4,9}/", re.I)
+
+
+def _mended_lines(lines):
+    """The list with each continuation line joined to the open entry before it (one that stops on a comma, an
+    ampersand or a bare word), and each line holding only a link joined to the entry before it. Sub-heading lines
+    stay: a list printed with them is not called whole."""
+    out = []
+    for line in lines:
+        if out and ((out[-1][-1] in ",&" or out[-1][-1].isalpha()) and not _URL_END.search(out[-1]) and
+                    _CONTINUATION.match(line) or _LINK_LINE.match(line) and _DOI_IN_LINK.search(line) and
+                    not re.search(r"https?://|\bdoi:|\bwww\.", out[-1], re.I)):
+            out[-1] = out[-1] + " " + line
+            continue
+        out.append(line)
+    return out
 
 
 # Conflict-of-interest, competing-interest and financial-disclosure text is never acknowledgment or funding text, even
@@ -545,8 +776,10 @@ _CHROME_PREFIXES = tuple(t + "-" for t in _CHROME_TOKENS if t != "toc")  # not "
 def _in_navigation(heading):
     """Inside navigation, a table of contents, a sidebar or a footer (PLOS's article body is 'toc-section': not one)."""
     for node in heading.parents:
-        if node.name in _CHROME_TAGS:
+        if node.name in _CHROME_TAGS and "back" not in (node.get("class") or []):  # JATS <back> as <footer class="back">
             return True
+        if node.get("id") == "page":  # the whole page's wrapper (HighWire's "page footer-borders ..." styling tokens)
+            continue
         for token in [node.get("id") or ""] + (node.get("class") or []):
             token = token.lower()
             if token in _CHROME_TOKENS or token.startswith(_CHROME_PREFIXES):
@@ -739,6 +972,10 @@ def _section_after(heading, key):
     return statement(paragraphs)
 
 
+# a funding section that says there was none ("Financial support and sponsorship" / "Nil.") is the work's statement
+_NONE_STATED = re.compile(r"^(?:nil|none)\.?$", re.I)
+
+
 def headed_back_matter(soup, lp_content):
     if not any(raw_has(lp_content, word) for word in _HEADED_WORDS):
         return {}
@@ -748,7 +985,8 @@ def headed_back_matter(soup, lp_content):
         key = _key_for(heading.get_text())
         if key is None or key in found or _in_navigation(heading):
             continue
-        if (text := _section_after(heading, key)) and len(text) >= 20:
+        if (text := _section_after(heading, key)) and (len(text) >= 20 or (
+                key == "funding_statement" and _NONE_STATED.match(text))):
             found[key] = text
     return found
 
@@ -767,7 +1005,7 @@ _ENTRY_OPENING = re.compile(r"[A-ZÀ-Þ][\w'’-]+(?: [A-ZÀ-Þ][\w'’-]+){0,2}
 
 def _reads_like_entry(text):
     """A paragraph that reads like a reference: it opens with a name and its initials and carries a year."""
-    return len(text) <= 1000 and bool(_ENTRY_OPENING.match(text)) and bool(_YEAR.search(text))
+    return len(text) <= 1000 and bool(_ENTRY_OPENING.match(text)) and bool(_DATED.search(text))
 
 
 def _scielo_reference_list(soup):
@@ -788,7 +1026,58 @@ def _scielo_reference_list(soup):
     return longest, sum(len(items) >= 2 for items in blocks) <= 1 and not _reads_like_entry(before)
 
 
+# SciELO's classic full text (div.articleSection data-anchor="Text") marks its back-matter headings as bold-only
+# paragraphs: <p><b>ACKNOWLEDGEMENTS</b></p><p></p><p>text</p>...
+_SCIELO_ACK_TITLE = re.compile(r"^(?:acknowledge?ments?|agradecimentos?|agradecimientos?)$", re.I)
+_SCIELO_FUNDING_TITLE = re.compile(r"^(?:funding|financial support|financiamento|financiamiento|apoio financeiro|"
+                                   r"fontes? de financiamento|fuentes? de financiamiento)$", re.I)
+
+
+_SCIELO_HISTORY = re.compile(r"^(?:received|submitted|accepted|revised|recebido|aceito|aprovado|revisado|recibido|"
+                             r"aceptado|aprobado)\b[^.]{0,80}\d", re.I)
+
+
+def _bold_title(p):
+    if p.name != "p":
+        return None
+    kids = [k for k in p.children if not (isinstance(k, str) and not k.strip())]
+    if len(kids) != 1 or getattr(kids[0], "name", None) not in ("b", "strong"):
+        return None
+    return squash(kids[0].get_text(" ")).rstrip(":. ")
+
+
+def scielo_headed_statements(soup):
+    found = {}
+    for body in soup.select('div.articleSection[data-anchor="Text"]'):
+        for p in body.find_all("p", recursive=False):
+            title = _bold_title(p)
+            if not title:
+                continue
+            key = "acknowledgments" if _SCIELO_ACK_TITLE.match(title) else (
+                "funding_statement" if _SCIELO_FUNDING_TITLE.match(title) else None)
+            if key is None or key in found:
+                continue
+            texts = []
+            for sib in p.find_next_siblings():
+                if sib.name != "p" or _bold_title(sib) is not None:
+                    break
+                text = squash(sib.get_text(" "))
+                if _SCIELO_HISTORY.match(text):  # the article's history ends the body
+                    break
+                if text:
+                    texts.append(text)
+            if texts:
+                found[key] = "\n".join(texts)
+    return found
+
+
 def scielo_back_matter(soup, lp_content):
+    found = scielo_headed_statements(soup) if raw_has(lp_content, 'data-anchor="Text"') else {}
+    refs = _scielo_references(soup, lp_content)
+    return {**found, **refs}
+
+
+def _scielo_references(soup, lp_content):
     labels, texts, sure = [], [], True
     if raw_has(lp_content, "refList") and (found := _scielo_reference_list(soup))[0]:
         items, sure = found
@@ -819,9 +1108,10 @@ def scielo_back_matter(soup, lp_content):
 # SciELO's footnote lists.
 _NOTE_BLOCKS = (
     "div.Footnotes dd, div.footnotes dd, div.header-note-content, div.core-footnotes, div.core-author-notes, "
-    "section.core-authors-notes, div.fn-group, div.fnGroup, ul.foot-notes, div.artice-notes, div.article-notes, "
+    "section.core-authors-notes, div.core-authors-notes, div.article-header__info__item[title=Footnotes], "
+    "section.article-info > section:has(> h3:-soup-contains-own('Footnotes')), div.fn-group, div.fnGroup, ul.foot-notes, div.artice-notes, div.article-notes, "
     "#additional-information-content, div.ejp-article-authors-info-holder, div.footnote, div.summation-section, "
-    "ul.articleFootnotes, ul.footnote, div.author-notes, div.authorNotes")
+    "ul.articleFootnotes, ul.footnote, div.author-notes, div.authorNotes, span.refCttPadding")
 _NOTE_UNITS = ["p", "li", "dd"]
 # A sentence that says who funded the work: a funding verb after an auxiliary ("This work was partly supported by"), or
 # a note's usual openings ("Supported in part by", "Partially supported by the NSF", "Aided by grants from", "with
@@ -835,6 +1125,7 @@ _NOTE_FUNDING = re.compile(
     r"\b(?:with|by|under|through) (?:a |an |the )?(?:[\w.-]+ ){0,3}(?:grants?|fellowships?)(?: [\w./-]+)? (?:from|of)\b|"
     r"\bfinancial(?:ly)? support(?:ed)?\b|\bfinancial assistance (?:from|of)\b|"
     r"\b(?:financiad|subvencionad|patrocinad|subsidiad)[oa]s? (?:por|pel[oa]s?)\b|"
+    r"\bsupported (?:this|the present|our) (?:research|work|study|project)\b|"
     r"\bapoio (?:financeiro )?(?:d[aoe]s?|pel[oa]s?)\b|\bcon (?:el )?(?:apoyo|financiamiento|financiación)\b", re.I)
 # ... and names who paid: a funder's kind of name, a grant or an acronym. An endnote's "This view is supported by Smith
 # (1990)" or "no financial aid is provided to flood victims" is not a funding note.
@@ -852,19 +1143,20 @@ _NO_FUNDING = re.compile(  # in a note, a sentence saying there was none is not 
 # A paragraph that opens with a funding label, run in ("Funding: ...", "Funding/Support: ...", "Foundation item: ...")
 _FUNDING_LABEL = re.compile(
     r"^(?:(?:study )?funding(?:/support| information| sources?| statements?| and support)?|"
-    r"financial support(?: and sponsorship)?|grant support|sources? of (?:financial )?(?:funding|support)|support|"
+    r"financial support(?: and sponsorship)?|grant support|commercial support|sources? of (?:financial )?(?:funding|support)|support|"
     r"foundation items?|fund(?:ing)? projects?|financiamento|financiaci[oó]n|financiamiento|"
-    r"fuentes? de financiaci[oó]n|financement)\s*:\s*", re.I)
+    r"fuentes? de financiaci[oó]n|financement|(?:suporte|apoio) financeiro|fontes? de financiamento)\s*:\s*", re.I)
 # ... or a note that opens with its label and no colon (BMJ's footnotes: "Funding The R L Gardner Cancer Research Fund")
-_NOTE_LABEL = re.compile(r"^(?i:funding|financial support|grant support|sources? of (?:funding|support))\s+(?=[A-Z])")
+_NOTE_LABEL = re.compile(r"^(?i:funding|financial support|grant support|sources? of (?:funding|support)|financiamento|"
+                         r"financiamiento|financiaci[oó]n)\s+(?=[A-Z])")
 # A disclosure block lists each author's interests ("Research Funding: Roche (Inst)", ASCO): COI, never the work's funding
 _DISCLOSURE_BLOCK = re.compile(r"disclos|conflict|competing|\bcoi\b", re.I)
 _LABEL_WORDS = ("unding", "UNDING", "upport", "UPPORT", "oundation item", "inanc", "INANC")
-_NOTE_WORDS = ("upport", "UPPORT", "unded", "ponsor", "inanc", "ided by", "rant", "apoio", "apoyo")
+_NOTE_WORDS = ("upport", "UPPORT", "unded", "ponsor", "inanc", "ided by", "rant", "apoio", "apoyo", "INANC")
 # a class string every _NOTE_BLOCKS selector needs: no page without one of them has a note block
 _NOTE_MARKUP = ("ootnote", "oot-note", "note-content", "uthor-notes", "uthors-notes", "uthorNotes", "fn-group",
                 "fnGroup", "rtice-notes", "rticle-notes", "additional-information-content",
-                "ejp-article-authors-info-holder", "summation-section")
+                "ejp-article-authors-info-holder", "summation-section", "refCttPadding")
 _TITLE_CLASSES = {"title", "sec-title", "section-title"}
 
 _NOTE_MARK = re.compile(r"^(?:(?:foot)?notes?\b\s*:?\s*)?(?:(?:\d{1,2}|[*†‡§¶#☆✝]+)\s+)?(?=\S)", re.I)
@@ -889,7 +1181,7 @@ def _title_label(tag):
 def _note_units(block):
     """A note block's paragraphs: its <p>, <li> or <dd> items, else its own text, without a leading "Notes" heading
     or note mark ("Notes 1 Supported by PHS grant ...", "† This work ...")."""
-    units = block.find_all(_NOTE_UNITS)
+    units = block.find_all(_NOTE_UNITS) or block.find_all("div", role="paragraph")
     units = [u for u in units if not u.find(_NOTE_UNITS)] or [block]
     return [_NOTE_MARK.sub("", text) for u in units if (text := squash(u.get_text(" ")))]
 
@@ -897,7 +1189,9 @@ def _note_units(block):
 def _note_sentences(paragraph):
     """_sentences, without breaking after a lower-case "no." before a grant number."""
     out = []
-    for part in _sentences(paragraph):
+    # a note run together with the next one ("... in Towson, MD.The authors have disclosed ...")
+    parts = [piece for part in _sentences(paragraph) for piece in _RUN_TOGETHER.split(part)]
+    for part in parts:
         if out and _NUMBER_ABBREVIATION.search(out[-1]):
             out[-1] += " " + part
         else:
@@ -910,11 +1204,17 @@ _OPENS_BY_NAME = re.compile(r"^(?:(?:partially|partly|research|financially|gener
                             r"sponsored|financed|aided)\s+(?:in part |partly |partially )?by (?:the )?(?-i:[A-Z])", re.I)
 
 
+_RUN_TOGETHER = re.compile(r"(?<=[A-Za-z]{2}\.)(?=(?:The|This|These|All|None|No|Our|We)\s)")
+# "by an investigator-initiated grant from Wyeth": the payer named after the grant phrase
+_GRANT_FROM_NAME = re.compile(r"\b(?:grants?|fellowships?)(?: [\w./-]+)? (?:from|of) (?:the )?(?-i:[A-Z])", re.I)
+
+
 def _says_funding(sentence):
     """A note sentence that says who paid for the work: a funding phrase, then a payer's kind of name or an acronym
     outside that phrase (or a name right after an opening "Supported by"); not COI and not "no funding"."""
     rest, n = _NOTE_FUNDING.subn(" ", sentence)
-    return bool(n and (_FUNDER_WORD.search(rest) or _OPENS_BY_NAME.match(sentence))) and not _is_coi(sentence) \
+    return bool(n and (_FUNDER_WORD.search(rest) or _OPENS_BY_NAME.match(sentence) or _GRANT_FROM_NAME.search(
+        sentence))) and not _is_coi(sentence) \
         and not _NO_FUNDING.search(sentence)
 
 

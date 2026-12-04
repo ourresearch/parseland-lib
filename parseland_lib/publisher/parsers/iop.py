@@ -134,6 +134,28 @@ class IOP(PublisherParser):
             if match:
                 self._mark_numbered_corresponding_author(authors, match.group(1))
 
+        # no note and no page-wide address marked anyone: the authors whose own cards print an e-mail address, when
+        # some cards do and others don't (the rubric's IOP rule)
+        if not any(author.get("is_corresponding") for author in authors):
+            emailed = self._emailed_card_names()
+            if emailed and len(emailed) < len({_name_key(author["name"]) for author in authors}):
+                for author in authors:
+                    if _name_key(author["name"]) in emailed:
+                        author["is_corresponding"] = True
+
+    def _emailed_card_names(self):
+        names = set()
+        for name_tag in self.soup.select(".author-list__name"):
+            for sibling in name_tag.next_siblings:
+                if not isinstance(sibling, Tag):
+                    continue
+                if "author-list__name" in (sibling.get("class") or []):
+                    break
+                if sibling.find("a", href=re.compile(r"^mailto:[^?\s]+@")):
+                    names.add(_name_key(name_tag.get_text(" ", strip=True)))
+                    break
+        return names
+
     def _mark_author_cards(self, authors):
         """Mark the authors whose own card in IOP's author list carries the correspondence note, and only them.
 

@@ -110,3 +110,34 @@ class CAIRN(PublisherParser):
                  and len(section.find_all("li")) == len(numbers)
                  and not section.find(string=self._MORE_MARKER))
         return refs, whole
+
+
+def cairn_abstracts(soup):
+    """(english, first) abstracts of a current-template Cairn page (shs. / stm. / droit.cairn.info), each None when
+    the page prints none. The template prints each language version in ``div#article-resume div.resume.lang-XX``
+    (the text in ``div.corps``, after a "Résumé" / "Summary" heading), and only the French one in the
+    citation_abstract tag, which is empty on some pages. A book or issue page prints the volume's description in a
+    framed box under a "Présentation" heading instead."""
+    english = first = None
+    for block in soup.select("div#article-resume div.resume"):
+        body = block.select_one("div.corps")
+        text = _paragraphs(body) if body is not None else ""
+        if not text:
+            continue
+        first = first or text
+        if "lang-en" in (block.get("class") or []) and english is None:
+            english = text
+    if first is None:
+        for heading in soup.find_all("h2"):
+            if squash(heading.get_text()) != "Présentation":
+                continue
+            box = heading.find_next_sibling()
+            if box is not None and "shadow-frame" in (box.get("class") or []):
+                first = _paragraphs(box) or None
+            break
+    return english, first
+
+
+def _paragraphs(block):
+    paras = [squash(p.get_text()) for p in block.find_all(["p", "li"])]
+    return "\n".join(p for p in paras if p) if any(paras) else squash(block.get_text())

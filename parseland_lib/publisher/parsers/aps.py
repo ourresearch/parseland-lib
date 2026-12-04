@@ -72,6 +72,11 @@ def aps_corresponding_names(soup):
             email.add(symbol)
     if not (phrase or email):
         return []
+    # the 2024 template prints the byline just before the <details> block that holds the notes
+    for _ in range(3):
+        if box.select_one(APS_AUTHOR_LINK) is not None or box.parent is None:
+            break
+        box = box.parent
     byline = [(a.get_text(" ", strip=True), _byline_marks(a)) for a in box.select(APS_AUTHOR_LINK)]
     byline = [(name, marks) for name, marks in byline if name]
     wanted = phrase or email
@@ -79,6 +84,32 @@ def aps_corresponding_names(soup):
     if not phrase and len(names) == len(byline):
         return []
     return names
+
+
+def aps_notes_mark_no_one(soup):
+    """True when APS's notes give every byline author an e-mail address and none says "Corresponding author" /
+    "Contact author": the page marks no one (gold rule #1791)."""
+    notes = soup.select("ul.contrib-notes")
+    if not notes or aps_corresponding_names(soup):
+        return False
+    box = soup.select_one("section.article.authors") or notes[0].find_parent(["details", "section"])
+    if box is None:
+        return False
+    email = set()
+    for li in box.select("ul.contrib-notes li"):
+        sup = li.find("sup")
+        symbol = sup.get_text(strip=True) if sup else ""
+        text = li.get_text(" ", strip=True)
+        if symbol and CORRESPONDING_NOTE_RE.search(text):
+            return False
+        if symbol and EMAIL_RE.search(text) and not NOT_CORRESPONDING_NOTE_RE.search(text):
+            email.add(symbol)
+    for _ in range(3):
+        if box.select_one(APS_AUTHOR_LINK) is not None or box.parent is None:
+            break
+        box = box.parent
+    byline = [_byline_marks(a) for a in box.select(APS_AUTHOR_LINK) if a.get_text(strip=True)]
+    return len(byline) > 1 and bool(email) and all(marks & email for marks in byline)
 
 
 class APS(PublisherParser):

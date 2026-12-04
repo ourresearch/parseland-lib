@@ -442,6 +442,21 @@ def frontmatter_abstract(soup):
     return text or None
 
 
+def literatum_abstract(soup):
+    """The abstract of an older Atypon Literatum template (the ``div.hlFld-Abstract`` block: AJR, ASHA, AUA, JPS
+    journals), or None: ``div.abstractSection`` with one <p> per paragraph. Its dc.Description tag is cut at ~200
+    characters with "...", so the tag gives no abstract and the printed block is the only whole one."""
+    holder = soup.select_one("div.hlFld-Abstract")
+    if holder is None:
+        return None
+    section = holder.select_one("div.abstractSection.abstractInFull") or holder.select_one("div.abstractSection")
+    if section is None or section.find("p") is None or any(p.find("p") for p in section.find_all("p")):
+        return None
+    paras = [re.sub(r"\s+", " ", p.get_text(" ", strip=True)).strip() for p in section.find_all("p")]
+    text = re.sub(r"^abstract\s*[:.]?\s*", "", "\n".join(p for p in paras if p), flags=re.I)
+    return text if len(text) >= _BARE_PARAGRAPH_FLOOR else None
+
+
 def silverchair_abstract(soup):
     """The abstract in a Silverchair article page's ``section.abstract`` (AIP, OUP, Karger, Emerald ...), or None.
 
@@ -748,7 +763,7 @@ class PublisherParser(Parser, ABC):
                         if first is None:
                             break
                         continue  # looking for an English version: a note in an earlier DC.description is skipped
-                    if is_not_abstract(description):
+                    if is_not_abstract(description) or self._is_title_and_names(description):
                         continue
                     if first is None:
                         if not is_other_language(description):
@@ -758,6 +773,17 @@ class PublisherParser(Parser, ABC):
                         return _LEADING_LABEL.sub("", description)
 
         return _LEADING_LABEL.sub("", first[0]) if first else None
+
+    def _is_title_and_names(self, text):
+        """True for an SEO description that is the work's title followed by its authors' names ("Title, Family,
+        Given, Family, Given": IOP's article and PDF-gate pages), not an abstract."""
+        meta = self.soup.find("meta", attrs={"name": "citation_title"})
+        title = " ".join((meta.get("content") or "").split()) if meta else ""
+        text = " ".join(text.split())
+        if len(title) < 10 or not text.lower().startswith(title.lower() + ","):
+            return False
+        items = [i.strip() for i in text[len(title) + 1:].split(",")]
+        return len(items) >= 2 and all(i and len(i.split()) <= 4 and len(i) <= 40 for i in items)
 
     @staticmethod
     def _english_tag(text, tag, name, first_text, first_tag, first_name):

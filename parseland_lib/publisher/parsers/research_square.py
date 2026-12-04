@@ -110,3 +110,143 @@ class ResearchSquare(PublisherParser):
             ],
         },
     ]
+
+
+def _research_square_article(lp_content):
+    """props.pageProps.initialData of a 10.21203 Research Square article page, else None."""
+    if isinstance(lp_content, str):
+        lp_content = lp_content.encode("utf-8", "replace")
+    m = _NEXT_DATA_RE.search(lp_content)
+    if not m:
+        return None
+    try:
+        article = json.loads(m.group(1))["props"]["pageProps"]["initialData"]
+    except (ValueError, KeyError, TypeError):
+        return None
+    if not isinstance(article, dict) or not str(article.get("doi") or "").lower().startswith("10.21203/"):
+        return None
+    return article
+
+
+def _html_text(html):
+    from bs4 import BeautifulSoup
+    from parseland_lib.publisher.parsers.utils import squash
+    return squash(BeautifulSoup(html, "lxml").get_text(" ")) if html else ""
+
+
+def _abstract_from_html(html):
+    """The record's abstract HTML as text: one line per paragraph, a structured abstract's <h2> heading run in
+    ("Background: ...")."""
+    from bs4 import BeautifulSoup
+    from parseland_lib.publisher.parsers.utils import squash
+    soup = BeautifulSoup(html, "lxml")
+    lines, heading = [], None
+    for block in soup.find_all(["h1", "h2", "h3", "h4", "p"]):
+        if block.find_parent("p") is not None:
+            continue
+        text = re.sub(r"\s+([,.;:)])", r"\1", squash(block.get_text(" ")))
+        if not text:
+            continue
+        if block.name != "p":
+            heading = text.rstrip(":")
+            continue
+        lines.append(f"{heading}: {text}" if heading else text)
+        heading = None
+    if not lines:
+        text = _html_text(html)
+        return text or None
+    return "\n".join(lines)
+
+
+def _printed_on_page(lp_content, text):
+    import html
+    if isinstance(lp_content, bytes):
+        lp_content = lp_content.decode("utf-8", "replace")
+    page = _NEXT_DATA_RE.pattern.decode()
+    page = re.sub(page, " ", lp_content, flags=re.S)
+    page = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", page)))
+    return re.sub(r"\s+", " ", text)[:30] in page
+
+
+def research_square_record(lp_content):
+    """What a Research Square article's embedded Next.js data states (#2153 reads its corresponding marks): the
+    abstract (manuscriptAbstract), each author's institution, and the reference list (the full text's "References"
+    section, one <li> per entry). The page draws its abstract, author cards and references from this data; its meta
+    description is cut."""
+    article = _research_square_article(lp_content)
+    if article is None:
+        return {}
+    record = {}
+    if isinstance(article.get("manuscriptAbstract"), str) and (abstract := _abstract_from_html(
+            article["manuscriptAbstract"])):
+        record["abstract"] = abstract
+    authors = article.get("authors")
+    if isinstance(authors, list):
+        record["affiliations"] = [
+            ((a.get("name") or "").strip(), [a["institution"].strip()])
+            for a in authors if isinstance(a, dict) and isinstance(a.get("institution"), str)
+            and a["institution"].strip()]
+    sections = article.get("fulltext")
+    references = [s for s in sections if isinstance(s, dict) and str(s.get("header")).strip().lower() == "references"] \
+        if isinstance(sections, list) else []
+    if len(references) == 1 and isinstance(references[0].get("content"), str):
+        from bs4 import BeautifulSoup
+        content = BeautifulSoup(references[0]["content"], "lxml")
+        lists = content.find_all(["ol", "ul"])
+        texts = []
+        if len(lists) == 1:
+            texts = [re.sub(r"\s+([,.;:)])", r"\1", _html_text(str(li))) for li in lists[0].find_all("li")]
+        elif not lists:
+            # one numbered paragraph per entry ("<p>1 Doe, J. (2008). Title ...</p><p>2 ..."): the numbers run 1..n
+            paragraphs = [re.sub(r"\s+([,.;:)])", r"\1", _html_text(str(p))) for p in content.find_all("p")]
+            numbers = [re.match(r"^(\d{1,3})\.?\s+(?=\S)", t) for t in paragraphs]
+            if len(paragraphs) >= 2 and all(numbers) and [int(m.group(1)) for m in numbers] == list(
+                    range(1, len(paragraphs) + 1)):
+                texts = [t[m.end():] for t, m in zip(paragraphs, numbers)]
+        if texts:
+            # only a list the page prints: on a page whose full text was cut, the data holds a list the page doesn't
+            if texts and all(texts) and _printed_on_page(lp_content, texts[0]):
+                record["references"] = texts
+    declarations = [s for s in sections if isinstance(s, dict) and str(s.get("header")).strip().lower() == "declarations"] \
+        if isinstance(sections, list) else []
+    if len(declarations) == 1 and isinstance(declarations[0].get("content"), str):
+        for key, text in _declared_statements(declarations[0]["content"]).items():
+            if _printed_on_page(lp_content, text):
+                record[key] = text
+    return record
+
+
+def _declared_statements(html):
+    """{"acknowledgments": ..., "funding_statement": ...} from the Declarations section: each statement under its
+    bold label paragraph ("<p><strong>Funding</strong></p><p>...</p>"), or run in after it ("<p><strong>Funding:
+    </strong> ...</p>"), up to the next label."""
+    from bs4 import BeautifulSoup
+    from parseland_lib.back_matter import _key_for
+    from parseland_lib.publisher.parsers.utils import squash
+    out, key, parts = {}, None, []
+
+    def close():
+        if key and parts and key not in out:
+            out[key] = "\n".join(parts)
+
+    for block in BeautifulSoup(html, "lxml").find_all(["p", "h2", "h3", "h4"]):
+        if block.find_parent(["p", "h2", "h3", "h4"]) is not None:
+            continue
+        text = squash(block.get_text(" "))
+        first = next((c for c in block.children if not (isinstance(c, str) and not c.strip())), None)
+        label = None
+        if block.name != "p":
+            label = text
+        elif first is not None and not isinstance(first, str) and first.name in ("strong", "b"):
+            label = squash(first.get_text(" "))
+        if label is not None:
+            close()
+            key, parts = _key_for(label.rstrip(" :")), []
+            rest = text[len(label):].lstrip(" :").strip() if text.startswith(label) else ""
+            if key and rest:
+                parts.append(rest)
+            continue
+        if key and text:
+            parts.append(text)
+    close()
+    return out

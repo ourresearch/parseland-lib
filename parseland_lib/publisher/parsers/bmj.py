@@ -79,10 +79,15 @@ class BMJ(PublisherParser):
 
         author_soup = author_soup.findAll("li")
         for author in author_soup:
-            name_soup = author.find("span", class_="name")
+            # a group credited in the byline: <span class="collab">, or the closing <li class="on-behalf-of">
+            name_soup = author.find("span", class_="name") or author.find("span", class_="collab")
+            if not name_soup and "on-behalf-of" in (author.get("class") or []):
+                name_soup = author
             if not name_soup:
                 continue
-            name = name_soup.text.strip()
+            name = re.sub(r"^(?:on behalf of|for)\s+(?:the\s+)?", "", name_soup.text.strip(), flags=re.I).strip()
+            if not name:
+                continue
             email_soup = author.find("span", class_="contrib-email")
             email_text = email_soup.get_text(" ", strip=True) if email_soup else ""
             aff_ids_raw = author.select('.xref-aff')

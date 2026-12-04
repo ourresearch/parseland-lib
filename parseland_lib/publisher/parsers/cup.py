@@ -282,6 +282,7 @@ class CUP(PublisherParser):
     def _references(self):
         """(references, references_complete). Complete only when the entries are numbered 1..n with no gap, no
         footnote sits among them and nothing in the list's container says there are more."""
+        from parseland_lib.back_matter import _printed_doi  # (back_matter imports the parsers)
         container = self.soup.select_one("#references-list")
         if container is None:
             return None, False
@@ -310,6 +311,11 @@ class CUP(PublisherParser):
             if not raw:
                 skipped = True
                 continue
+            # the "CrossRef" button's DOI can be a normalised form of the one the entry prints ("10.1037/0893-..." for
+            # a printed "10.1037//0893-..."), or another work's: the printed one is the entry's
+            printed = _printed_doi(raw)
+            if printed and not (doi and doi.lower().startswith(printed.lower())):
+                doi = printed  # a printed DOI the button's doesn't merely complete ("...08143" for "...08143.x")
             refs.append({"position": len(refs) + 1, "raw": raw, "doi": doi})
             numbered = self._ENTRY_NUMBER.match(number)
             numbers.append(int(numbered.group(1)) if numbered else None)

@@ -25,7 +25,9 @@ class MDPI(PublisherParser):
         return self._old
 
     def authors_found(self):
-        return self._old_template() or self.soup.find(attrs=self.NEW_AUTHOR)
+        # some Nuxt pages render the byline without data-testid hooks: the payload still holds the authors
+        return self._old_template() or self.soup.find(attrs=self.NEW_AUTHOR) or (
+            self.soup.find(id="__NUXT_DATA__") is not None and self._nuxt_authors_affiliations()[0])
 
     def parse(self):
         if self._old_template():

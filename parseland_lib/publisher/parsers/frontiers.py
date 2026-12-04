@@ -91,6 +91,11 @@ def _fold(text):
     return re.sub(r"\W+", " ", text).strip().lower()
 
 
+def _words(text):
+    """Letters and digits only, lower case: the same text however its markup spaced it."""
+    return re.sub(r"\W+", "", text).lower()
+
+
 class Frontiers(PublisherParser):
     parser_name = "frontiers"
 
@@ -141,11 +146,35 @@ class Frontiers(PublisherParser):
             else:
                 authors, affiliations = self.get_v4()
             abstract = self.parse_abstract_meta_tags()
+            # the V4 article prints its abstract first in the article body; when the meta tags hold another wording
+            # (an earlier version's), the printed one is the article's
+            printed = self._v4_printed_abstract()
+            if printed and _words(printed) != _words(abstract or ""):
+                abstract = printed
         authors_affiliations = self.merge_authors_affiliations(authors, affiliations)
         return {
             "authors": authors_affiliations,
             "abstract": abstract,
         }
+
+    def _journal_abstract_text(self):
+        """The older full-text template's abstract: the plain paragraphs of div.JournalAbstract (after its byline
+        and affiliation notes)."""
+        box = self.soup.select_one("div.JournalFullText > div.JournalAbstract")
+        if box is None:
+            return None
+        paras = [re.sub(r"\s+", " ", p.get_text("")).strip() for p in box.find_all("p", recursive=False)]
+        text = " ".join(p for p in paras if p)
+        return text if len(text) >= 100 else None
+
+    def _v4_printed_abstract(self):
+        box = self.soup.select_one("div.ArticleContent > div#h1")
+        heading = box.find("h2") if box is not None else None
+        if heading is None or not re.match(r"abstract\b", heading.get_text(" ", strip=True), re.I):
+            return None
+        paras = [re.sub(r"\s+", " ", p.get_text("")).strip() for p in box.find_all("p", recursive=False)]
+        text = " ".join(p for p in paras if p)
+        return text if len(text) >= 100 else None
 
     def _conference_byline(self):
         """The byline of a Frontiers conference abstract (10.3389/conf.*, the Frontiers Events pages), or None.

@@ -349,3 +349,102 @@ class SciELOClassic(PublisherParser):
                     author["is_corresponding"] = author["name"] in marked
             self._parsed = {**parsed, "authors": authors}
         return self._parsed
+
+
+# scielo.br's 2024 template prints no affiliation under the byline: an "Autoria" / "Authorship" button opens a modal
+# (#ModalTutors) with one div.author-card per author, its institutions in span[data-aff-display] (the hidden
+# data-aff-orgname / -location / -full spans repeat parts of it), sometimes followed by a footnote's text after a
+# <strong class="fn-title">. Editors are listed below the cards in plain divs, not cards.
+_MODAL_CONTACT_RE = re.compile(r"[\s(\[.;,]*\b(?:e-?mail|correo(?:\s+electr\S*nico|-e)?)\s*:.*$", re.I | re.S)
+
+
+def _modal_aff(text):
+    text = re.sub(r"\s+", " ", text).strip()
+    stripped = _MODAL_CONTACT_RE.sub("", text).strip(" ;,")
+    if stripped != text and not stripped.endswith("."):
+        stripped += "." if text[len(stripped):].lstrip().startswith(".") else ""
+    return stripped.strip()
+
+
+def scielo_modal_affiliations(soup):
+    """[(name, [affiliation, ...])] from the authorship modal's cards, [] when the page has none."""
+    modal = soup.find(id="ModalTutors")
+    if modal is None:
+        return []
+    out = []
+    for card in modal.select("div.author-card"):
+        name_tag = card.select_one(".author-name")
+        if name_tag is None:
+            continue
+        name = re.sub(r"^\s*person\s+", "", name_tag.get_text(" ", strip=True)).strip()
+        affs = []
+        for box in card.select(".author-institution"):
+            for span in box.select("span[data-aff-display]"):
+                affs.append(_modal_aff(span.get_text(" ")))
+            for label in box.select("strong.fn-title"):
+                tail = []
+                for sib in label.next_siblings:
+                    if isinstance(sib, Tag) and sib.name in ("strong", "span", "a", "div"):
+                        break
+                    tail.append(sib.get_text(" ") if isinstance(sib, Tag) else str(sib))
+                affs.append(_modal_aff("".join(tail)))
+        affs = list(dict.fromkeys(a for a in affs if len(a) > 3))
+        if name:
+            out.append((name, affs))
+    if not out:
+        # the older modal: one div.tutors per author, the name in its first <strong>, each institution a
+        # span[data-aff-display]
+        for card in modal.select("div.tutors"):
+            name_tag = card.find("strong", recursive=False)
+            if name_tag is None or "fn-title" in (name_tag.get("class") or []):
+                continue
+            name = name_tag.get_text(" ", strip=True)
+            affs = list(dict.fromkeys(a for span in card.select("span[data-aff-display]")
+                                      if len(a := re.sub("^[\u00b9\u00b2\u00b3\u2070-\u2079]+\\s*", "", _modal_aff(span.get_text(" ")))) > 3))
+            if name:
+                out.append((name, affs))
+    return out
+
+
+# scielo.br prints every language version of the abstract; citation_abstract holds the first (often Portuguese or
+# Spanish). The 2024 template gives each version its own div.articleSection (data-anchor "Abstract", "Resumo", ...);
+# the older one prints an empty "Resumos" / "Abstracts" section heading followed by one plain <div> per version, the
+# versions split by <hr>, each ending in its keyword line ("a; b; c").
+_SCIELO_ABSTRACT_ANCHOR_RE = re.compile(r"^\s*(?:abstracts?|resumos?|resumen(?:es)?|r[ée]sum[ée]s?)\s*:?\s*$", re.I)
+_SCIELO_KEYWORDS_RE = re.compile(r"^\s*(?:key\s*-?\s*words?|index\s+terms|descriptors?|palavras[\s-]chave|"
+                                 r"palabras\s+clave|descritores|descriptores|mots[\s-]cl[ée]s)\b", re.I)
+
+
+def _scielo_version_text(paras):
+    paras = [re.sub(r"\s+", " ", p.get_text(" ")).strip() for p in paras]
+    paras = [p for p in paras if p]
+    while paras and (_SCIELO_KEYWORDS_RE.match(paras[-1]) or len(paras[-1]) < 300 and ";" in paras[-1]
+                     and not paras[-1].rstrip().endswith(".")):
+        paras.pop()
+    if paras and _ABSTRACT_LABEL_RE.match(paras[0]):
+        paras[0] = _ABSTRACT_LABEL_RE.sub("", paras[0], count=1)
+    return " ".join(p for p in paras if p).strip()
+
+
+_ABSTRACT_LABEL_RE = re.compile(r"^\s*abstract\s*[:.]?\s*(?=\S)", re.I)
+
+
+def scielo_abstract_versions(soup):
+    """Each abstract version the page prints, as text (heading and keyword line left off)."""
+    out = []
+    for section in soup.select("div.articleSection[data-anchor]"):
+        if not _SCIELO_ABSTRACT_ANCHOR_RE.match(section.get("data-anchor") or ""):
+            continue
+        paras = section.find_all("p", recursive=False)
+        if paras:
+            out.append(_scielo_version_text(paras))
+            continue
+        for sib in section.next_siblings:
+            if not isinstance(sib, Tag) or sib.name == "hr":
+                continue
+            if sib.name != "div" or "articleSection" in (sib.get("class") or []):
+                break
+            paras = sib.find_all("p", recursive=False)
+            if paras:
+                out.append(_scielo_version_text(paras))
+    return [text for text in out if text]

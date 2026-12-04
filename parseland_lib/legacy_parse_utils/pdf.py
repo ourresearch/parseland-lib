@@ -1,3 +1,4 @@
+from urllib.parse import unquote
 import re
 import unicodedata
 from urllib.parse import urlparse, urljoin
@@ -263,11 +264,19 @@ _CC_SHORTHAND_RE = re.compile(
 _CC_FAMILY_SHORT_FORM = re.compile(r"(?i:creative\s+commons)\s+(BY(?:[\s\-](?:NC|ND|SA)){1,2})\b")
 
 
+_FUTURE_LICENSE = re.compile(r"may be licensed under [^.;]{0,80}? on publication", re.I)
+
+
 def find_normalized_license(text, is_dataset=False):
     if not text:
         return None
     if 'ommons BY' in text:
         text = _CC_FAMILY_SHORT_FORM.sub(r"CC \1", text)
+    # a licence the work may get later is not its licence (JMIR Preprints: "While the final peer-reviewed paper may be
+    # licensed under a CC BY license on publication, at this stage authors and publisher expressly prohibit
+    # redistribution of this draft paper")
+    if 'may be licensed under' in text:
+        text = _FUTURE_LICENSE.sub(" ", text)
 
     # "NonDerivative(s)" is "NoDerivatives": "Creative Commons Attribution-NonCommercial-NonDerivative 4.0" read as
     # cc-by-nc, the name cut short (#2239, round 6: an OJS journal's footer, revistas.ucr.ac.cr)
@@ -282,6 +291,9 @@ def find_normalized_license(text, is_dataset=False):
         ("koreanjpathol.org/authors/access.php", "cc-by-nc"),  # their access page says it is all cc-by-nc now
         ("elsevier.com/openaccess/userlicense", "publisher-specific-oa"),  #remove the - because is removed in normalized_text above
         ("pubs.acs.org/page/policy/authorchoice_termsofuse.html", "publisher-specific-oa"),
+        # ACS's article header badge: <a href="/page/policy/authorchoice_termsofuse.html">ACS AuthorChoice</a>
+        ("/page/policy/authorchoice_termsofuse.html", "publisher-specific-oa"),
+        ("acsauthorchoice", "publisher-specific-oa"),
         ("open.canada.ca/en/opengovernmentlicencecanada", "other-oa"),
 
         ("creativecommons.org/licenses/byncnd", "cc-by-nc-nd"),
@@ -620,6 +632,24 @@ def has_bad_href_word(href):
 
         # https://touroscholar.touro.edu/nymc_fac_pubs/622/
         '/author_agreement',
+
+        # a site's policy documents, a journal's author guidelines: never the work (the DOI Foundation's home page
+        # links its trademark policy)
+        'trademark-policy',
+        # PANGAEA's tab-separated data download; APA's signed open-practices form among a supplement's files
+        '?format=textfile',
+        'open-practices-disclosure-form',
+        # Scientific.Net's site navigation "Downloads" page (catalogues, forms)
+        '/DocuCenter',
+        'oapolicy.pdf',
+        'Guidelines%20for%20Author',
+        'Guidelines_for_Author',
+
+        # a site's sign-in page behind a paid document's "Download" button, a repository's "Top downloads" list, an
+        # app store teaser: pages, never the work's file
+        '/login.html',
+        'topdownloads.html',
+        'download-the-app',
 
         # http://orca.cf.ac.uk/115888/
         'supinfo.pdf',
@@ -1018,6 +1048,24 @@ def find_suigeneris_book_pdf_link(resolved_url, soup):
     return True, DuckLink(href=link['href'].strip(), anchor='OA-PDF')
 
 
+_DOI_PDF_HREF = re.compile(r"/doi/(?:pdf|epdf|pdfplus|epdfplus|pdfdirect|reader)/(10\.[^?#&\s]+)", re.I)
+
+
+def _page_dois(soup):
+    """The work's DOI as the page's own meta tags give it (lowercased), for telling its links from other works'."""
+    dois = set()
+    for meta in soup.find_all("meta", attrs={"name": re.compile(r"^(?:citation_doi|dc\.identifier|prism\.doi)$", re.I)}):
+        content = (meta.get("content") or "").strip()
+        m = re.search(r"(10\.\d{4,9}/\S+)$", content)
+        if m:
+            dois.add(m.group(1).lower().rstrip("/"))
+    for meta in soup.find_all("meta", attrs={"property": "og:url"}):
+        m = re.search(r"/doi/(?:abs/|full/)?(10\.\d{4,9}/[^?#\s]+)", meta.get("content") or "")
+        if m:
+            dois.add(unquote(m.group(1)).lower().rstrip("/"))
+    return dois
+
+
 def find_pdf_link(resolved_url, soup, page_with_scripts=None) -> DuckLink:
     from parseland_lib.publisher.parsers.utp import UniversityOfTorontoPress
     # before looking in links, look in meta for the pdf link
@@ -1054,9 +1102,23 @@ def find_pdf_link(resolved_url, soup, page_with_scripts=None) -> DuckLink:
             for t in ("/pdf", "/epdf", "pdfft", ".pdf", "downloadpdf")
         )
 
-    pdf_shaped = [l for l in links if _is_pdf_shaped(l)]
-    others = [l for l in links if not _is_pdf_shaped(l)]
-    links = (pdf_shaped + others)[:50]  # limit to 50 links
+    # The citation_pdf_url meta link is the page's own claim: it stays first
+    # even when its href is not PDF-shaped (OJS ".../article/download/82/106").
+    meta_first = [l for l in links[:1] if l.anchor == "<meta citation_pdf_url>" and (l.href or "").strip()]
+    rest = links[len(meta_first):]
+    pdf_shaped = [l for l in rest if _is_pdf_shaped(l)]
+    others = [l for l in rest if not _is_pdf_shaped(l)]
+    links = (meta_first + pdf_shaped + others)
+    # an Atypon page lists other works' reader links ("Cited by", "Recommended": /doi/epdf/<their DOI>) beside the
+    # work's own /doi/pdf/<DOI>: once the page's own DOI has such a link, other DOIs' ones are not the work's
+    own_dois = _page_dois(soup)
+    if own_dois:
+        def _doi_pdf(l):
+            m = _DOI_PDF_HREF.search(l.href or "")
+            return unquote(m.group(1)).lower().rstrip("/") if m else None
+        if any(_doi_pdf(l) in own_dois for l in links):
+            links = [l for l in links if _doi_pdf(l) is None or _doi_pdf(l) in own_dois]
+    links = links[:50]  # limit to 50 links
 
     for link in links:
 
@@ -1081,6 +1143,10 @@ def find_pdf_link(resolved_url, soup, page_with_scripts=None) -> DuckLink:
             continue
 
         if link.href.startswith('#'):
+            continue
+
+        # "." is the page's own directory, a placeholder for a script's download (SPIE's "DOWNLOAD NOW" button)
+        if link.href.strip() in ('.', './'):
             continue
 
         # download link ANCHOR text is something like "manuscript.pdf" or like "PDF (1 MB)"
@@ -1185,8 +1251,19 @@ def find_pdf_link(resolved_url, soup, page_with_scripts=None) -> DuckLink:
 def get_link_target(url, base_url, strip_jsessionid=True):
     if strip_jsessionid:
         url = strip_jsessionid_from_url(url)
+    # "www.example.org/files/x.pdf": an address without its scheme, not a path under the page's
+    if url and re.match(r"www\.[a-z0-9-]+\.[a-z]", url, re.I):
+        url = "https://" + url
     if base_url:
         url = urljoin(base_url, url)
+        # a server-rendered app's own address left in its links ("http://localhost:4000/bitstreams/..."): the page's
+        base = urlparse(base_url)
+        if base.netloc and not re.match(r"(?:localhost|127\.0\.0\.1)(?::\d+)?$", base.netloc) and \
+                re.match(r"https?://(?:localhost|127\.0\.0\.1)(?::\d+)?/", url or ""):
+            url = re.sub(r"^https?://[^/]+", f"{base.scheme}://{base.netloc}", url)
+    # "https://example.org/../files/x.pdf": a parent step above the site root goes nowhere
+    if url:
+        url = re.sub(r"^(https?://[^/]+)(?:/\.\.)+(?=/)", r"\1", url)
     return url
 
 
