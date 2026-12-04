@@ -492,7 +492,7 @@ def site_references(soup, lp_content):
     return {}
 
 
-_KV_DOI = re.compile(r"(?:^|;)\s*citation_doi=([^;]+)")
+_KV_DOI = re.compile(r"(?:^|;)\s*citation_doi=(.+?)\s*(?=;\s*citation_\w+=|;?\s*$)")  # SICI DOIs hold ";"
 
 
 def keyed_citation_tags(soup):

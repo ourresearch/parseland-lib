@@ -196,7 +196,7 @@ def _section_parts(content):
 _PREPUB_NOTICE = re.compile(r"^The pre-publication history for this paper can be accessed here", re.I)
 
 
-_KV_FIELD = re.compile(r"(?:^|;)\s*(citation_doi|citation_id)=([^;]+)")
+_KV_FIELD = re.compile(r"(?:^|;)\s*(citation_doi|citation_id)=(.+?)\s*(?=;\s*citation_\w+=|;?\s*$)")  # SICI DOIs hold ";"
 
 
 def _tagged_reference_dois(soup):
