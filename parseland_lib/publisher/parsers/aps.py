@@ -42,23 +42,35 @@ def aps_abstract(soup):
     parser = APS(soup)
     if not parser.domain_in_meta_og_url("journals.aps.org"):
         return None
-    return parser.parse_abstract_meta_tags()
+    text = parser.parse_abstract_meta_tags()
+    if not text:
+        content_div = soup.select_one("#abstract-section-content")
+        if content_div is not None:
+            paras = [p.get_text(" ", strip=True) for p in content_div.find_all("p") if p.get_text(" ", strip=True)]
+            if paras:
+                text = "\n".join(paras)
+    if text:
+        # Older Physical Review C abstracts concatenate a trailing PACS-style
+        # "NUCLEAR REACTIONS ..." index-term paragraph directly onto the final sentence.
+        text = re.sub(r"(?<=\.)\s*NUCLEAR REACTIONS\b.*$", "", text).strip()
+    return text or None
 
 
-def aps_corresponding_names(soup):
+def aps_corresponding_names(soup, *, return_has_notes=False):
     """Byline names APS marks as corresponding authors, from the notes under the affiliations (oxjob #2146).
 
     A note saying "Corresponding author" / "Contact author" wins; without one, e-mail-only notes mark their authors,
     unless every author has one (an e-mail shown for every author is no mark, gold rule #1791 label-v1). parse_page
-    calls this before the parsers run (APS.parse_affs_2 edits the soup) and fills the flag by name only when the
-    winning parser marked no one: on pages with no affiliation list the APS parser loses the dispatch.
+    calls this before the parsers run (APS.parse_affs_2 edits the soup) and uses the result authoritatively whenever
+    APS contrib-notes are present (preventing naive generic '*' matching from missing †/‡ contact authors or falsely
+    marking '*' when every author has an email footnote).
     """
     notes = soup.select("ul.contrib-notes")
     if not notes:
-        return []
-    box = soup.select_one("section.article.authors") or notes[0].find_parent(["details", "section"])
+        return (False, []) if return_has_notes else []
+    box = soup.select_one("section.article.authors, div.authors-wrapper") or notes[0].find_parent(["details", "section"])
     if box is None:
-        return []
+        return (False, []) if return_has_notes else []
     phrase, email = set(), set()
     for li in box.select("ul.contrib-notes li"):
         sup = li.find("sup")
@@ -71,14 +83,16 @@ def aps_corresponding_names(soup):
         elif EMAIL_RE.search(text) and not NOT_CORRESPONDING_NOTE_RE.search(text):
             email.add(symbol)
     if not (phrase or email):
-        return []
+        return (False, []) if return_has_notes else []
     byline = [(a.get_text(" ", strip=True), _byline_marks(a)) for a in box.select(APS_AUTHOR_LINK)]
     byline = [(name, marks) for name, marks in byline if name]
+    if not byline:
+        return (False, []) if return_has_notes else []
     wanted = phrase or email
     names = [name for name, marks in byline if marks & wanted]
     if not phrase and len(names) == len(byline):
-        return []
-    return names
+        return (True, []) if return_has_notes else []
+    return (True, names) if return_has_notes else names
 
 
 class APS(PublisherParser):
@@ -133,9 +147,12 @@ class APS(PublisherParser):
         return self.merge_authors_affiliations(authors=authors, affiliations=affs)
 
     def parse(self):
+        abstract = self.parse_abstract_meta_tags()
+        if abstract:
+            abstract = re.sub(r"(?<=\.)\s*NUCLEAR REACTIONS\b.*$", "", abstract).strip() or None
         return {
             "authors": self.parse_authors_1() or self.parse_authors_2(),
-            "abstract": self.parse_abstract_meta_tags(),
+            "abstract": abstract,
         }
 
     test_cases = [

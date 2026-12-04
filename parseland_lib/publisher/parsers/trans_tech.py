@@ -93,4 +93,5 @@ class TransTechPub(PublisherParser):
         if references:
             result['references'] = references
             result['references_complete'] = complete
+            result['references_structured'] = True
         return result

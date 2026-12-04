@@ -563,9 +563,24 @@ class Springer(PublisherParser):
             abstract = dom_abstract
         if not abstract:
             abstract = self._parse_missing_abstract_fallback()
+        final_abstract = abstract or dom_abstract
+        if final_abstract:
+            if (
+                self.soup.select_one('section[data-title="Auszug"]')
+                and not self.soup.select_one('section[data-title="Abstract"], section.Abstract')
+            ):
+                final_abstract = None
+            else:
+                h1 = self.soup.find("h1")
+                title_meta = self.soup.find("meta", attrs={"name": "citation_title"})
+                title_txt = (h1.get_text(" ", strip=True) if h1 else "") or (
+                    title_meta.get("content", "") if title_meta else ""
+                )
+                if title_txt and self._compact(final_abstract) == self._compact(title_txt):
+                    final_abstract = None
 
         return {"authors": authors_affiliations,
-                "abstract": abstract or dom_abstract, }
+                "abstract": final_abstract, }
 
     def _correspondence_paragraph(self):
         """The page's "Correspondence to" paragraph, or None (looked up once per page)."""
@@ -832,7 +847,12 @@ class Springer(PublisherParser):
             return authors
 
         def _norm_aff(a):
-            return a.replace("\xa0", " ").strip() if isinstance(a, str) else a
+            if not isinstance(a, str):
+                return a
+            a = a.replace("\xa0", " ").strip()
+            if ("http://" in a or "https://" in a) and not re.fullmatch(r"https?://\S+", a):
+                a = re.sub(r"\s+https?://\S+$", "", a).strip(" ,;")
+            return a
 
         seen: dict[str, int] = {}
         out: list = []
@@ -1201,9 +1221,41 @@ class Springer(PublisherParser):
                 chunks = [p.get_text(" ", strip=True) for p in ps]
                 chunks = [c for c in chunks if c]
                 if chunks:
+                    joined = "\n".join(chunks)
+                    h1 = self.soup.find("h1")
+                    title_meta = self.soup.find("meta", attrs={"name": "citation_title"})
+                    title_txt = (h1.get_text(" ", strip=True) if h1 else "") or (
+                        title_meta.get("content", "") if title_meta else ""
+                    )
+                    if title_txt and self._compact(joined) == self._compact(title_txt):
+                        return None
                     self._abstract_section_compact = self._compact(''.join(
                         t for t in abs_section.find_all(string=True) if t.find_parent('figure') is None))
-                    return "\n".join(chunks)
+                    return joined
+
+        # SpringerLink whole-book pages render the full book description under
+        # an "About this book" heading inside ``div.c-book-section``, while the
+        # JSON-LD ``description`` holds only a short one-sentence summary.
+        if not self._is_book_part():
+            for sec in self.soup.find_all("section"):
+                data_title = (sec.get("data-title") or "").strip()
+                h = sec.find(["h2", "h3"])
+                if (
+                    re.match(r"^about\s+this\s+book$", data_title, re.I)
+                    or (h and re.match(r"^\s*about\s+this\s+book\s*$", h.get_text(" ", strip=True), re.I))
+                ):
+                    book_sec = sec.select_one("div.c-book-section")
+                    if book_sec:
+                        chunks = [
+                            p.get_text(" ", strip=True)
+                            for p in book_sec.find_all("p")
+                            if p.get_text(" ", strip=True)
+                        ]
+                        if chunks:
+                            return "\n".join(chunks)
+                        raw_txt = book_sec.get_text(" ", strip=True)
+                        if raw_txt:
+                            return raw_txt
 
         # Book-chapter fallback (modern SpringerLink template).
         # Many SpringerLink book chapters have NO formal Abstract section
@@ -1258,6 +1310,11 @@ class Springer(PublisherParser):
         # used). Use the longer of the two as a last-resort fallback when
         # every DOM section probe came up empty. Require >=80 chars so we
         # don't lock in a one-line catalog blurb.
+        # If SpringerLink explicitly labels the section "Auszug" (German for excerpt/extract),
+        # the text is a body excerpt rather than an abstract — do not fall back to meta description.
+        if self.soup.select_one('section[data-title="Auszug"]'):
+            return None
+
         meta_texts = []
         og = self.soup.find("meta", attrs={"property": "og:description"})
         if og and og.get("content"):
@@ -1313,13 +1370,46 @@ class Springer(PublisherParser):
             return text
         return None
 
+    _NATURE_NON_ABSTRACT_IDS = frozenset({
+        "bib1-content", "data-availability-content", "author-information-content",
+        "rightslink-content", "article-info-content", "further-reading-content",
+        "ack1-content", "ethics-content", "additional-information-content",
+        "change-history-content", "supplementary-information-content",
+        "funding-content", "code-availability-content", "notes-content",
+    })
+    _NATURE_NON_ABSTRACT_TITLES = frozenset({
+        "references", "data availability", "acknowledgements", "acknowledgments",
+        "author information", "rights and permissions", "about this article",
+        "further reading", "this article is cited by", "ethics declarations",
+        "additional information", "change history", "supplementary information",
+        "funding", "code availability", "notes", "editor's note",
+        "author correction", "publisher correction", "erratum", "corrigendum",
+    })
+
     def _parse_nature_intro_summary(self):
         if not (
             self.domain_in_canonical_link("nature.com")
             or self.domain_in_meta_og_url("nature.com")
         ):
             return None
+        dc_type = self.soup.find("meta", attrs={"name": "dc.type"})
+        if dc_type and (dc_type.get("content") or "").strip().lower() in (
+            "erratum", "correction", "retraction", "corrigendum",
+        ):
+            return None
+        art_type = self.soup.find("meta", attrs={"name": "citation_article_type"})
+        if art_type and (art_type.get("content") or "").strip().lower() in (
+            "research highlight", "research highlights",
+        ):
+            return None
         for node in self.soup.select("div.c-article-section__content"):
+            if (node.get("id") or "").strip().lower() in self._NATURE_NON_ABSTRACT_IDS:
+                continue
+            parent_sec = node.find_parent("section")
+            if parent_sec is not None:
+                sec_title = self._section_heading(parent_sec)
+                if sec_title in self._NATURE_NON_ABSTRACT_TITLES:
+                    continue
             text = re.sub(r"\s+", " ", node.get_text(" ", strip=True)).strip()
             lower = text.lower()
             if len(text) < 120:

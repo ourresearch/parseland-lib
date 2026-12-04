@@ -43,10 +43,30 @@ class BMJ(PublisherParser):
                 "abstract": self.get_abstract()}
 
     def get_abstract(self):
-        return (
+        abstract = (
             self.parse_abstract_meta_tags()
             or self.parse_short_citation_abstract()
         )
+        if abstract:
+            if re.search(r"<h[2-4][^>]*>\s*References\s*</h[2-4]>", abstract, re.I):
+                abstract = re.split(
+                    r"<h[2-4][^>]*>\s*References\s*</h[2-4]>",
+                    abstract,
+                    maxsplit=1,
+                    flags=re.I,
+                )[0].strip() or None
+            elif "\nReferences\n" in abstract:
+                meta = self.soup.find(
+                    "meta",
+                    {"name": re.compile(r"^citation_abstract$", re.I)},
+                )
+                if meta and re.search(
+                    r"<h[2-4][^>]*>\s*References\s*</h[2-4]>",
+                    meta.get("content") or "",
+                    re.I,
+                ):
+                    abstract = re.split(r"\n+References\n", abstract, maxsplit=1)[0].strip() or None
+        return abstract
 
     def parse_short_citation_abstract(self):
         meta = self.soup.find(
@@ -77,9 +97,15 @@ class BMJ(PublisherParser):
         if not author_soup:
             return None
 
+        has_aff_list = bool(self.soup.select_one("ol.affiliation-list li.aff"))
         author_soup = author_soup.findAll("li")
         for author in author_soup:
-            name_soup = author.find("span", class_="name")
+            if "on-behalf-of" in (author.get("class") or []):
+                group_name = re.sub(r"^on\s+behalf\s+of\s+", "", author.get_text(" ", strip=True), flags=re.I).strip(" ,;")
+                if group_name:
+                    authors.append(Author(name=group_name, aff_ids=[], is_corresponding=False))
+                continue
+            name_soup = author.find("span", class_="name") or author.find("span", class_="collab")
             if not name_soup:
                 continue
             name = name_soup.text.strip()
@@ -104,7 +130,7 @@ class BMJ(PublisherParser):
             # is not a mark (obituaries, news, meeting abstracts: the gold marks no one on 4 of 4) (#2239)
             if correspondence_match or email_match or (len(author_soup) == 1 and corr_str.strip()):
                 is_corresponding = True
-                if corr_aff and direct_corr_name_match and not aff_ids:
+                if corr_aff and direct_corr_name_match and not aff_ids and not has_aff_list:
                     author = AuthorAffiliations(name=name,
                                                 affiliations=[corr_aff],
                                                 is_corresponding=is_corresponding)

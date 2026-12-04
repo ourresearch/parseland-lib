@@ -706,6 +706,12 @@ def _drop_code_comments_naming_a_license(tree):
     return changed
 
 
+# A conditional statement about a future peer-reviewed version's licence is not the preprint's licence
+# (e.g. JMIR Preprints: "The peer-reviewed paper may be licensed under a cc-by license on publication").
+_FUTURE_LICENSE_OPTION = re.compile(
+    r"\bmay\s+be\s+licen[sc]ed\s+under\b[^.<>\"]{0,100}\bon\s+publication\b", re.IGNORECASE)
+
+
 def _drop_non_statements(text):
     """The search text without option lists, map attributions, image credits and promises about another version; the
     same object when it has none."""
@@ -715,6 +721,8 @@ def _drop_non_statements(text):
         text = _IMAGE_CREDIT.sub('', text)
     if _ACCEPTED_MANUSCRIPT_HINT.search(text):
         text = _ACCEPTED_MANUSCRIPT_PROMISE.sub('', text)
+    if 'on publication' in text:
+        text = _FUTURE_LICENSE_OPTION.sub('', text)
     if 'omain' in text:
         text = _TERM_NAMED_PUBLIC_DOMAIN.sub('', text)
     return text
@@ -771,6 +779,8 @@ def page_potential_license_text(page, keep_site_chrome=False, ojs_page=False, jo
         # licence is the page's). The article's own licence is in its "Rights and permissions" section, which stays.
         "//li[contains(@class, 'c-article-references__item')]",
         "//li[contains(@class, 'c-article-footnote--listed__item')]",
+        # Photo/image captions crediting a CC-licensed photograph (e.g. Flickr credits) do not license the article.
+        "//figcaption[not(contains(., 'this article')) and not(contains(., 'This article'))]",
     ]
     if 'component-table-of-contents' in page:
         # PubFactory book pages (Brill) print the book's table of contents on every chapter page, each chapter with
@@ -783,6 +793,33 @@ def page_potential_license_text(page, keep_site_chrome=False, ojs_page=False, jo
         for bad_section in tree.xpath(section_finder):
             bad_section.clear()
             section_removed = True
+
+    # On OJS article pages, when the article body (outside cleared site chrome) prints explicit
+    # <a rel="license" href="...creativecommons.org/licenses/..."> links that all agree on one CC licence,
+    # prefer that licence when either (a) it agrees with DC.Rights (beating sidebar/footer licence noise)
+    # or (b) it sits inside an explicit article-body license container.
+    if ojs_page:
+        dc_rights_lics = set()
+        for meta in tree.xpath("//meta[@name][@content]"):
+            if (meta.get('name') or '').strip().lower() == 'dc.rights':
+                lic = find_normalized_license(meta.get('content') or '')
+                if lic:
+                    dc_rights_lics.add(lic)
+        rel_lics = {}
+        in_article_box = False
+        for a in tree.xpath("//a[contains(concat(' ', normalize-space(@rel), ' '), ' license ')][@href]"):
+            href = (a.get('href') or '').strip()
+            if 'creativecommons.org/licenses/' in href.lower():
+                norm = find_normalized_license(href)
+                if norm:
+                    rel_lics[norm] = href
+                    parent = a.getparent()
+                    if parent is not None and 'article_the' in (parent.get('class') or '').lower():
+                        in_article_box = True
+        if len(rel_lics) == 1:
+            norm_lic, href_val = next(iter(rel_lics.items()))
+            if in_article_box or (len(dc_rights_lics) == 1 and norm_lic in dc_rights_lics):
+                return href_val
 
     if section_removed:
         try:
@@ -840,7 +877,13 @@ def sciencedirect_article_license_text(page):
 # ~160K paywalled works served as hybrid open access (oxjob #2417). A stylesheet never states a licence.
 _IEEE_METADATA = 'xplGlobal.document.metadata='
 _IEEE_IS_OPEN_ACCESS = re.compile(r'"isOpenAccess":\s*(true|false)')
-_STYLE_BLOCK = re.compile(r'<style\b[^>]*>.*?</style\s*>', re.IGNORECASE | re.DOTALL)
+_STYLE_BLOCK = re.compile(r'<style(?:\s[^<>\\]*)?>[^<]*</style\s*>', re.IGNORECASE | re.DOTALL)
+# Embedded Unpaywall API oa_locations blobs (escaped or unescaped JSON inside scripts/attributes) list
+# repository-copy licences (e.g. "is_best":false,"license":"cc-by-nc","oa_date":...) that are not the page's own.
+_UNPAYWALL_JSON_LICENSE = re.compile(
+    r'(?:\\?")is_best(?:\\?")\s*:\s*(?:true|false)\s*,\s*(?:\\?")license(?:\\?")\s*:\s*(?:\\?")[^"\\]*(?:\\?")',
+    re.IGNORECASE,
+)
 
 
 def ieee_article_page(page):
@@ -876,8 +919,10 @@ def license_search_text(page, resolved_url=None, ojs_page=False, journal_footer=
     ieee_open = ieee_article_page(page)
     if ieee_open is False:
         return ''
-    if ieee_open:
+    if '<style' in page.lower():
         page = _STYLE_BLOCK.sub('', page)
+    if 'is_best' in page and 'oa_date' in page:
+        page = _UNPAYWALL_JSON_LICENSE.sub('', page)
     tf_license_text = taylorfrancis_product_license_text(page)
     if tf_license_text is not None:
         return tf_license_text
@@ -893,8 +938,30 @@ def license_search_text(page, resolved_url=None, ojs_page=False, journal_footer=
     unsworks_license_text = unsworks_item_license_text(page, resolved_url)
     if unsworks_license_text is not None:
         return unsworks_license_text
+    dlibra_license_text = dlibra_item_license_text(page, resolved_url)
+    if dlibra_license_text is not None:
+        return dlibra_license_text
     return page_potential_license_text(page, keep_site_chrome=site_license_covers_articles(resolved_url),
                                        ojs_page=ojs_page, journal_footer=journal_footer)
+
+
+_DLIBRA_DC_RIGHTS_RE = re.compile(
+    r'<meta\b[^>]*\bname=["\']dc\.rights["\'][^>]*\bcontent=["\']([^"\']*)["\']'
+    r'|<meta\b[^>]*\bcontent=["\']([^"\']*)["\'][^>]*\bname=["\']dc\.rights["\']',
+    re.IGNORECASE,
+)
+
+
+def dlibra_item_license_text(page, resolved_url=None):
+    """dLibra digital library records carry a site-UI CC badge in embedded JSON while stating the
+    item's own rights in <meta name="DC.rights">. Read only DC.rights on dLibra publication pages."""
+    if not page or not resolved_url:
+        return None
+    low_url = resolved_url.lower()
+    if '/dlibra/publication' not in low_url:
+        return None
+    vals = [m.group(1) or m.group(2) for m in _DLIBRA_DC_RIGHTS_RE.finditer(page) if (m.group(1) or m.group(2))]
+    return "\n".join(vals)
 
 
 # DSpace-CRIS sites keep their Angular app config in the page's TransferState JSON (<script id="dspace-angular-state">,
@@ -959,13 +1026,19 @@ def drop_dspace_cris_licence_vocabulary(page):
 # in double quotes with &quot;).
 _WEKO3_SEARCH_FORM = (r'\sng-init=(?:"initData\(\{(?:&#34;|&quot;)condition_setting[^"]*"'
                       r"|'initData\(\{\"condition_setting[^']*')")
+# WEKO2 search filter checkboxes list every CC licence option inside <span id="rights_<n>_list_<m>">CC BY...</span>.
+_WEKO2_RIGHTS_LIST = re.compile(r'<span\b[^>]*\bid=["\']rights_\d+_list_\d+["\'][^>]*>.*?</span>', re.IGNORECASE | re.DOTALL)
 
 
 def drop_weko3_search_form(page):
-    """The page without a WEKO3 search form's settings attribute (its licence filter lists every licence)."""
-    if not page or 'condition_setting' not in page:
+    """The page without a WEKO2/WEKO3 search form's licence filter option list."""
+    if not page:
         return page
-    return re.sub(_WEKO3_SEARCH_FORM, '', page)
+    if 'condition_setting' in page:
+        page = re.sub(_WEKO3_SEARCH_FORM, '', page)
+    if 'rights_' in page and '_list_' in page:
+        page = _WEKO2_RIGHTS_LIST.sub('', page)
+    return page
 
 
 # eScholarship (escholarship.org) item pages hold the item in the page's JSON with its own licence, alphabetical keys:

@@ -214,6 +214,11 @@ def _initials_span(tokens, givens, before):
         letters = _initial_letters(part)
         if len(letters) >= need and initials.startswith(letters):
             return len(part)
+    # A single short (2-3 letter) given name like "Ana" or "Bo" has one initial ("A. Li", "B. Wu").
+    if len(givens) == 1 and words:
+        adj = words[-1] if before else words[0]
+        if len(adj) == 1 and givens[0].startswith(adj):
+            return 1
     return 0
 
 
@@ -228,12 +233,17 @@ def name_position(name, text):
             tokens = tokens[:-1]
         last, given = (tokens[-1], " ".join(tokens[:-1])) if len(tokens) > 1 else (name, "")
     surnames = [t for t in _fold_name(last).split() if len(t) >= 3 and t not in NAME_PARTICLES]
+    short_surname = False
+    if not surnames:
+        surnames = [t for t in _fold_name(last).split() if len(t) == 2 and t not in NAME_PARTICLES]
+        short_surname = bool(surnames)
     givens = [t for t in _fold_name(given).split() if t not in NAME_PARTICLES]
     folded = _fold_name(text)
     positions = []
+    win = 15 if short_surname else 45
     for surname in surnames:
         for m in re.finditer(r"\b" + re.escape(surname) + r"\b", folded):
-            window = folded[max(0, m.start() - 45):m.end() + 45]
+            window = folded[max(0, m.start() - win):m.end() + win]
             ok = any(len(g) >= 3 and re.search(r"\b" + re.escape(g) + r"\b", window) for g in givens)
             pos = m.start()
             if ok:  # start at the given name when it comes first
@@ -249,6 +259,12 @@ def name_position(name, text):
                     ok = bool(_initials_span(folded[m.end():].split()[:4], givens, before=False))
             if ok:
                 positions.append(pos)
+    if not positions and not surnames:
+        full_folded = _fold_name(name)
+        if len(full_folded) >= 5 and len(full_folded.split()) >= 2:
+            m = re.search(r"\b" + re.escape(full_folded) + r"\b", folded)
+            if m:
+                positions.append(m.start())
     return min(positions, default=None)
 
 
@@ -299,5 +315,47 @@ _STATES_WHAT_THE_WORK_DOES = re.compile(
 
 def states_what_the_work_does(text):
     # stored texts can carry literal "\n" escapes (T&F product data), which would hide a word boundary
-    head = re.sub(r"\\[nrt]", " ", (text or "")[:600])
+    head = re.sub(r"\\[nrt]", " ", (text or "")[:800])
     return bool(_STATES_WHAT_THE_WORK_DOES.search(head))
+
+
+_DEGREE_TOKEN = (
+    r"(?:"
+    r"M\.?\s*D\.?|Ph\.?\s*D\.?|D\.?\s*Phil\.?|D\.?\s*Sc\.?|Sc\.?\s*D\.?|"
+    r"M\.?\s*Sc\.?|M\.?\s*S\.?|B\.?\s*Sc\.?(?:\s*\([^)]+\))?|B\.?\s*S\.?|"
+    r"M\.?\s*B\.?(?:\s*Ch\.?\s*B\.?|\s*B\.?\s*S\.?)?|Ch\.?\s*B\.?|"
+    r"D\.?\s*O\.?|D\.?\s*D\.?\s*S\.?|D\.?\s*M\.?\s*D\.?|D\.?\s*V\.?\s*M\.?|"
+    r"Pharm\.?\s*D\.?|R\.?\s*N\.?|M\.?\s*P\.?\s*H\.?|M\.?\s*H\.?\s*A\.?|"
+    r"M\.?\s*B\.?\s*A\.?|J\.?\s*D\.?|Dr\.?\s*P\.?\s*H\.?|"
+    r"F\.?\s*(?:A|R|F|C)(?:\.?\s*[A-Z]\.?){2,}"
+    r")"
+)
+_COMMA_DEGREE_RE = re.compile(r",\s*" + _DEGREE_TOKEN + r"\s*$")
+_SPACE_DOTTED_DEGREE_RE = re.compile(
+    r"\s+(?:Ph\.\s*D\.|M\.\s*D\.|D\.\s*Sc\.|M\.\s*Sc\.|B\.\s*Sc\.|F\.(?:\s*[A-Z]\.){2,})\s*$"
+)
+
+
+def strip_author_degrees(name, *, allow_space=False, dotted_only=False):
+    """Strip trailing academic/medical degree or fellowship suffixes (', M.D.', ', Ph.D.', ', F.R.A.C.P.',
+    ', B.Sc. (PUBLIC HEALTH), M.B.') from a full author name (>= 2 words before the suffix)."""
+    if not name or not isinstance(name, str):
+        return name
+    cur = name.strip()
+    while True:
+        m = _COMMA_DEGREE_RE.search(cur)
+        if m is not None and dotted_only and "." not in m.group(0):
+            m = None
+        if m is None and allow_space:
+            m = _SPACE_DOTTED_DEGREE_RE.search(cur)
+        if m is None:
+            break
+        prefix = cur[:m.start()].rstrip(" ,")
+        words = prefix.split()
+        if len(words) < 2:
+            break
+        # Do not strip 2-letter initials after a nobiliary-particle surname like "van Noorden, M.B."
+        if words[0][0].islower() and len(words) == 2 and len(re.sub(r"[^A-Za-z]", "", m.group(0))) <= 2:
+            break
+        cur = prefix
+    return cur

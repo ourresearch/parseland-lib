@@ -89,9 +89,12 @@ class CUP(PublisherParser):
             "div.abstract",
             'div[class*="abstract"]',
             'section[class*="abstract"]',
+            "div.col.sec.summary",
         ):
             for tag in self.soup.select(selector):
                 if any(tag is m or m in tag.parents or tag in m.parents for m in extracts):
+                    continue
+                if tag.find("div", class_="dispQuote") is not None:
                     continue
                 text = tag.get_text(" ", strip=True)
                 text = re.sub(r"^((abstract|summary)\s*)+", "", text, flags=re.I).strip()
@@ -284,7 +287,45 @@ class CUP(PublisherParser):
         footnote sits among them and nothing in the list's container says there are more."""
         container = self.soup.select_one("#references-list")
         if container is None:
-            return None, False
+            legacy = self.soup.select("#references div.ref")
+            if not legacy:
+                return None, False
+            refs = []
+            for item in legacy:
+                if self._NOTE_ID.match(item.get("id") or ""):
+                    return None, False
+                content = copy.copy(item)
+                doi = None
+                for link in content.select("a.ref-link, a.external-link, a[href*='doi.org/'], a[href*='scholar.google']"):
+                    match = self._DOI_IN_LINK.search(unquote(link.get("href") or ""))
+                    if match and doi is None:
+                        doi = match.group(1).rstrip(".,;")
+                    if "ref-link" in (link.get("class") or []) or "scholar" in (link.get("href") or "").lower() or squash(link.get_text()).lower() in ("crossref", "google scholar", "pubmed"):
+                        link.decompose()
+                raw = squash(content.get_text())
+                if raw:
+                    refs.append({"position": len(refs) + 1, "raw": raw, "doi": doi})
+            if not refs:
+                return None, False
+            if any(r["doi"] is None for r in refs):
+                meta_dois = []
+                for m in self.soup.find_all("meta", attrs={"name": "citation_reference"}):
+                    val = m.get("content") or ""
+                    dm = re.search(r"\bcitation_doi\s*=\s*(10\.\d{4,9}/[^\s;]+)", val, re.I)
+                    tm = re.search(r"\bcitation_title\s*=\s*([^;]+)", val, re.I)
+                    if dm and tm:
+                        tkey = re.sub(r"[^a-z0-9]+", "", tm.group(1).lower())
+                        if len(tkey) >= 15:
+                            meta_dois.append((tkey, dm.group(1).rstrip(".,;")))
+                if meta_dois:
+                    for r in refs:
+                        if r["doi"] is None:
+                            rkey = re.sub(r"[^a-z0-9]+", "", r["raw"].lower())
+                            for tkey, mdoi in meta_dois:
+                                if tkey in rkey:
+                                    r["doi"] = mdoi
+                                    break
+            return refs, len(refs) == len(legacy)
         refs, numbers, skipped = [], [], False
         for item in container.select(".circle-list__item"):
             number_tag = item.select_one(".circle-list__item__number")
@@ -294,28 +335,48 @@ class CUP(PublisherParser):
                 continue
             content = item.select_one(".circle-list__item__grouped__content")
             if content is None:
+                if not refs and not number:
+                    continue
                 skipped = True
                 continue
             content = copy.copy(content)
             doi = None
+            for link in content.select("a.uri[href*='doi.org/']"):
+                match = self._DOI_IN_LINK.search(unquote(link.get("href") or ""))
+                if match:
+                    doi = match.group(1).rstrip(".,;")
+                    break
             for link in content.select("a.ref-link"):  # "CrossRef", "Google Scholar", "PubMed" buttons
                 match = self._DOI_IN_LINK.search(unquote(link.get("href") or ""))
                 if match and doi is None:
                     doi = match.group(1).rstrip(".,;")
                 link.decompose()
+            if doi is None:
+                for link in content.select("a[href*='doi.org/']"):
+                    match = self._DOI_IN_LINK.search(unquote(link.get("href") or ""))
+                    if match:
+                        doi = match.group(1).rstrip(".,;")
+                        break
             label = content.find("span", class_="label", recursive=False)
             if label:
                 label.decompose()
             raw = squash(content.get_text())
             if not raw:
+                if not refs and not number:
+                    continue
                 skipped = True
+                continue
+            if not refs and not number and raw.lower() in ("notes", "references"):
                 continue
             refs.append({"position": len(refs) + 1, "raw": raw, "doi": doi})
             numbered = self._ENTRY_NUMBER.match(number)
             numbers.append(int(numbered.group(1)) if numbered else None)
         if not refs:
             return None, False
-        if skipped or numbers != list(range(1, len(refs) + 1)):
+        if skipped or (
+            numbers != list(range(1, len(refs) + 1))
+            and not (len(refs) >= 3 and all(n is None for n in numbers))
+        ):
             return refs, False
         # a "show more" marker outside the entries (a reference's own title may say "view all")
         markers = container.find_all(string=self._MORE_MARKER)
@@ -326,12 +387,15 @@ class CUP(PublisherParser):
             return {}
         acknowledgments, funding_statement = self._back_matter()
         references, references_complete = self._references()
-        return {
+        out = {
             "acknowledgments": acknowledgments,
             "funding_statement": funding_statement,
             "references": references,
             "references_complete": references_complete,
         }
+        if references_complete:
+            out["references_structured"] = True
+        return out
 
     # Cambridge Core stars every author whose record points to a note, and lists the notes in a "*" row under the
     # authors, one per author in byline order. Many journals use that note for something else: the Applied Probability
@@ -389,7 +453,8 @@ class CUP(PublisherParser):
                         is_corresponding=is_corresponding,
                     )
                 )
-            # every author starred: the notes decide (oxjob #2288); a lone author's note is left as it was
+            # every author starred: the notes decide (oxjob #2288); a lone starred author with no correspondence note
+            # or e-mail in authors-details is not marked corresponding either
             if (len(result_authors) > 1 and all(a.is_corresponding for a in result_authors)
                     and self.is_publisher_specific_parser()):
                 details = next(a for a in authors if a.find("dt")).parent
@@ -398,6 +463,13 @@ class CUP(PublisherParser):
                 if marked is not None:
                     for index, author in enumerate(result_authors):
                         author.is_corresponding = index in marked
+            elif (len(result_authors) == 1 and result_authors[0].is_corresponding
+                    and self.is_publisher_specific_parser()):
+                details = next(a for a in authors if a.find("dt")).parent
+                if (details is not None and details.name == "dl" and details.get("id") == "authors-details"
+                        and not details.select("div.corresp")
+                        and not self._EMAIL.search(details.get_text(" ", strip=True))):
+                    result_authors[0].is_corresponding = False
         # Older CUP journal pages and Cambridge eBook (cbo*) chapters use a
         # different template with no div.author — authors live in
         # citation_author meta tags (affiliations in citation_author_institution).
@@ -427,8 +499,15 @@ class CUP(PublisherParser):
         if abstract and any(same_opening_text(abstract, opening) for opening in self.marked_openings()):
             abstract = None
         visible_abstract = self._visible_abstract()
-        if visible_abstract and (not abstract or len(abstract) < 200):
-            abstract = visible_abstract
+        if visible_abstract:
+            if not abstract or len(abstract) < 200:
+                abstract = visible_abstract
+            elif len(visible_abstract) >= 200:
+                # Visible Summary/Abstract wins when a stale citation_abstract meta tag describes a different chapter.
+                vis_words = set(re.findall(r"[a-z]{5,}", visible_abstract.lower()))
+                meta_words = set(re.findall(r"[a-z]{5,}", abstract.lower()))
+                if vis_words and meta_words and len(vis_words & meta_words) / min(len(vis_words), len(meta_words)) < 0.15:
+                    abstract = visible_abstract
 
         return {"authors": result_authors, "abstract": abstract, **self._new_fields()}
 

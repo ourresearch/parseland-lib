@@ -109,6 +109,40 @@ class SSRN(PublisherParser):
             for key, affiliations in by_author.items()
         }
 
+    _ABSTRACT_TRAILING_SECTION_RE = re.compile(
+        r"\b(?:Funding\s+(?:Statement|Declaration)|Declaration\s+of\s+(?:Competing\s+)?Interests?|"
+        r"Conflict\s+of\s+Interests?|Competing\s+Interests?)\s*:",
+        re.I,
+    )
+
+    def _parse_abstract(self):
+        box = self.soup.select_one("div.abstract-text")
+        if box is None:
+            return None
+        parts = []
+        for child in box.children:
+            name = getattr(child, "name", None)
+            if name in ("h1", "h2", "h3", "h4"):
+                continue
+            if name in ("p", "div"):
+                # Replace <br><br> with paragraph boundary marker before text extraction
+                text = child.get_text("\n", strip=True)
+            elif name is None:
+                text = str(child).strip()
+            else:
+                text = child.get_text(" ", strip=True)
+            text = re.sub(r"[ \t]+", " ", text).strip()
+            if text:
+                parts.append(text)
+        if not parts:
+            return None
+        abstract = "\n".join(parts)
+        m = self._ABSTRACT_TRAILING_SECTION_RE.search(abstract)
+        if m and m.start() >= 40:
+            abstract = abstract[:m.start()].strip()
+        abstract = re.sub(r"\s+", " ", abstract).strip()
+        return abstract or None
+
     def parse(self):
         results = []
         authors = self.soup.find("div", class_="authors")
@@ -139,12 +173,7 @@ class SSRN(PublisherParser):
                     is_corresponding=is_corresponding,
                 )
             )
-        abstract_parts = [
-            tag.text.strip()
-            for tag in self.soup.select("div.abstract-text p")
-            if tag.text.strip()
-        ]
-        abstract = " ".join(abstract_parts) if abstract_parts else None
+        abstract = self._parse_abstract()
         return {"authors": results, "abstract": abstract}
 
     test_cases = [

@@ -86,13 +86,19 @@ class Taylor(PublisherParser):
         if not results:
             results = self._parse_taylorfrancis_chapter_authors()
             self._fill_taylorfrancis_contributor_affiliations(results)
+        dc_type_meta = self.soup.find('meta', attrs={'name': re.compile(r'^dc\.type$', re.I)})
+        is_book_review = bool(
+            dc_type_meta and (dc_type_meta.get('content') or '').strip().lower() == 'book-review'
+        )
+        used_hlfld = False
         abstract_tag = self.soup.find('div', class_='abstractInFull')
         if not abstract_tag:
             # Fallback: hlFld-Abstract container covers the older/legacy
             # Taylor & Francis layout where abstractInFull is absent.
             abstract_tag = self.soup.find(class_='hlFld-Abstract')
+            used_hlfld = abstract_tag is not None
         abstract = None
-        if abstract_tag:
+        if abstract_tag and not is_book_review:
             # Free-first-page articles put a scanned page image with zoom
             # controls ("Click to increase image size") inside hlFld-Abstract
             # instead of abstract prose.
@@ -111,7 +117,15 @@ class Taylor(PublisherParser):
             abstract = re.sub(r'\s*Click to (?:increase|decrease) image size\s*',
                               ' ', abstract, flags=re.IGNORECASE)
             abstract = abstract.strip() or None
-        if not abstract:
+            if (
+                used_hlfld
+                and abstract
+                and len(abstract) < 600
+                and re.search(r'\bISBN\b', abstract)
+                and re.search(r'\bpp\.?\b', abstract, re.I)
+            ):
+                abstract = None
+        if not abstract and not is_book_review:
             abstract = self._parse_taylorfrancis_chapter_abstract()
             if not abstract:
                 abstract = self._parse_tandfonline_dc_description()

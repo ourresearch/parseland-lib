@@ -1,11 +1,20 @@
 import copy
+import json
 import re
+import unicodedata
 from urllib.parse import urlparse
 
 from bs4 import BeautifulSoup
 
-from parseland_lib.back_matter import _YEAR, _numbering_whole, headed_back_matter, literatum_back_matter, \
-    ojs_back_matter, plain_citation_tags, scielo_back_matter, springer_nature_back_matter, without_coi, \
+from parseland_lib.back_matter import _YEAR, _numbering_whole, aerzteblatt_back_matter, aip_back_matter, \
+    apa_psycnet_back_matter, aps_back_matter, cairn_back_matter, copernicus_back_matter, cyberleninka_back_matter, \
+    degruyter_back_matter, doiserbia_back_matter, dovepress_back_matter, elife_back_matter, \
+    elsevier_ref_back_matter, frontiers_back_matter, generic_visible_references, \
+    headed_back_matter, highwire_back_matter, highwire_citation_tags, hindawi_back_matter, jama_back_matter, karger_back_matter, \
+    korean_jats_ref_back_matter, literatum_back_matter, lww_back_matter, magtech_jauthor_back_matter, mdpi_back_matter, \
+    microbiology_back_matter, ojs_back_matter, openedition_back_matter, plain_citation_tags, plos_back_matter, pmc_back_matter, \
+    research_square_back_matter, research_square_next_back_matter, sciencedirect_back_matter, scielo_back_matter, \
+    scirp_back_matter, silverchair_back_matter, springer_nature_back_matter, ssrn_back_matter, without_coi, \
     before_other_section, tex_letters, funding_notes
 from parseland_lib.legacy_parse_utils.fulltext import parse_publisher_fulltext_location
 from parseland_lib.legacy_parse_utils.pdf import is_not_pdf_file
@@ -18,21 +27,32 @@ from parseland_lib.not_abstract import clean_abstract, is_not_abstract
 from parseland_lib.parse_publisher_authors_abstract import get_authors_and_abstract
 from parseland_lib.publisher.parsers.ama import ama_cut_opening
 from parseland_lib.publisher.parsers.aps import aps_abstract, aps_corresponding_names
-from parseland_lib.publisher.parsers.copernicus import copernicus_corresponding_names
+from parseland_lib.publisher.parsers.copernicus import copernicus_comment_data, copernicus_corresponding_names, \
+    copernicus_mto_abstract, copernicus_mto_pdf, strip_trailing_paren_email
 from parseland_lib.publisher.parsers.cup import cambridge_marked_openings, is_cambridge_core_page
 from parseland_lib.publisher.parsers.frontiers import frontiers_corresponding_names
 from parseland_lib.publisher.parsers.ieee import IEEE
+from parseland_lib.publisher.parsers.inlibra import (
+    inlibra_parent_toc_chapter,
+    inlibra_pdf_mismatch,
+    inlibra_pdf_viewer_authors,
+)
 from parseland_lib.publisher.parsers.highwire import highwire_corresponding_marks, is_highwire_page, \
     pick_highwire_corresponding
 from parseland_lib.publisher.parsers.jci import jci_affiliations
 from parseland_lib.publisher.parsers.lippincott import lww_corresponding_names
-from parseland_lib.publisher.parsers.literatum import is_literatum_page, literatum_corresponding_marks, \
-    pick_literatum_corresponding
-from parseland_lib.publisher.parsers.ojs import is_ojs_page, ojs_abstract, ojs_abstract_blocks, \
-    ojs_corresponding_marks, pick_ojs_corresponding
+from parseland_lib.publisher.parsers.literatum import generic_corresponding_names, is_literatum_page, \
+    literatum_corresponding_marks, pick_literatum_corresponding
+from parseland_lib.publisher.parsers.ojs import (
+    _NOT_ABSTRACT_LEAD as _OJS_NOT_ABSTRACT_LEAD,
+    _REFERENCE_ONLY as _OJS_REFERENCE_ONLY,
+    is_ojs_page, ojs_abstract, ojs_abstract_blocks,
+    ojs_corresponding_marks, pick_ojs_corresponding,
+)
 from parseland_lib.publisher.parsers.pmc import pmc_corresponding_names
 from parseland_lib.publisher.parsers.dergipark import corresponding_names as dergipark_corresponding_names
-from parseland_lib.publisher.parsers.research_square import research_square_corresponding_names
+from parseland_lib.publisher.parsers.research_square import research_square_abstract, research_square_affiliations, \
+    research_square_corresponding_names, research_square_pdf
 from parseland_lib.publisher.parsers.springer import springer_corresponding_names
 from parseland_lib.publisher.parsers.taylor import taylorfrancis_marked_opening
 from parseland_lib.publisher.parsers.scielo import is_scielo_br_page, pick_scielo_corresponding, \
@@ -40,10 +60,117 @@ from parseland_lib.publisher.parsers.scielo import is_scielo_br_page, pick_sciel
 from parseland_lib.publisher.parsers.parser import _ABSTRACT_HEADING, _CUT_ENDS, _in_other_works_block, \
     frontmatter_abstract, silverchair_abstract, silverchair_corresponding_names, world_scientific_abstract, \
     world_scientific_corresponding_names
-from parseland_lib.publisher.parsers.utils import _letters_key, raw_has as _has, same_opening_text, same_person
+from parseland_lib.generic_affiliations import enrich_template_affiliations, fallback_template_authors
+from parseland_lib.publisher.parsers.utils import _letters_key, raw_has as _has, same_opening_text, same_person, strip_author_degrees
 from parseland_lib.publisher.parsers.utils import _name_tokens
 from parseland_lib.utils import normalize_doi
 from parseland_lib.publisher.parsers.generic import GenericPublisherParser
+
+_JSONLD_AUTHOR_TYPES = frozenset({
+    "scholarlyarticle", "article", "dataset", "preprint", "medicalscholarlyarticle", "softwaresourcecode",
+    "videoobject",
+})
+_JSONLD_TYPE_PREFIX_RE = re.compile(r"^(?:https?://schema\.org/|schema:)", re.I)
+_PLACEHOLDER_AUTHOR_RE = re.compile(
+    r"^\W*(?:no\s+author|anonymous|unknown|none|n/?a|&\w+;|demselben|derselbe)\W*$",
+    re.I,
+)
+_HONORIFIC_PREFIX_RE = re.compile(
+    r"^(?:(?:Prof(?:essor)?|Assoc\.?\s*Prof|Assist\.?\s*Prof|Dr|Mr|Mrs|Ms|Miss|Sir|Rev|Eng)\.?\s+)+",
+    re.I,
+)
+_ROR_AFF_PREFIX_RE = re.compile(r"^https?://ror\.org/[a-z0-9]+\s*(?=[A-Za-z])", re.I)
+_ROR_AFF_INLINE_RE = re.compile(r"\s*https?://ror\.org/[a-z0-9]+(?=\s*[,;.)]|$)", re.I)
+_NEWS_WRITER_AFF_RE = re.compile(
+    r"^(?:With\s+(?:additional\s+)?reporting\s+by\b|.{2,60}\s+is\s+a\s+(?:staff\s+|contributing\s+|freelance\s+)?(?:writer|journalist|reporter|correspondent)\s+(?:in|at|for|based)\b)",
+    re.I,
+)
+_GLUED_NUM_AFF_RE = re.compile(r"^(\d{1,2})(?=[A-Z][a-z])")
+_JSONLD_SCRIPT_RE = re.compile(
+    rb'<script\b[^>]*type=["\']application/ld\+json["\'][^>]*>(.*?)</script>',
+    re.S | re.I,
+)
+
+
+def _jsonld_affs(val):
+    if not val:
+        return []
+    items = val if isinstance(val, list) else [val]
+    out = []
+    for it in items:
+        s = it.get("name") if isinstance(it, dict) else (it if isinstance(it, str) else "")
+        s = " ".join((s or "").split())
+        if s and s not in out:
+            out.append(s)
+    return out
+
+
+def _jsonld_authors(lp_content):
+    """Fallback authors from schema.org JSON-LD author/creator on article/dataset pages when no parser found authors."""
+    if isinstance(lp_content, str):
+        lp_content = lp_content.encode("utf-8", "replace")
+    for m in _JSONLD_SCRIPT_RE.finditer(lp_content):
+        raw = m.group(1)
+        if b"author" not in raw and b"creator" not in raw:
+            continue
+        try:
+            data = json.loads(raw.decode("utf-8", "replace"))
+        except Exception:
+            continue
+        nodes = []
+        queue = [(x, False) for x in (data if isinstance(data, list) else [data])]
+        while queue:
+            cur, in_product = queue.pop(0)
+            if isinstance(cur, list):
+                queue.extend((x, in_product) for x in cur)
+            elif isinstance(cur, dict):
+                nodes.append((cur, in_product))
+                typ0 = cur.get("@type")
+                is_prod = in_product or any(
+                    _JSONLD_TYPE_PREFIX_RE.sub("", str(t).strip().lower()) == "product"
+                    for t in (typ0 if isinstance(typ0, list) else [typ0]) if t
+                )
+                if isinstance(cur.get("@graph"), list):
+                    queue.extend((x, is_prod) for x in cur["@graph"])
+                for subk in ("mainEntity", "itemOffered", "isSimilarTo", "about"):
+                    if isinstance(cur.get(subk), (dict, list)):
+                        queue.append((cur[subk], is_prod))
+        for node, in_product in nodes:
+            typ = node.get("@type")
+            raw_types = [str(t).strip().lower() for t in (typ if isinstance(typ, list) else [typ]) if t]
+            types_l = {_JSONLD_TYPE_PREFIX_RE.sub("", t) for t in raw_types}
+            allow_book = in_product or ("schema:book" in raw_types and "schema:author" in node)
+            if not (types_l & (_JSONLD_AUTHOR_TYPES | ({"book"} if allow_book else set()))):
+                continue
+            raw_auth = node.get("author") or node.get("creator") or node.get("schema:author")
+            if isinstance(raw_auth, (dict, str)):
+                raw_auth = [raw_auth]
+            if not isinstance(raw_auth, list):
+                continue
+            out = []
+            for a in raw_auth:
+                if isinstance(a, str) and a.strip():
+                    parts = [p.strip() for p in re.split(r"\s*;\s*|\s*,\s*", a.strip()) if p.strip()] if (
+                        "," in a and all(len(p.strip().split()) >= 2 for p in a.split(",") if p.strip())
+                    ) else [a.strip()]
+                    for nm in parts:
+                        nm = " ".join(nm.split())
+                        if nm and not _PLACEHOLDER_AUTHOR_RE.match(nm) and not re.search(r"\d", nm):
+                            out.append({"name": nm, "affiliations": [], "is_corresponding": False})
+                elif isinstance(a, dict):
+                    name = " ".join((a.get("name") or "").split())
+                    if not name:
+                        name = " ".join(f"{(a.get('givenName') or '').strip()} {(a.get('familyName') or '').strip()}".split())
+                    if name and not _PLACEHOLDER_AUTHOR_RE.match(name) and not re.search(r"\d", name):
+                        out.append({
+                            "name": name,
+                            "affiliations": _jsonld_affs(a.get("affiliation")),
+                            "is_corresponding": False,
+                        })
+            if out:
+                return out
+    return []
+
 
 _BLOCK_LABELS = ("h1", "h2", "h3", "h4", "h5", "h6", "a")
 
@@ -78,10 +205,66 @@ def _is_review_report_url(*urls):
 _PART_PAGE_URL = re.compile(
     r"/article/figure\?id=|10\.1371/journal\.[a-z]+\.\d+\.[gts]\d{3}\b"
     r"|//[a-z0-9.-]+/article/\d+/element/\d+/\d+"
-    r"|//peerj\.com/articles/(?:cs-)?\d+/?#(?:fig|table|supp)-\d+$", re.I)
+    r"|//peerj\.com/(?:articles|preprints)/(?:cs-)?\d+/?#(?:fig|table|supp)-\d+$", re.I)
 # A PLOS figure or table view prints the part's own DOI under it, beside the article's in citation_doi.
 _PLOS_PART_DOI = re.compile(
     r'class="article-id">\s*doi:\s*<a\s+href="https?://doi\.org/10\.1371/journal\.[a-z]+\.\d+\.[gts]\d{3}"', re.I)
+
+
+_FRONTIERS_SUPP_DOI = re.compile(r"10\.3389/[a-z0-9._-]+\.s\d{3}\b", re.I)
+_PEERJ_COMPONENT_DOI = re.compile(
+    r"(?:10\.(?:7717|7287)/peerj[\w.-]*|//peerj\.com/(?:articles|preprints)/(?:cs-)?\d+)(?:/#|[#/])(?:fig|table|supp)-\d+\b",
+    re.I,
+)
+_PLOS_REVIEW_DOI = re.compile(r"10\.1371/journal\.([a-z]+\.\d+\.r\d{3})\b", re.I)
+_PLOS_REVIEW_ROLE = re.compile(r",\s*(?:Academic\s+)?(?:Editor|Reviewer)\b", re.I)
+
+
+def _plos_peer_review_authors(soup, *urls):
+    """When a PLOS peer-review DOI (10.1371/journal.XXXX.NNNNNNN.rNNN) resolves to the Peer Review History tab,
+    extract the decision-letter/review authors from the matching accordion row."""
+    suffix = None
+    for u in urls:
+        if u and (m := _PLOS_REVIEW_DOI.search(u)):
+            suffix = m.group(1).lower()
+            break
+    if not suffix:
+        return None
+    for tr in soup.select("tr.peer-review-accordion-item[data-doi]"):
+        if (tr.get("data-doi") or "").strip().lower().endswith(suffix):
+            span = tr.select_one("span.letter__author")
+            if span is None:
+                return None
+            raw = re.sub(r"\s+", " ", span.get_text(" ", strip=True)).strip()
+            if not raw:
+                return None
+            parts = [p.strip(" ,;") for p in _PLOS_REVIEW_ROLE.split(raw) if p.strip(" ,;")]
+            if parts:
+                return [{"name": p, "affiliations": [], "is_corresponding": False} for p in parts]
+    return None
+
+
+def _page_citation_doi(soup):
+    tag = soup.find("meta", attrs={"name": "citation_doi"})
+    return (tag.get("content") or "").strip().lower() if tag is not None else ""
+
+
+def _is_parent_page_for_frontiers_supp(soup, *urls):
+    """True when the requested URL is a Frontiers supplementary-material component DOI (10.3389/...sNNN) whose page
+    resolves to the parent article rather than a dedicated supplementary-file page."""
+    if not any(url and _FRONTIERS_SUPP_DOI.search(url) for url in urls):
+        return False
+    cdoi = _page_citation_doi(soup)
+    return not cdoi or not _FRONTIERS_SUPP_DOI.search(cdoi)
+
+
+def _is_parent_page_for_peerj_component(soup, *urls):
+    """True when the requested URL is a PeerJ figure/table/supplement component DOI (10.7717/peerj.../fig-N) whose
+    page resolves to the parent article."""
+    if not any(url and _PEERJ_COMPONENT_DOI.search(url) for url in urls):
+        return False
+    cdoi = _page_citation_doi(soup)
+    return not cdoi or not _PEERJ_COMPONENT_DOI.search(cdoi)
 
 
 def _has_no_abstract_of_its_own(soup, lp_content, *urls):
@@ -164,7 +347,9 @@ def short_named_abstract(soup):
             text = re.sub(r"^abstract[:.]?\s*", "", (tag.get("content") or "").strip(), flags=re.I)
             if not 40 <= len(text) <= 200 or text.endswith(_CUT_ENDS) or text.startswith("http"):
                 continue
-            if len(text.split()) < 6 or is_not_abstract(text):
+            if len(text.split()) < 6 and not re.search(r"[\u3040-\u9fff\uac00-\ud7af]", text):
+                continue
+            if is_not_abstract(text):
                 continue
             if titles is None:
                 titles = _page_titles(soup, metas)
@@ -308,7 +493,12 @@ def dublin_core_authors(soup, keys=("eprints.creators_name", "dc.creator", "dcte
     # Digitised-heritage portals (Biblioteca Digital de Andalucía, Hispana) put the holding or publishing body in
     # DC.creator ("Junta de Andalucía", "Ministerio de Cultura"); the page credits no author. People only here.
     names = [n for n in names if _letters_key(n) not in titles and not _INSTITUTION_WORD.search(_unmangled(n))
-             and not _ADDRESS_ENTRY.search(n)]
+             and not _ADDRESS_ENTRY.search(n) and not _PLACEHOLDER_AUTHOR_RE.match(n.strip())]
+    cleaned = []
+    for n in names:
+        stripped = _HONORIFIC_PREFIX_RE.sub("", n.strip()).strip()
+        cleaned.append(stripped if len(stripped.split()) >= 2 else n)
+    names = cleaned
     # One Latin word alone is the platform's name ("Artstor" on every Artstor record), not a person's.
     if len(names) == 1 and re.fullmatch(r"[A-Za-z]+", names[0]):
         return []
@@ -347,7 +537,7 @@ def lexicon_signature(soup):
     return [name for part in re.split(r"\s+[–-]\s+|/|;", signed.group(1)) if (name := part.strip())]
 
 
-def microdata_authors(soup):
+def microdata_authors(soup, skip_aside=False):
     """The schema.org Person items a record page marks as its item's authors (#2239): the NRC Publications Archive,
     whose only creator tag names the Government of Canada, and RWTH Publications. All under one item: a listing
     marks the authors of each of its works, and those are not one byline.
@@ -356,7 +546,8 @@ def microdata_authors(soup):
     item), not a person the item labels with another role (RWTH: '(Thesis advisor)'), and a SLiMS catalogue's item
     gives its linked names without the name-type label ('AFRENI - Nama Orang')."""
     people = [person for person in soup.select('[itemprop="author"][itemscope][itemtype*="schema.org/Person"]')
-              if not _OTHER_ROLE.search(person.get_text(" ", strip=True))]
+              if not _OTHER_ROLE.search(person.get_text(" ", strip=True))
+              and not (skip_aside and person.find_parent("aside") is not None)]
     # (RWTH serves a record as a one-hit search result: when every item sits in such a block, the item check decides)
     people = [person for person in people if not _in_other_works_block(person)] or people
     if len({id(person.find_parent(attrs={"itemscope": True})) for person in people}) != 1:
@@ -489,30 +680,118 @@ def _is_doi_router_url(url):
     return host in ("doi.org", "dx.doi.org", "www.doi.org")
 
 
+_SNIFF_BAD_HOSTS = frozenset(("doi.org", "dx.doi.org", "www.doi.org", "hdl.handle.net", "localhost", "127.0.0.1"))
+
+
+def _is_valid_sniffed_url(href):
+    if not href:
+        return False
+    h = href.strip()
+    if not h.startswith(("http://", "https://")):
+        return False
+    try:
+        host = (urlparse(h).hostname or "").lower()
+    except Exception:
+        return False
+    return bool(host) and host not in _SNIFF_BAD_HOSTS
+
+
 def _sniff_publisher_url(soup):
     """Try to recover the actual publisher landing-page URL from the HTML.
 
-    Looks at <link rel="canonical">, then <meta property="og:url">. Returns
-    None if neither is present or both still point at doi.org (some publishers
-    set canonical to the DOI link).
+    Looks at <link rel="canonical">, <meta property="og:url">, article HTML URL
+    meta tags, and <base href>. Requires an absolute http(s) URL pointing off
+    DOI/handle routers so relative canonicals do not overwrite resolved_url.
     """
-    try:
-        canonical = soup.find("link", attrs={"rel": "canonical"})
-        if canonical and canonical.get("href"):
-            href = canonical.get("href").strip()
-            if href and not _is_doi_router_url(href):
-                return href
-    except Exception:
-        pass
-    try:
-        og = soup.find("meta", attrs={"property": "og:url"})
-        if og and og.get("content"):
-            href = og.get("content").strip()
-            if href and not _is_doi_router_url(href):
-                return href
-    except Exception:
-        pass
+    candidates = [
+        ("link", {"rel": "canonical"}, "href"),
+        ("meta", {"property": "og:url"}, "content"),
+        ("meta", {"name": "citation_abstract_html_url"}, "content"),
+        ("meta", {"name": "citation_fulltext_html_url"}, "content"),
+        ("meta", {"name": "citation_public_url"}, "content"),
+        ("base", {"href": True}, "href"),
+    ]
+    for tag_name, attrs, field in candidates:
+        try:
+            tag = soup.find(tag_name, attrs=attrs)
+            if tag and tag.get(field):
+                href = tag.get(field).strip()
+                if _is_valid_sniffed_url(href):
+                    return href
+        except Exception:
+            pass
     return None
+
+
+_F1000_REFEREE_FRAG_RE = re.compile(r"#referee-response-(\d+)(?:$|[?#&])", re.I)
+
+
+def _f1000_referee_response_authors(soup, *urls):
+    """Extract reviewer author(s) and affiliation(s) for an F1000-platform #referee-response-<id> URL."""
+    report_id = None
+    for u in urls:
+        if u and (m := _F1000_REFEREE_FRAG_RE.search(u)):
+            report_id = m.group(1)
+            break
+    if not report_id:
+        return None
+    box = soup.find("div", attrs={"data-reportid": report_id})
+    if box is None:
+        return None
+    info = box.find("div", class_="referee-report-info-box")
+    sep = info.find_next_sibling("span", class_="info-separation") if info else box.find("span", class_="info-separation")
+    if sep is None:
+        return None
+    authors = []
+    for entry in sep.find_all("div", recursive=False) or [sep]:
+        name_el = entry.find("span", class_="bold")
+        if name_el is None:
+            continue
+        name = " ".join(name_el.get_text(" ", strip=True).split())
+        if not name:
+            continue
+        full_txt = " ".join(entry.get_text(" ", strip=True).split())
+        aff = full_txt[len(name):].strip(" ,;") if full_txt.startswith(name) else ""
+        authors.append({
+            "name": name,
+            "affiliations": [{"name": aff}] if aff else [],
+            "is_corresponding": False,
+        })
+    return authors if authors else None
+
+
+def _silverchair_aff_spacing_map(soup):
+    """Map whitespace-stripped NFC lowercase affiliation text -> properly spaced visible text from Silverchair
+    div.info-card-affilitation div.aff (captured before parsers mutate the soup)."""
+    card_map = {}
+    for aff_div in soup.select("div.info-card-affilitation div.aff"):
+        text = re.sub(r"\s+", " ", aff_div.get_text(" ", strip=True)).strip()
+        text = re.sub(r"\s+([,;:.])", r"\1", text)
+        text = re.sub(r"([(\[])\s+", r"\1", text)
+        text = re.sub(r"\s+([)\]])", r"\1", text)
+        if not text:
+            continue
+        key = re.sub(r"\s+", "", unicodedata.normalize("NFC", text)).lower()
+        prev = card_map.get(key)
+        if prev is None or text.count(" ") > prev.count(" "):
+            card_map[key] = text
+    return card_map
+
+
+def _repair_silverchair_affiliations(card_map, authors):
+    """Replace jammed Silverchair citation_author_institution strings (e.g. 'Shenzhen518107', 'TechnologyKanpur')
+    with the properly spaced visible text when they are identical ignoring whitespace."""
+    if not card_map or not authors:
+        return
+    for author in authors:
+        for aff in author.get("affiliations") or []:
+            if not isinstance(aff, dict) or not aff.get("name"):
+                continue
+            cur = aff["name"]
+            key = re.sub(r"\s+", "", unicodedata.normalize("NFC", cur)).lower()
+            fixed = card_map.get(key)
+            if fixed and fixed.count(" ") > cur.count(" "):
+                aff["name"] = fixed
 
 
 def _fill_affiliations_by_name(authors, pairs):
@@ -604,7 +883,8 @@ def _references(parsed):
     if not kept:
         return None, False
     return kept, (parsed.get("references_complete") is True and len(kept) == len(refs)
-                  and _entries_look_whole([ref["raw"] for ref in kept]))
+                  and _entries_look_whole([ref["raw"] for ref in kept],
+                                          structured=bool(parsed.get("references_structured"))))
 
 
 # Entries a whole list doesn't have, whichever parser read it (oxjob #2215, 15 Nov: 7 of 223 lists called whole on
@@ -616,35 +896,316 @@ _CONTINUATION = re.compile(r"^(?:dispon[íi]vel|available (?:at|from|online)|ret
 # "...Gdynia.2. Cwilewicz, R., ...": a numbered entry starting inside another (not "Vol.42. No.253. P. 349")
 _MERGED_ENTRY = re.compile(r"[^\d\s]\.\s?\d{1,3}\.\s+[A-ZÀ-ÖØ-Þ][\w'’-]+,\s")
 _HAS_DIGIT_OR_STOP = re.compile(r"[\d.,;:()]")
+_HAS_DIGIT_OR_STOP_PLAIN = re.compile(r"[\d.,;:]")
 _LIST_HEADING = re.compile(r"referen|bibliogr|literatur|sources?\b|fuentes|kaynak|pustaka|литератур|источник", re.I)
 _GLUED_ENTRY = re.compile(r"10\.\d{4,9}/\S*\d[A-ZÀ-ÖØ-Þ][a-zà-ÿ]{2,},\s")
 _LEADING_NUMBER = re.compile(r"^[\[(]?(\d{1,3})[.)\]]?\s+\S")  # "1 Whitehead ...", "[12] Smith ..."
-_MARKUP = re.compile(r"<[a-z][a-z0-9]*[\s>/]", re.I)  # "<strong>2024</strong>, <em>13</em>(7), 921;": a page's own
-# citation in a tag, not a reference
+_MARKUP = re.compile(
+    r"</?(?:a|b|br|cite|div|em|font|h[1-6]|i|img|li|ol|p|section|span|strong|sub|sup|table|tbody|td|th|tr|u|ul)(?:[\s>/]|$)",
+    re.I,
+)  # "<strong>2024</strong>, <em>13</em>(7), 921;": a page's own citation in a tag, not a reference
 
 
-def _entries_look_whole(texts):
+_LOWER_SURNAME_PREFIX = re.compile(r"^(?:al-|el-)[A-Z]")
+
+
+def _entries_look_whole(texts, structured=False):
     """False for a list with a sign that it isn't the page's whole reference list, one entry per reference."""
-    for text in texts:
-        if _FRAGMENT_START.match(text) or _CONTINUATION.match(text):
-            return False  # the rest of the entry before it, on its own line
-        if text[0].islower() and not _YEAR.search(text):
-            return False  # "de Derecho y Sociedad."; a dated "de Souza, A. (2019)" is an entry
+    for idx, text in enumerate(texts):
+        if not structured:
+            if _FRAGMENT_START.match(text):
+                return False  # the rest of the entry before it, on its own line
+            if _CONTINUATION.match(text) and not (idx == 0 and len(texts) == 1):
+                return False  # a continuation URL/line from the previous entry (never when it's the sole entry)
+            if text[0].islower() and not _YEAR.search(text) and not _LOWER_SURNAME_PREFIX.match(text):
+                return False  # "de Derecho y Sociedad."; a dated "de Souza, A. (2019)" or "al-Bayhaqi" is an entry
+            if _MARKUP.search(text):
+                return False  # raw HTML markup in plain-text meta tags
         if text.endswith(":") and len(text) < 40:
             return False  # a sub-heading inside the list ("Jurnal :", "Artikel in Press :")
-        if len(_MERGED_ENTRY.findall(text)) >= 2 or _MARKUP.search(text):
-            return False  # several numbered entries read as one, or markup that no printed reference carries
+        if len(_MERGED_ENTRY.findall(text)) >= 2:
+            return False  # several numbered entries read as one
         if _GLUED_ENTRY.search(text):
             return False  # two entries on one line: "...https://doi.org/10.4236/ajcc.2012.11001Brini, R. (2021). ..."
     # Sub-headings printed inside the list ("Список источников" ... "Список литературы"; "Fuentes" ... "Referencias
     # bibliográficas") read as entries (#2239): two bare short lines, or one that names a list. One alone can be a
     # reference ("Summa Theologiae"), and so is "Solidworks; n.d.".
-    bare = [text for text in texts if len(text) < 40 and not _HAS_DIGIT_OR_STOP.search(text)]
+    bare_re = _HAS_DIGIT_OR_STOP if structured else _HAS_DIGIT_OR_STOP_PLAIN
+    bare = [text for text in texts if len(text) < 40 and not bare_re.search(text)]
     if len(bare) >= 2 or any(_LIST_HEADING.search(text) for text in bare):
         return False
     numbers = [m.group(1) for text in texts if (m := _LEADING_NUMBER.match(text))]
     # every entry printed with its number: they must run 1..n (footnotes cited by a page carry gaps)
     return len(numbers) < len(texts) or _numbering_whole(numbers)
+
+
+_ABS_LEAD_LABEL = re.compile(
+    r"^\s*(?:abstract|summary|synopsis|résumé|resumen|resumo|zusammenfassung|sažetak|الملخص)\s*[:.]?\s*",
+    re.I,
+)
+
+
+def _clean_container_abstract(el, strip_leading=True):
+    """Extract clean prose paragraphs from a dedicated abstract container element."""
+    if el is None:
+        return None
+    el_copy = copy.copy(el)
+    for junk in el_copy.select(
+        "figure, .firstPage-container, .firstPage, a.fpp, .imgToggleMsg, .imgToggleMsgClose, "
+        ".article-section-header, .dropdown, script, style, nav"
+    ):
+        junk.decompose()
+    # Collect paragraphs and structured sub-headings inside the container
+    parts = []
+    for node in el_copy.find_all(["h3", "h4", "p"]):
+        if node.find_parent("p") is not None:
+            continue
+        txt = " ".join(node.get_text(" ", strip=True).split())
+        if not txt:
+            continue
+        if node.name in ("h3", "h4") and _ABSTRACT_HEADING.match(txt):
+            continue
+        parts.append(txt)
+    if parts:
+        text = "\n".join(parts)
+    else:
+        text = " ".join(el_copy.get_text(" ", strip=True).split())
+    if strip_leading:
+        text = _ABS_LEAD_LABEL.sub("", text).strip()
+    return text or None
+
+
+def _extract_template_abstract(soup, lp_content, chosen):
+    """Byte-gated abstract extraction for explicit platform/template containers.
+
+    Returns a replacement abstract string when either `chosen` is missing/invalid, OR an explicit
+    full-abstract container holds a substantially fuller/English version than `chosen`.
+    """
+    needs = not chosen or is_not_abstract(chosen)
+
+    # 1. Atypon / Literatum visible abstract blocks (skip World Scientific & T&F which have dedicated handlers).
+    if (
+        (_has(lp_content, "abstractSection") or _has(lp_content, "hlFld-Abstract"))
+        and not _has(lp_content, "wspc-site")
+        and not _has(lp_content, "tandfonline.com")
+    ):
+        block = (
+            soup.select_one("div.abstractSection.abstractInFull")
+            or soup.select_one("div.hlFld-Abstract div.abstractSection")
+            or soup.select_one("div.hlFld-Abstract")
+            or soup.select_one("div.abstractSection")
+        )
+        if block is not None and not _in_other_works_block(block):
+            heading_el = block.find(["h2", "h3", "h4"])
+            heading_txt = " ".join(heading_el.get_text(" ", strip=True).split()).lower() if heading_el else ""
+            non_link = " ".join(
+                t.strip() for t in block.strings if t.strip() and not t.find_parent(["a", "h2", "h3", "h4"])
+            )
+            if heading_txt not in ("excerpt", "extract", "first page", "preview", "citation") and len(non_link) >= 20:
+                cand = _clean_container_abstract(block)
+                if (
+                    cand
+                    and len(cand) >= 40
+                    and not cand.endswith(_CUT_ENDS)
+                    and not re.search(r",\s*pp\.?$", cand, re.I)
+                    and not is_not_abstract(cand)
+                ):
+                    if needs or (
+                        len(chosen) < 0.8 * len(cand)
+                        and not (is_english(chosen) and is_other_language(cand))
+                    ):
+                        return cand
+
+    # 2. Cairn modern template: #article-resume (preferring English div.corps) or book Présentation box.
+    if _has(lp_content, "cairn.info"):
+        resume = soup.select_one("div#article-resume")
+        if resume is not None:
+            versions = []
+            for corps in resume.select("div.corps"):
+                txt = _clean_container_abstract(corps, strip_leading=False)
+                if txt and len(txt) >= 40 and not is_not_abstract(txt):
+                    versions.append(txt)
+            if versions:
+                eng = next((v for v in versions if is_english(v)), None)
+                if eng and (needs or not is_english(chosen)):
+                    return eng
+                if needs:
+                    return versions[0]
+        if needs:
+            for h in soup.find_all(["h2", "h3", "h4"]):
+                if " ".join(h.get_text(" ", strip=True).split()).lower() == "présentation":
+                    sib = h.find_next_sibling("div", class_="shadow-frame")
+                    if sib is not None:
+                        txt = _clean_container_abstract(sib, strip_leading=False)
+                        if txt and len(txt) >= 100 and not is_not_abstract(txt):
+                            return txt
+
+    # 3. Explicit multi-section abstract containers that sometimes got truncated to their first <p>.
+    for marker, selector in (
+        ("article-abstract", "div.article-abstract"),
+        ("divbody Abstract", "div.divbody.Abstract"),
+        ("text-justify", "div#abstract div.text-justify"),
+    ):
+        if _has(lp_content, marker):
+            box = soup.select_one(selector)
+            if box is not None and not _in_other_works_block(box):
+                cand = _clean_container_abstract(box)
+                if cand and 100 <= len(cand) <= 10_000 and not is_not_abstract(cand):
+                    if needs or (
+                        len(chosen) < 0.5 * len(cand)
+                        and not (is_english(chosen) and is_other_language(cand))
+                    ):
+                        return cand
+
+    # 4. Czech Solen journals: English abstract sits in div.engdescr > p.annotation beside Czech p.annotation.
+    if _has(lp_content, "engdescr") and (needs or not is_english(chosen)):
+        eng_p = soup.select_one("div.engdescr p.annotation")
+        if eng_p is not None:
+            cand = " ".join(eng_p.get_text(" ", strip=True).split())
+            if cand and len(cand) >= 100 and is_english(cand) and not is_not_abstract(cand):
+                return cand
+
+    if not needs:
+        return None
+
+    # 5. Fill-only platform & explicit-container readers (only when abstract is still missing).
+    if _has(lp_content, "record-description") and _has(lp_content, "zenodo"):
+        rd = soup.select_one("div.record-description")
+        if rd is not None:
+            cand = _clean_container_abstract(rd, strip_leading=False)
+            if cand and len(cand) <= 10_000 and not is_not_abstract(cand):
+                return cand
+
+    if _has(lp_content, "card_summary"):
+        cs = soup.select_one("div.card_summary_wrap div.card_summary")
+        if cs is not None:
+            cand = _clean_container_abstract(cs, strip_leading=False)
+            if cand and 100 <= len(cand) <= 10_000 and not is_not_abstract(cand):
+                return cand
+
+    if _has(lp_content, "scientific.net"):
+        desc = soup.find("meta", attrs={"name": "description"})
+        if desc is not None:
+            cand = " ".join((desc.get("content") or "").split())
+            if 150 <= len(cand) <= 10_000 and not cand.endswith(_CUT_ENDS) and not is_not_abstract(cand):
+                return cand
+
+    if _has(lp_content, 'class="detail"'):
+        det = soup.select_one("div.left.content p.detail")
+        if det is not None:
+            cand = " ".join(det.get_text(" ", strip=True).split())
+            if 100 <= len(cand) <= 10_000 and not is_not_abstract(cand):
+                return cand
+
+    if _has(lp_content, "biblio content abstract"):
+        wb = soup.select_one("div.biblio.content.abstract div.wb")
+        if wb is not None:
+            cand = " ".join(wb.get_text(" ", strip=True).split())
+            if 100 <= len(cand) <= 10_000 and not is_not_abstract(cand):
+                return cand
+
+    if _has(lp_content, "panel-article-body"):
+        at = soup.select_one("div.panel-article-body div.article-text.words-wrap")
+        if at is not None:
+            cand = _clean_container_abstract(at)
+            if cand and 100 <= len(cand) <= 10_000 and not is_not_abstract(cand):
+                return cand
+
+    for marker, selector, min_len in (
+        ("tabcontent", "div#abstract.tabcontent", 100),
+        ("magArticleAbstract", "div.magArticleAbstract", 100),
+        ("abstract pr-3", "div.abstract.pr-3", 100),
+        ("item abstract", "div.item.abstract div.value", 100),
+        ("item abstract", "section.item.abstract", 40),
+        ("bwr-contents", "div.bwr-contents > div.rte-text", 60),
+        ("product-detail-description-text", "div.product-detail-description-text", 60),
+        ("synopsis content", "div.synopsis.content", 60),
+        ("book-description", "div.book-description", 60),
+        ("product--description", "div.product--description", 60),
+        ("book_details", "div#book_details div.description", 60),
+    ):
+        if _has(lp_content, marker):
+            if selector == "div.item.abstract div.value" and _has(lp_content, "Open Monograph Press"):
+                continue
+            box = soup.select_one(selector)
+            if box is not None and not _in_other_works_block(box):
+                cand = _clean_container_abstract(box)
+                if (
+                    cand
+                    and min_len <= len(cand) <= 10_000
+                    and not re.match(r"^(?:doi\s*[:=]\s*10\.|https?://)", cand, re.I)
+                    and not (
+                        selector == "section.item.abstract"
+                        and (_OJS_NOT_ABSTRACT_LEAD.match(cand) or (len(cand) < 300 and _OJS_REFERENCE_ONLY.search(cand)))
+                    )
+                    and not is_not_abstract(cand)
+                ):
+                    return cand
+
+    # JATS XML <abstract> element embedded directly in an XML document.
+    xml_prefix = b"<?xml" if isinstance(lp_content, bytes) else "<?xml"
+    if lp_content.lstrip()[:200].startswith(xml_prefix) and _has(lp_content, "<abstract"):
+        jats_abs = soup.find("abstract")
+        if jats_abs is not None and not _in_other_works_block(jats_abs):
+            cand = _clean_container_abstract(jats_abs)
+            if cand and 40 <= len(cand) <= 10_000 and not is_not_abstract(cand):
+                return cand
+
+    # Digital Commons short abstract inside div.element#abstract.
+    if _has(lp_content, "bepress_citation_abstract_html_url"):
+        dc_abs = soup.select_one("div.element#abstract")
+        if dc_abs is not None and not _in_other_works_block(dc_abs):
+            cand = _clean_container_abstract(dc_abs)
+            if cand and 25 <= len(cand) <= 10_000 and not is_not_abstract(cand):
+                return cand
+
+    # Event/proceedings portals using <section class="detalhe-processo"> dt/dd pairs.
+    if _has(lp_content, "detalhe-processo"):
+        for dt in soup.select("section.detalhe-processo dt"):
+            if _ABSTRACT_HEADING.match(dt.get_text(" ", strip=True)):
+                dd = dt.find_next_sibling("dd")
+                if dd is not None:
+                    cand = _clean_container_abstract(dd, strip_leading=False)
+                    if cand and 40 <= len(cand) <= 10_000 and not is_not_abstract(cand):
+                        return cand
+
+    # JSON-LD embedded inside <meta name="application/ld+json" content="..."> description.
+    if _has(lp_content, 'name="application/ld+json"'):
+        meta_ld = soup.find("meta", attrs={"name": "application/ld+json"})
+        if meta_ld and meta_ld.get("content"):
+            try:
+                payload = json.loads(meta_ld["content"])
+                if isinstance(payload, dict):
+                    desc = payload.get("description")
+                    if isinstance(desc, str):
+                        cand = " ".join(desc.split()).strip()
+                        if 60 <= len(cand) <= 10_000 and not is_not_abstract(cand):
+                            return cand
+            except Exception:
+                pass
+
+    return None
+
+
+def _dedup_doubled_abstract(text):
+    """Collapse an abstract whose text was concatenated with an exact copy of itself."""
+    if not text or len(text) < 240:
+        return text
+    s = text.strip()
+    n = len(s)
+    # Check exact half match with optional 1-2 char whitespace separator between copies
+    for gap in (0, 1, 2):
+        if (n - gap) % 2 != 0:
+            continue
+        half = (n - gap) // 2
+        left, right = s[:half].strip(), s[half + gap:].strip()
+        if (
+            left
+            and left == right
+            and len({sent.strip() for sent in re.split(r"[.!?]+", left) if sent.strip()}) >= 2
+        ):
+            return left
+    return text
 
 
 def parse_page(lp_content, namespace, resolved_url=None):
@@ -666,8 +1227,13 @@ def parse_page(lp_content, namespace, resolved_url=None):
     lww_names = lww_corresponding_names(soup) if namespace == "doi" and _has(
         lp_content, "ejp-article-authors-info-holder") else []
     # read before the parsers run: APS.parse_affs_2 removes <sup> marks from this soup (#2146)
-    aps_names = aps_corresponding_names(soup) if namespace == "doi" and _has(lp_content, "contrib-notes") else []
+    aps_has_notes, aps_names = (
+        aps_corresponding_names(soup, return_has_notes=True)
+        if namespace == "doi" and _has(lp_content, "contrib-notes")
+        else (False, [])
+    )
     aps_abs = aps_abstract(soup) if namespace == "doi" and _has(lp_content, "journals.aps.org") else None
+    sc_aff_map = _silverchair_aff_spacing_map(soup) if _has(lp_content, "info-card-affilitation") else {}
     # scielo.br marks the corresponding author in the byline dropdown, a footnote or a correspondence note (#2149)
     scielo_marks = scielo_corresponding_marks(soup) if namespace == "doi" and _has(lp_content, "scielo.br") \
         and is_scielo_br_page(soup, resolved_url) else None
@@ -678,15 +1244,28 @@ def parse_page(lp_content, namespace, resolved_url=None):
     # Copernicus marks it "CORRESPONDING AUTHOR" in the author's pop-up, or in a "Correspondence:" statement (#2218);
     # the current template's pages go to the meta-tag parser, which marks no one. A referee or author comment's DOI
     # resolves to the discussed preprint's page (".../egusphere-2025-3710/#AC1"): those marks are the preprint's.
-    copernicus_comment = bool(namespace == "doi" and resolved_url and re.search(
-        r"#(AC|RC|CC|EC|CEC)\d+$", resolved_url) and _has(lp_content, "copernicus.org"))
+    cop_comment_data = (
+        copernicus_comment_data(soup, given_url) or copernicus_comment_data(soup, resolved_url)
+    ) if (namespace == "doi" and _has(lp_content, "copernicus.org")) else None
+    f1000_ref_authors = (
+        _f1000_referee_response_authors(soup, given_url, resolved_url)
+        if namespace == "doi" and _has(lp_content, "referee-response-container")
+        else None
+    )
+    copernicus_comment = bool(cop_comment_data is not None or (
+        namespace == "doi" and any(u and re.search(r"#(AC|RC|CC|EC|CEC)\d+$", u) for u in (given_url, resolved_url))
+        and _has(lp_content, "copernicus.org")
+    ))
     cop_names = copernicus_corresponding_names(soup) if namespace == "doi" and _has(lp_content, "copernicus.org") and (
         _has(lp_content, "CORRESPONDING AUTHOR") or _has(lp_content, "correspondence-statement")) and not (
         copernicus_comment) else []
+    cop_mto = _has(lp_content, "co_mto_htmlabstract")
+    cop_mto_abs = copernicus_mto_abstract(soup) if cop_mto else None
+    cop_mto_pdf = copernicus_mto_pdf(soup) if cop_mto else None
     # Open Journal Systems sites mark the primary contact, a lone e-mail, a starred byline or "Author for correspondence"
     # (#2166); read before the parsers run, used only when the winning parser marked no one
     ojs_page = is_ojs_page(soup, lp_content)
-    ojs_marks = ojs_corresponding_marks(soup, lp_content, ojs_page) if namespace == "doi" else []
+    ojs_marks = ojs_corresponding_marks(soup, lp_content, ojs_page)
     # and print the abstract in the theme's own block (#2267). On a page that has that block the OJS reader alone
     # decides what is printed in it: the generic heading reader is kept off it below (#2239 round 4)
     ojs_blocks = ojs_abstract_blocks(soup, lp_content) if namespace == "doi" and ojs_page else []
@@ -694,7 +1273,11 @@ def parse_page(lp_content, namespace, resolved_url=None):
     # Atypon Literatum sites name the corresponding author in a correspondence note or the author's own block (#2220);
     # read before the parsers run, used only when the winning parser marked no one
     literatum = namespace == "doi" and is_literatum_page(lp_content)
-    literatum_marks = literatum_corresponding_marks(soup) if literatum and _has(lp_content, "orrespond") else None
+    literatum_marks = (
+        literatum_corresponding_marks(soup)
+        if literatum and (_has(lp_content, "orrespond") or _has(lp_content, "icon-mail") or _has(lp_content, "icon-Email"))
+        else None
+    )
 
     # Springer Link marks it on the byline link (data-corresp-id) (#2247); used only when the winning parser marked no one
     springer_names = springer_corresponding_names(soup) if namespace == "doi" and _has(
@@ -718,6 +1301,12 @@ def parse_page(lp_content, namespace, resolved_url=None):
     # affiliation; the record's JSON-LD creators carry them (#2239 round 8b). Used only when no author got one.
     zenodo_pairs = zenodo_affiliations(soup) if namespace == "doi" and _has(lp_content, "zenodo.org") and _has(
         lp_content, '"affiliation"') else []
+    # Research Square Next.js pages store author affiliations and abstract in __NEXT_DATA__ and the versioned PDF link
+    # in the DOM (citation_pdf_url points to latest.pdf, which can be a newer version than this page's DOI).
+    rs_page = _has(lp_content, "researchsquare.com") and _has(lp_content, "__NEXT_DATA__")
+    rs_pairs = research_square_affiliations(lp_content) if rs_page else []
+    rs_abs, rs_withdrawn = research_square_abstract(lp_content) if rs_page else (None, False)
+    rs_pdf = research_square_pdf(soup) if rs_page else None
 
     # Springer Nature's reference list, acknowledgments and funding sections (#2239 round 6): read before the parsers
     # run, used for each key the winning parser left empty
@@ -725,16 +1314,89 @@ def parse_page(lp_content, namespace, resolved_url=None):
         or _has(lp_content, "c-article-section__content") else {}
     if not back_matter and literatum:
         back_matter = literatum_back_matter(soup, lp_content)
-    if not back_matter and ojs_page:
+    if not back_matter and (ojs_page or _has(lp_content, "articleCitations") or _has(lp_content, "acc_panel")):
         back_matter = ojs_back_matter(soup)
     if not back_matter and _has(lp_content, "scielo"):
         back_matter = scielo_back_matter(soup, lp_content)
+    if not back_matter and (_has(lp_content, "js-splitview-ref-list") or _has(lp_content, "funding-statement") or _has(lp_content, "tableFootLabel") or _has(lp_content, "footnote-compatibility")):
+        back_matter = silverchair_back_matter(soup)
+    if not back_matter and _has(lp_content, "reference-content") and _has(lp_content, "jamanetwork"):
+        back_matter = jama_back_matter(soup)
+    if not back_matter.get("references_complete") and _has(lp_content, "ref-text") and _has(lp_content, "ref-num"):
+        aip_bm = aip_back_matter(soup)
+        if aip_bm.get("references"):
+            back_matter = {**back_matter, **aip_bm}
+    if not back_matter and _has(lp_content, 'id="references"') and _has(lp_content, 'class="references"'):
+        back_matter = aps_back_matter(soup)
+    if not back_matter and (_has(lp_content, "ref__title") or _has(lp_content, "ref__authors")):
+        back_matter = elsevier_ref_back_matter(soup)
+    if not back_matter and _has(lp_content, "$reftext"):
+        back_matter = dovepress_back_matter(soup)
+    if not back_matter and _has(lp_content, 'id="ref1"') and _has(lp_content, "scirp.org"):
+        back_matter = scirp_back_matter(soup)
+    if not back_matter and (
+        (_has(lp_content, "reference-list__item") and _has(lp_content, 'id="references"'))
+        or (_has(lp_content, "elifesciences.org") and _has(lp_content, "article-section__header_text"))
+    ):
+        back_matter = elife_back_matter(soup)
+    if not back_matter and (_has(lp_content, "ref-data") or _has(lp_content, "jats-ref-pub")):
+        back_matter = korean_jats_ref_back_matter(soup)
+    if not back_matter and _has(lp_content, "html-references_list"):
+        back_matter = mdpi_back_matter(soup)
+    if not back_matter and (_has(lp_content, "References__item") or _has(lp_content, "ReferencesCopy1")):
+        back_matter = frontiers_back_matter(soup)
+    if not back_matter and _has(lp_content, 'class="references"') and _has(lp_content, "reflinks"):
+        back_matter = plos_back_matter(soup)
+    if not back_matter and _has(lp_content, 'name="ncbi_db"') and _has(lp_content, "ref-list"):
+        back_matter = pmc_back_matter(soup)
+    if not back_matter and (_has(lp_content, "article-references__item") or _has(lp_content, 'id="article-references"')):
+        back_matter = lww_back_matter(soup)
+    if not back_matter and _has(lp_content, "ref-cit"):
+        back_matter = highwire_back_matter(soup)
+    if not back_matter and _has(lp_content, "reference-mixed-citation"):
+        back_matter = degruyter_back_matter(soup)
+    if not back_matter and _has(lp_content, 'class="select_sub"'):
+        back_matter = karger_back_matter(soup)
+    if not back_matter and _has(lp_content, "ArticleReferences_articleReference"):
+        back_matter = hindawi_back_matter(soup)
+    if not back_matter and _has(lp_content, "ReferenceLinks") and _has(lp_content, 'class="references"'):
+        back_matter = sciencedirect_back_matter(soup)
+    if not back_matter and _has(lp_content, "reference-surname"):
+        back_matter = microbiology_back_matter(soup)
+    if not back_matter and _has(lp_content, "decoupe-bibliographie"):
+        back_matter = cairn_back_matter(soup)
+    if not back_matter and _has(lp_content, "openedition.org") and (_has(lp_content, "bibliograph") or _has(lp_content, "notes_text")):
+        back_matter = openedition_back_matter(soup)
+    if not back_matter and _has(lp_content, "referenceList") and _has(lp_content, "refList"):
+        back_matter = apa_psycnet_back_matter(soup)
+    if not back_matter and rs_page and _has(lp_content, "_fulltext-content"):
+        back_matter = research_square_back_matter(soup)
+    if not back_matter and _has(lp_content, "copernicus.org") and _has(lp_content, "header-element"):
+        back_matter = copernicus_back_matter(soup)
+    if "funding_statement" not in back_matter and _has(lp_content, "papers.ssrn.com"):
+        back_matter = {**ssrn_back_matter(soup), **back_matter}
     # any other page whose citation_reference tags print each reference's text (plain, not Highwire key=value);
     # never Cambridge Core's: its tags hold the article's footnotes, or only the entries the site resolved, never the
     # whole list, and cup.py reads the page's own list (#2222)
     if "references" not in back_matter and _has(lp_content, "citation_reference") and not (
             _has(lp_content, "cambridge.org") and is_cambridge_core_page(soup)):
         back_matter = {**plain_citation_tags(soup), **back_matter}
+    if "references" not in back_matter and _has(lp_content, "RptRef"):
+        back_matter = {**doiserbia_back_matter(soup), **back_matter}
+    if "references" not in back_matter and _has(lp_content, "archiveLitLayer"):
+        back_matter = {**aerzteblatt_back_matter(soup, lp_content), **back_matter}
+    if "references" not in back_matter and _has(lp_content, "cyberleninka.ru") and _has(lp_content, 'class="ocr"'):
+        back_matter = {**cyberleninka_back_matter(soup), **back_matter}
+    if "references" not in back_matter and _has(lp_content, "J_author"):
+        back_matter = {**magtech_jauthor_back_matter(soup), **back_matter}
+    if "references" not in back_matter and any(
+            _has(lp_content, kw) for kw in ("eferenc", "EFERENC", "ibliogr", "IBLIOGR", "iteratur", "ITERATUR",
+                                            "eflist", "aynak", "литератур", "Литератур", "ЛИТЕРАТУР",
+                                            "источник", "ИСТОЧНИК")):
+        back_matter = {**generic_visible_references(soup, lp_content, resolved_url), **back_matter}
+    if "references" not in back_matter and _has(lp_content, "citation_reference") and not (
+            _has(lp_content, "cambridge.org") and soup.select_one("#references-list") is not None and is_cambridge_core_page(soup)):
+        back_matter = {**highwire_citation_tags(soup, lp_content), **back_matter}
     # then any page's own "Acknowledgments" / "Funding" sections, for the keys still empty
     if not ("acknowledgments" in back_matter and "funding_statement" in back_matter):
         back_matter = {**headed_back_matter(soup, lp_content), **back_matter}
@@ -811,6 +1473,42 @@ def parse_page(lp_content, namespace, resolved_url=None):
         if (ieee := IEEE(soup).get_abstract()) and not is_not_abstract(ieee):
             authors_and_abstract['abstract'] = ieee
 
+    # Research Square's abstract from __NEXT_DATA__ (or clear withdrawal notices on withdrawn preprints).
+    if rs_withdrawn:
+        authors_and_abstract['abstract'] = None
+    elif rs_abs and (not authors_and_abstract.get('abstract') or is_not_abstract(authors_and_abstract['abstract'])):
+        authors_and_abstract['abstract'] = rs_abs
+
+    # Copernicus Meeting Organizer abstract from div.co_mto_htmlabstract-content (empty when withdrawn).
+    if cop_mto:
+        authors_and_abstract['abstract'] = cop_mto_abs
+
+    # OpenEdition Books 2025 chapter pages render full text under #anchor-fulltext and stuff the opening
+    # paragraph into meta description / citation_abstract when no abstract section exists.
+    oe_chapter_no_abs = (
+        _has(lp_content, "anchor-fulltext")
+        and soup.find(id="anchor-fulltext") is not None
+        and soup.select_one("#resume, .resume_text, #abstract, #resumes, .abstract") is None
+    )
+    if oe_chapter_no_abs:
+        authors_and_abstract['abstract'] = None
+
+    # Inlibra PDF viewer chapter pages carry parent book/issue metadata in citation_author; use only the chapter panel.
+    if _has(lp_content, "pdf-viewer__panel"):
+        inlibra_ch_authors = inlibra_pdf_viewer_authors(soup)
+        if inlibra_ch_authors is not None:
+            authors_and_abstract['authors'] = inlibra_ch_authors
+
+    # Beck / Vahlen / Nomos eLibrary parent book/issue pages resolved from a chapter/article DOI:
+    # the book-level authors and Zusammenfassung belong to the parent volume, not the TOC chapter entry.
+    inlibra_parent_toc = False
+    if _has(lp_content, "pl-contents__item") and resolved_url:
+        toc_ch_authors = inlibra_parent_toc_chapter(soup, resolved_url)
+        if toc_ch_authors is not None:
+            inlibra_parent_toc = True
+            authors_and_abstract['authors'] = toc_ch_authors
+            authors_and_abstract['abstract'] = None
+
     # Fills after every site's own reader (#2239), each only while the page still has no abstract. Never on a
     # peer-review report's page (it carries the reviewed article's tags and abstract) nor on World Scientific pages,
     # whose own reader above decides there (it turns down chapter previews printed under "Abstract:").
@@ -818,7 +1516,7 @@ def parse_page(lp_content, namespace, resolved_url=None):
         chosen = authors_and_abstract.get('abstract')
         return not chosen or is_not_abstract(chosen)
 
-    if needs_abstract():
+    if needs_abstract() and not rs_withdrawn and not cop_mto and not oe_chapter_no_abs and not inlibra_parent_toc:
         other_reader_decides = _is_review_report_url(given_url, resolved_url) or _has(lp_content, "wspc-site")
         generic = GenericPublisherParser(soup)
         if namespace in _GENERIC_ABSTRACT_FILL:
@@ -866,12 +1564,19 @@ def parse_page(lp_content, namespace, resolved_url=None):
     if ojs_abs and needs_abstract() and not _is_review_report_url(given_url, resolved_url):
         authors_and_abstract['abstract'] = ojs_abs
 
+    # Byte-gated template & explicit-container abstract recovery (Atypon/Literatum, Cairn, Zenodo, MUSE books, etc.)
+    if not rs_withdrawn and not cop_mto and not oe_chapter_no_abs and not inlibra_parent_toc and not _is_review_report_url(given_url, resolved_url):
+        if tpl_abs := _extract_template_abstract(soup, lp_content, authors_and_abstract.get('abstract')):
+            authors_and_abstract['abstract'] = tpl_abs
+
     # A meta tag may hold one part of the abstract the page prints whole in its abstract block (PubMed's description:
     # the last part of a structured abstract; RAND's citation_abstract: two sentences of three) (#2239 phase 2, round 3)
     reader = None
     chosen = authors_and_abstract.get('abstract')
     not_its_own = bool(chosen) and _has_no_abstract_of_its_own(soup, lp_content, given_url, resolved_url)
     if chosen and isinstance(chosen, str) and not not_its_own:
+        chosen = _dedup_doubled_abstract(chosen)
+        authors_and_abstract['abstract'] = chosen
         reader = GenericPublisherParser(soup)
         if whole := reader.whole_printed_abstract(chosen):
             authors_and_abstract['abstract'] = whole
@@ -903,6 +1608,45 @@ def parse_page(lp_content, namespace, resolved_url=None):
     # on publisher pages the creator tags would change which publisher parser wins.
     if namespace == "pmh" and not authors_and_abstract.get('authors'):
         authors_and_abstract['authors'] = record_page_authors(soup, lp_content)
+    if not authors_and_abstract.get('authors') and _has(lp_content, "ld+json"):
+        authors_and_abstract['authors'] = _jsonld_authors(lp_content)
+    if not authors_and_abstract.get('authors') and _has(lp_content, 'itemprop="author"'):
+        authors_and_abstract['authors'] = _as_authors(microdata_authors(soup, skip_aside=True))
+    if not authors_and_abstract.get('authors') and _has(lp_content, "details-panel") and _has(lp_content, 'property="author"'):
+        from parseland_lib.publisher.parsers.pdfjs import parse_epdf_details_panel
+        epdf_data = parse_epdf_details_panel(soup)
+        if epdf_data.get('authors'):
+            authors_and_abstract['authors'] = epdf_data['authors']
+        if not authors_and_abstract.get('abstract') and epdf_data.get('abstract'):
+            authors_and_abstract['abstract'] = epdf_data['abstract']
+    if not authors_and_abstract.get('authors') and not _has(lp_content, "block--product") and not _has(lp_content, "eprints.creators_name") and (
+        _has(lp_content, "citation_authors")
+        or _has(lp_content, "dc.creator")
+        or _has(lp_content, "DC.creator")
+        or _has(lp_content, "DC.Creator")
+        or _has(lp_content, "dcterms.creator")
+    ):
+        authors_and_abstract['authors'] = dublin_core_authors(
+            soup, keys=("dc.creator", "dcterms.creator", "dc.creator.personalname")
+        )
+    if not authors_and_abstract.get('authors') and _has(lp_content, "schema.org/author"):
+        schema_names = [
+            " ".join((m.get("content") or "").split())
+            for m in soup.find_all("meta", attrs={"property": re.compile(r"^https?://schema\.org/author$", re.I)})
+            if (m.get("content") or "").strip()
+        ]
+        if schema_names:
+            authors_and_abstract['authors'] = _as_authors(schema_names)
+    if not authors_and_abstract.get('authors') and _has(lp_content, "og:book:author") and not _has(lp_content, "inlibra.com"):
+        book_auths = [
+            " ".join((m.get("content") or "").split())
+            for m in soup.find_all("meta", attrs={"property": "og:book:author"})
+            if (m.get("content") or "").strip()
+        ]
+        if book_auths:
+            authors_and_abstract['authors'] = _as_authors(book_auths)
+    if not authors_and_abstract.get('authors'):
+        authors_and_abstract['authors'] = fallback_template_authors(soup, lp_content, resolved_url)
 
     # A text the publisher marks on its page as the work's opening is body text, not its abstract, whichever parser
     # won the page: the generic parser reads the same opening from the meta tags (#2162). T&F books mark it
@@ -922,6 +1666,8 @@ def parse_page(lp_content, namespace, resolved_url=None):
         for author in authors_and_abstract['authors']:
             # handle both dict and object formats
             name = author.get("name", "") if isinstance(author, dict) else getattr(author, "name", "")
+            if _has(lp_content, "loa__item__name"):
+                name = strip_author_degrees(name)
             if not re.search(r"[^\W\d_]", name or ""):  # a blank or tab-only name is no author (round 8)
                 continue
             affiliations = (
@@ -939,6 +1685,96 @@ def parse_page(lp_content, namespace, resolved_url=None):
                 "affiliations": affiliations,
                 "is_corresponding": is_corresponding,
             })
+        # Split a lone comma-separated list of full 3-to-5-word person names (e.g. Surname Given Patronymic, ...)
+        # that a repository/deposit page put in a single author field, never touching "Surname, Given" or org strings.
+        if len(authors) == 1 and not authors[0]["affiliations"] and "," in authors[0]["name"]:
+            _raw_parts = [p.strip() for p in authors[0]["name"].split(",") if p.strip()]
+            _org_tokens = {
+                "university", "department", "institute", "college", "school", "hospital", "center", "centre",
+                "faculty", "laboratory", "academy", "ministry", "national", "international", "research",
+                "corporation", "company", "inc", "ltd", "llc", "gmbh", "press", "association", "society",
+                "foundation", "council", "committee", "group", "project", "consortium", "editorial", "board",
+                "phd", "md", "dr", "prof", "jr", "sr", "ii", "iii", "iv",
+            }
+            if len(_raw_parts) >= 2 and all(
+                "(" not in p and ")" not in p and "[" not in p and "]" not in p
+                and not any(ch.isdigit() for ch in p)
+                and 3 <= len(re.findall(r"[^\W\d_]+(?:['’`-][^\W\d_]+)*", p)) <= 5
+                and not any(
+                    w.lower().strip(".'`’") in _org_tokens
+                    for w in re.findall(r"[^\W\d_]+", p)
+                )
+                for p in _raw_parts
+            ):
+                _corr_flag = authors[0]["is_corresponding"]
+                authors = [
+                    {"name": p, "affiliations": [], "is_corresponding": _corr_flag}
+                    for p in _raw_parts
+                ]
+        # Popup-byline author list (span.popupWindowFrom + #popupWindow affiliation) when the winning parser
+        # collapsed pipe-separated authors into a single name string.
+        if _has(lp_content, "popupWindowFrom") and any("|" in (a.get("name") or "") for a in authors):
+            popup_spans = soup.select("span.popupWindowFrom")
+            if len(popup_spans) >= 2:
+                popup_aff_el = soup.find(id="popupWindow")
+                popup_aff = " ".join(popup_aff_el.get_text(" ", strip=True).split()) if popup_aff_el else ""
+                parsed_popup = []
+                for sp in popup_spans:
+                    has_star = any("*" in sup.get_text() for sup in sp.find_all("sup"))
+                    name_parts = [
+                        t.strip() for t in sp.find_all(string=True, recursive=False) if t.strip()
+                    ]
+                    nm = " ".join(name_parts).strip(" ,;*†‡|")
+                    if nm and len(nm) <= 80:
+                        parsed_popup.append({
+                            "name": nm,
+                            "affiliations": [{"name": popup_aff}] if popup_aff else [],
+                            "is_corresponding": has_star,
+                        })
+                if len(parsed_popup) >= 2:
+                    n_star = sum(1 for a in parsed_popup if a["is_corresponding"])
+                    if n_star == 0 or n_star == len(parsed_popup):
+                        for a in parsed_popup:
+                            a["is_corresponding"] = None
+                    authors = parsed_popup
+        # Clean glued ROR URLs (e.g. "https://ror.org/00za53h95Johns Hopkins...") and HighWire glued
+        # sequential superscript digits ("1Department of...", "2Faculty of...") on affiliation strings.
+        all_aff_strs = [a["name"] for auth in authors for a in auth["affiliations"] if a.get("name")]
+        if all_aff_strs:
+            if any("ror.org/" in s.lower() for s in all_aff_strs):
+                for auth in authors:
+                    for a in auth["affiliations"]:
+                        if a.get("name"):
+                            s = _ROR_AFF_PREFIX_RE.sub("", a["name"])
+                            s = _ROR_AFF_INLINE_RE.sub("", s)
+                            a["name"] = s.strip()
+            if any("|" in s for s in all_aff_strs):
+                for auth in authors:
+                    for a in auth["affiliations"]:
+                        val = (a.get("name") or "").strip()
+                        if "|" in val:
+                            parts = [p.strip() for p in val.split("|") if p.strip()]
+                            if len(parts) >= 2 and len({p.lower() for p in parts}) == 1:
+                                a["name"] = parts[0]
+            if _has(lp_content, "core-authors") or _has(lp_content, "science.org"):
+                for auth in authors:
+                    auth["affiliations"] = [
+                        a for a in auth["affiliations"]
+                        if not _NEWS_WRITER_AFF_RE.match((a.get("name") or "").strip())
+                    ]
+            if _has(lp_content, "citation_author_institution") and not _has(lp_content, "ascelibrary.org"):
+                glued_nums = set()
+                glued_count = 0
+                for s in all_aff_strs:
+                    m = _GLUED_NUM_AFF_RE.match(s)
+                    if m:
+                        glued_nums.add(m.group(1))
+                        glued_count += 1
+                if "1" in glued_nums and glued_count >= max(2, len(all_aff_strs) // 2):
+                    for auth in authors:
+                        for a in auth["affiliations"]:
+                            if a.get("name") and _GLUED_NUM_AFF_RE.match(a["name"]):
+                                a["name"] = _GLUED_NUM_AFF_RE.sub("", a["name"]).strip()
         # Two bylines the page's citation_author tags put right (#2239): Springer Nature's affiliation list gives
         # the authors grouped by affiliation, and Silverchair prints a group author no info card holds.
         grouped = len(authors) > 1 and _has(lp_content, "c-article-author-affiliation__list")
@@ -953,6 +1789,15 @@ def parse_page(lp_content, namespace, resolved_url=None):
         authors_and_abstract['authors'] = authors
         _fill_affiliations_by_name(authors, jci_pairs)
         _fill_affiliations_by_name(authors, zenodo_pairs)
+        _fill_affiliations_by_name(authors, rs_pairs)
+        enrich_template_affiliations(soup, lp_content, authors)
+        if sc_aff_map:
+            _repair_silverchair_affiliations(sc_aff_map, authors)
+        if cop_mto:
+            for a in authors:
+                for aff in a.get("affiliations") or []:
+                    if isinstance(aff, dict) and aff.get("name"):
+                        aff["name"] = strip_trailing_paren_email(aff["name"])
         # Copernicus pages mark the corresponding authors themselves (#2218): those marks replace any the winning
         # parser guessed (the meta-tag parser marks only the authors its e-mail tags pair with, often one of two)
         if cop_names and any(same_person(a["name"], n) for a in authors for n in cop_names):
@@ -969,6 +1814,12 @@ def parse_page(lp_content, namespace, resolved_url=None):
             for a in authors:
                 a["is_corresponding"] = None
             _mark_corresponding_by_name(authors, dp_names)
+        # APS's contrib-notes are authoritative when present: every-author email notes mark no one, while
+        # Contact author notes mark all listed symbols (*, †, ‡, ∥), not just '*'.
+        if aps_has_notes and (not aps_names or any(same_person(a["name"], n) for a in authors for n in aps_names)):
+            for a in authors:
+                a["is_corresponding"] = False
+            _mark_corresponding_by_name(authors, aps_names)
         if authors and not any(a["is_corresponding"] for a in authors):
             if _has(lp_content, "al-author-name"):
                 _mark_corresponding_by_name(authors, silverchair_corresponding_names(soup))
@@ -996,6 +1847,47 @@ def parse_page(lp_content, namespace, resolved_url=None):
             elif highwire_marks:
                 _mark_corresponding_by_name(
                     authors, pick_highwire_corresponding([a["name"] for a in authors], highwire_marks))
+        if authors and not any(a["is_corresponding"] for a in authors) and not aps_has_notes and dp_names is None:
+            if _has(lp_content, "corrAuthPopupClick"):
+                jstage_corr = []
+                for link in soup.select("a[onclick*='corrAuthPopupClick']"):
+                    li = link.find_parent("li")
+                    if li is not None:
+                        sp = li.find("span")
+                        if sp is not None:
+                            nm = " ".join(sp.get_text(" ", strip=True).split()).strip(" ,;*†‡")
+                            if nm and len(nm) <= 80 and nm not in jstage_corr:
+                                jstage_corr.append(nm)
+                if jstage_corr:
+                    _mark_corresponding_by_name(authors, jstage_corr)
+            elif len(authors) >= 2 and _has(lp_content, "<sup>*</sup>") and _has(lp_content, "search.php"):
+                yekta_corr = []
+                for sup in soup.find_all("sup"):
+                    if sup.get_text(strip=True) != "*":
+                        continue
+                    nxt = sup.find_next_sibling("sup")
+                    if nxt is None or not nxt.get_text(strip=True).isdigit():
+                        continue
+                    prev = sup.find_previous_sibling("a")
+                    if prev is not None and "author=" in (prev.get("href") or ""):
+                        nm = " ".join(prev.get_text(" ", strip=True).split()).strip(" ,;*†‡")
+                        if nm and len(nm) <= 80 and nm not in yekta_corr:
+                            yekta_corr.append(nm)
+                if 0 < len(yekta_corr) < len(authors):
+                    _mark_corresponding_by_name(authors, yekta_corr)
+        if (
+            authors
+            and not any(a["is_corresponding"] for a in authors)
+            and not aps_has_notes
+            and dp_names is None
+            and not copernicus_comment
+            and not ojs_page
+            and not _is_review_report_url(given_url, resolved_url)
+            and not (_has(lp_content, "cambridge.org") and is_cambridge_core_page(soup))
+        ):
+            gen_corr = generic_corresponding_names(soup, [a["name"] for a in authors], lp_content)
+            if gen_corr:
+                _mark_corresponding_by_name(authors, gen_corr)
         # On a Copernicus comment's page every mark is the discussed preprint's, whichever reader found it: the
         # meta-tag parser reads the same pop-up as the Copernicus reader that is switched off above (#2239)
         if copernicus_comment and any(a["is_corresponding"] for a in authors):
@@ -1005,13 +1897,77 @@ def parse_page(lp_content, namespace, resolved_url=None):
     # Merge into a single response
     response = authors_and_abstract
     response.update(fulltext_location or {})
+    if rs_pdf and (not response.get("pdf_url") or response["pdf_url"].endswith("/latest.pdf")):
+        response["pdf_url"] = rs_pdf
+    if cop_mto:
+        response["pdf_url"] = cop_mto_pdf
+    if cop_comment_data is not None:
+        preprint_authors = response.get("authors") or []
+        comment_authors = []
+        for ca in cop_comment_data["authors"]:
+            matched_affs = []
+            for pa in preprint_authors:
+                if same_person(pa.get("name") or "", ca["name"]):
+                    matched_affs = pa.get("affiliations") or []
+                    break
+            comment_authors.append({
+                "name": ca["name"],
+                "affiliations": matched_affs,
+                "is_corresponding": False,
+            })
+        response["authors"] = comment_authors
+        response["abstract"] = None
+        response["pdf_url"] = cop_comment_data["pdf_url"]
+        response["license"] = None
+        back_matter, notes = {}, {}
+        response.update(acknowledgments=None, funding_statement=None, references=None, references_complete=False)
+    if f1000_ref_authors is not None:
+        response["authors"] = f1000_ref_authors
+        response["abstract"] = None
+        response["pdf_url"] = None
+        back_matter, notes = {}, {}
+        response.update(acknowledgments=None, funding_statement=None, references=None, references_complete=False)
+    # eLife /peer-reviews and PeerJ /articles/.../reviews/ pages show the reviewed article's PDF/submission, not the review's.
+    if any(u and re.search(r"/peer-reviews(?:[/?#]|$)|peerj\.com/articles/[^/]+/reviews/", u, re.I) for u in (given_url, resolved_url)):
+        response["pdf_url"] = None
+    # PLOS peer-review DOIs (.r001..r999) redirect to the reviewed article page; its PDF and license belong to the article.
+    if any(u and _PLOS_REVIEW_DOI.search(u) for u in (given_url, resolved_url)):
+        response["pdf_url"] = None
+        response["license"] = None
+        if _has(lp_content, "peer-review-accordion-item") and (
+            rev_authors := _plos_peer_review_authors(soup, given_url, resolved_url)
+        ):
+            response["authors"] = rev_authors
     # A DIGIBIB record's PDF is in its harvested metadata, not in a link the PDF finder reads (#2239 round 8b)
     if namespace == "pmh" and not response.get("pdf_url") and digibib_record:
         response["pdf_url"] = digibib_pdf(soup)
     # Figshare's "Download" link serves whatever the item's file is (a TIFF figure, a spreadsheet): it is a PDF link
     # only when the item lists a PDF file (#2239: 15 of 1,000 sampled records were figures and datasets).
-    if (namespace == "pmh" and "/ndownloader/files/" in (response.get("pdf_url") or "")
+    if ("/ndownloader/files/" in (response.get("pdf_url") or "")
             and not _has(lp_content, "application\\u002Fpdf") and not _has(lp_content, "application/pdf")):
+        response["pdf_url"] = None
+
+    # LWW journal homepages (/pages/default.aspx) list featured articles with their own PDF/license badges,
+    # none of which belong to the requested work.
+    if (resolved_url and "journals.lww.com" in resolved_url.lower()
+            and "/pages/default.aspx" in resolved_url.lower()
+            and not _has(lp_content, "ej-article-view")
+            and not _has(lp_content, "wkhealth_title")):
+        response["pdf_url"] = None
+        response["license"] = None
+
+    # Inlibra issue pages and chapter PDF viewers expose parent issue/book PDFs in citation_pdf_url.
+    if _has(lp_content, "inlibra.com") and inlibra_pdf_mismatch(response.get("pdf_url"), resolved_url, soup):
+        response["pdf_url"] = None
+
+    # Thieme issue/e-book TOC pages (no #abstract and no citation_pdf_url) list per-chapter/per-article PDFs inside
+    # div.articleDetails, none of which is the whole-issue or whole-book PDF.
+    if (response.get("pdf_url")
+            and _has(lp_content, "articleDetails")
+            and (_has(lp_content, "thieme-connect") or _has(lp_content, "Thieme E-Books"))
+            and soup.find(id="abstract") is None
+            and soup.find("meta", attrs={"name": "citation_pdf_url"}) is None
+            and soup.find("div", class_="articleDetails") is not None):
         response["pdf_url"] = None
 
     # A link to an image, archive, data or media file is never the PDF, whichever reader found it (#2239 round 6:
@@ -1044,11 +2000,25 @@ def parse_page(lp_content, namespace, resolved_url=None):
     elif notes.get("thanked_funding"):  # the acknowledgments came from elsewhere: a thanking note's funding sentences
         note = "\n".join(filter(None, (note, notes["thanked_funding"])))
     acknowledgments = response.get("acknowledgments") if isinstance(response.get("acknowledgments"), str) else ""
-    if not response.get("funding_statement") and note and _letters_key(note[:80]) not in _letters_key(acknowledgments):
+    if not response.get("funding_statement") and note and (
+        notes.get("funding_labelled") or _letters_key(note[:80]) not in _letters_key(acknowledgments)
+    ):
         response["funding_statement"] = note
-    if not response.get("references") and back_matter.get("references"):
+    if (not response.get("references") or back_matter.get("references_override")) and back_matter.get("references"):
         response["references"] = back_matter["references"]
         response["references_complete"] = back_matter["references_complete"]
+        if back_matter.get("references_structured"):
+            response["references_structured"] = True
+
+    if _is_parent_page_for_frontiers_supp(soup, given_url, resolved_url):
+        response.update(authors=[], abstract=None, license=None, version=None,
+                        acknowledgments=None, funding_statement=None, references=None, references_complete=False)
+        urls = [u for u in urls if u.get("content_type") != "pdf"]
+        biblio = None
+    elif _is_parent_page_for_peerj_component(soup, given_url, resolved_url):
+        response.update(authors=[], abstract=None, acknowledgments=None, funding_statement=None,
+                        references=None, references_complete=False)
+        urls = [u for u in urls if u.get("content_type") != "pdf"]
 
     references, references_complete = _references(response)
 

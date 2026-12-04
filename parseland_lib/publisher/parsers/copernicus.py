@@ -7,6 +7,69 @@ from parseland_lib.publisher.parsers.parser import PublisherParser
 
 _STATEMENT_LABEL = re.compile(r"^\s*correspondence\s*:?\s*", re.I)
 _EMAIL_IN_PARENS = re.compile(r"\(\s*[^()\s]+@[^()\s]+\s*\)")
+_COP_COMMENT_URL = re.compile(r"(?:#|-)((?:AC|RC|CC|EC|CEC)\d+)$", re.I)
+_COP_COMMENT_DATE = re.compile(r",\s*\d{1,2}\s+[A-Za-z]{3,9}\s+\d{4}\s*$")
+_MTO_PDF_HREF = re.compile(r"\.html\?pdf(?:&|$)", re.I)
+
+
+def copernicus_mto_abstract(soup):
+    """Abstract text from a Copernicus Meeting Organizer page (div.co_mto_htmlabstract-content)."""
+    box = soup.select_one("div.co_mto_htmlabstract-content")
+    if box is None:
+        return None
+    text = re.sub(r"\s+", " ", box.get_text(" ", strip=True)).strip()
+    return text or None
+
+
+def copernicus_mto_pdf(soup):
+    """Abstract PDF download link on a Copernicus Meeting Organizer page (?pdf), or None."""
+    link = soup.find("a", attrs={"title": re.compile(r"abstract\s+pdf\s+download", re.I)}, href=True)
+    if link is None:
+        link = soup.find("a", href=_MTO_PDF_HREF)
+    if link is None:
+        return None
+    return (link.get("href") or "").strip() or None
+
+
+def strip_trailing_paren_email(aff):
+    """Remove trailing parenthesised e-mail from an affiliation string (e.g. Meeting Organizer)."""
+    return re.sub(r"\s*\(\s*[^()\s]+@[^()\s]+\s*\)\s*$", "", aff or "").strip()
+
+
+def copernicus_comment_data(soup, resolved_url):
+    """When a Copernicus DOI resolves to a specific discussion comment (#AC1, #RC2, -rc2), extract that comment's
+    author and own PDF link (never the parent preprint's authors, affiliations, abstract, PDF, licence or references).
+    Returns None if resolved_url is not a comment URL or the comment element is not present in the page."""
+    if not resolved_url:
+        return None
+    m = _COP_COMMENT_URL.search(resolved_url)
+    if not m:
+        return None
+    anchor = m.group(1).upper()
+    li = soup.find("li", id=anchor)
+    if li is None:
+        return None
+    part = li.select_one("span.comment-part.part-content")
+    author_name = None
+    if part is not None:
+        # Direct text after the title <a> tag is ", Author Name, 10 Nov 2025"
+        direct = "".join(str(c) for c in part.contents if isinstance(c, str))
+        direct = re.sub(r"\s+", " ", direct).strip(" ,")
+        direct = _COP_COMMENT_DATE.sub("", direct).strip(" ,")
+        if direct:
+            author_name = direct
+    # Comment's own PDF (e.g. soil-2021-115-RC2.pdf), never a -supplement.pdf attachment or nested reply's PDF
+    pdf_pat = re.compile(rf"-{re.escape(anchor)}\.pdf(?:\?|$)", re.I)
+    pdf_url = None
+    for a in li.find_all("a", href=True):
+        if a.find_parent("ul") and a.find_parent("ul") != li.parent:
+            continue
+        href = a["href"].strip()
+        if pdf_pat.search(href) and "supplement" not in href.lower():
+            pdf_url = href
+            break
+    authors = [{"name": author_name, "affiliations": [], "is_corresponding": False}] if author_name else []
+    return {"authors": authors, "pdf_url": pdf_url}
 
 
 def is_copernicus_page(soup):

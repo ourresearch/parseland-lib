@@ -67,6 +67,7 @@ class KoreaScience(PublisherParser):
         if refs:
             out["references"] = refs
             out["references_complete"] = whole
+            out["references_structured"] = True
         return out
 
     # ---- byline

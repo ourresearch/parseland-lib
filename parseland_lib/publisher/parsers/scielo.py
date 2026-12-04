@@ -4,7 +4,7 @@ from urllib.parse import urlparse
 
 from parseland_lib.publisher.parsers.generic import GenericPublisherParser
 from parseland_lib.publisher.parsers.parser import PublisherParser
-from parseland_lib.publisher.parsers.utils import name_position, same_person, squash as _squash
+from parseland_lib.publisher.parsers.utils import email_matches_name, name_position, same_person, squash as _squash
 from bs4.element import NavigableString, Tag
 import unidecode
 
@@ -17,6 +17,7 @@ SCIELO_CORR_RE = re.compile(
 # correspondente: X" only with a colon (a bare "*Corresponding author" ends one author's block, before the next name).
 SCIELO_NOTE_LABEL_RE = re.compile(
     r"(?:address\s+for\s+correspondence|send\s+correspondence\s+to|"
+    r"correspond[eê]ncias?\s+devem\s+ser\s+enviadas?\s+para|"
     r"endere[cç]o\s+(?:para\s+(?:envio\s+de\s+)?)?(?:de\s+)?correspond[eê]ncia|direcci[oó]n\s+para\s+correspondencia|"
     r"correspond[eê]ncia\s+para(?:\s*/\s*correspondence\s+to)?|correspondence\s+(?:to|address)|"
     # a bare "Correspondence" / "Correspondência" heading, not the end of "Autor para correspondência." or "... for
@@ -25,6 +26,60 @@ SCIELO_NOTE_LABEL_RE = re.compile(
     r"(?:corresponding\s+author|autora?\s+(?:para\s+)?(?:correspondente|correspond[eê]ncia))\s*(?=:))"
     r"\s*[:.|/–-]?\s*(?:correspondence(?:\s+to)?\s*:?\s*)?(?:(?:dr|dra|prof|profa)\.?\s+)?", re.I)
 EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+_SCIELO_TRAIL_EMAIL_RE = re.compile(r"\s*[;,]?\s*(?:e-?mail\s*:\s*)?[\w.+-]+@[\w-]+(?:\.[\w-]+)+.*$", re.I)
+_SCIELO_KWD_LABEL_RE = re.compile(
+    r"^(?:key\s*words?|palavras[\s-]*chaves?|palabras[\s-]*claves?|descriptores?|descritores?|unitermos?|index\s+terms?)\s*[:.]",
+    re.I,
+)
+_EN_STOPS = frozenset({"the", "of", "and", "in", "to", "for", "with", "was", "were", "is", "are", "this", "that", "from", "by", "as", "an", "be", "which", "on", "between", "study", "results"})
+_PT_ES_STOPS = frozenset({"de", "da", "do", "dos", "das", "que", "para", "com", "uma", "um", "los", "las", "del", "con", "por", "en", "el", "la", "se", "em", "no", "na", "nos", "nas", "foi", "foram", "este", "esta", "como", "entre"})
+
+
+def _scielo_card_name(card):
+    name_div = card.select_one(".author-name")
+    if name_div is None:
+        return ""
+    clone = copy.copy(name_div)
+    for junk in clone.select(".material-icons-outlined, .material-icons, a, sup"):
+        junk.decompose()
+    return _squash(clone.get_text(" ")).strip(" *†‡§,;")
+
+
+def _scielo_clean_aff(text):
+    text = _SCIELO_TRAIL_EMAIL_RE.sub("", text or "")
+    text = re.sub(r"\s+", " ", text.replace("\n", " "))
+    text = text.replace(" , ", ", ").replace(",,", ",").strip(",; \n")
+    return text
+
+
+def _is_scielo_keywords_p(text):
+    t = _squash(text)
+    if not t:
+        return True
+    if _SCIELO_KWD_LABEL_RE.match(t):
+        return True
+    if len(t) < 220 and t.count(";") >= 2 and not re.search(r"\.\s+[A-Z]", t):
+        return True
+    return False
+
+
+def _is_english_abstract(text):
+    words = re.findall(r"[a-zA-ZÀ-ÿ]+", text.lower())
+    if len(words) < 12:
+        return False
+    en = sum(1 for w in words if w in _EN_STOPS)
+    pt = sum(1 for w in words if w in _PT_ES_STOPS)
+    return en >= 3 and en > pt
+
+
+def _scielo_section_paragraphs(container):
+    parts = []
+    for p in container.find_all("p"):
+        txt = _squash(p.get_text(" "))
+        if not txt or _is_scielo_keywords_p(txt):
+            continue
+        parts.append(txt)
+    return "\n".join(parts).strip()
 
 
 def is_scielo_br_page(soup, resolved_url):
@@ -84,6 +139,28 @@ def scielo_corresponding_marks(soup):
             name = _squash(link.get_text(" "))
             if name and name not in names:
                 names.append(name)
+    if not names:
+        modal = soup.select_one("#ModalTutors")
+        has_modal_corresp = bool(modal and modal.select_one(".corresp, .correspondence"))
+        corresp_ids = set()
+        if modal:
+            for el in modal.select(".corresp[id], .correspondence[id], .corresp [id], .correspondence [id]"):
+                if el.get("id"):
+                    corresp_ids.add(el["id"])
+        for card in soup.select("#ModalTutors div.author-card"):
+            marked = card.select_one(".corresp, .correspondence") is not None or SCIELO_CORR_RE.search(
+                _squash(card.get_text(" "))
+            )
+            if not marked and has_modal_corresp:
+                for a in card.select(".author-name a[href^='#']"):
+                    target = (a.get("href") or "").lstrip("#")
+                    if target in corresp_ids or re.match(r"^c\d+$", target, re.I):
+                        marked = True
+                        break
+            if marked:
+                name = _scielo_card_name(card)
+                if name and name not in names:
+                    names.append(name)
     if names:
         return {"names": names}
 
@@ -132,19 +209,75 @@ def pick_scielo_corresponding(author_names, marks):
         found = sorted((p, n) for n in author_names if (p := name_position(n, head)) is not None)
         if found and found[0][0] <= 12 and (len(found) == 1 or found[1][0] > found[0][0]):
             return [found[0][1]]
+        m_email = EMAIL_RE.match(head.strip())
+        if m_email:
+            email_hits = [n for n in author_names if email_matches_name(m_email.group(0), n)]
+            if len(email_hits) == 1:
+                return email_hits
     return []
 
 
 class SciELO(PublisherParser):
     parser_name = "scielo"
+    prefer_publisher_authors_over_generic = True
 
     def is_publisher_specific_parser(self):
-        return self.domain_in_meta_og_url('www.scielo.br')
+        return (
+            self.domain_in_meta_og_url('www.scielo.br')
+            or self.domain_in_meta_og_url('scielo.br')
+            or self.domain_in_canonical_link('scielo.br')
+        )
 
     def authors_found(self):
-        return bool(self.soup.select('div.contribGroup span.dropdown'))
+        return bool(
+            self.soup.select('div.contribGroup span.dropdown')
+            or self.soup.select('#ModalTutors div.author-card')
+            or self.soup.select('#ModalTutors div.tutors')
+        )
+
+    def _parse_modal_cards(self):
+        authors = []
+        for card in self.soup.select('#ModalTutors div.author-card'):
+            name = _scielo_card_name(card)
+            if not name:
+                continue
+            affs = []
+            for span in card.select('span[data-aff-display]'):
+                aff = _scielo_clean_aff(span.get_text(" "))
+                if aff and len(aff) > 3 and aff not in affs:
+                    affs.append(aff)
+            authors.append({'name': name, 'is_corresponding': None, 'affiliations': affs})
+        return authors
+
+    def _parse_modal_tutors(self):
+        authors = []
+        for tutor in self.soup.select('#ModalTutors div.tutors'):
+            strong = tutor.select_one('strong')
+            if strong is None:
+                continue
+            name = _squash(strong.get_text(" ")).strip(" *†‡§,;")
+            if not name:
+                continue
+            affs = []
+            for span in tutor.select('span[data-aff-display]'):
+                aff = _scielo_clean_aff(span.get_text(" "))
+                if aff and len(aff) > 3 and aff not in affs:
+                    affs.append(aff)
+            authors.append({'name': name, 'is_corresponding': None, 'affiliations': affs})
+        return authors
 
     def parse_authors(self):
+        if self.soup.select('#ModalTutors div.author-card'):
+            if authors := self._parse_modal_cards():
+                return authors
+        if self.soup.select('#ModalTutors div.tutors'):
+            # Prefer div.tutors when it carries explicit data-aff-display affiliations or when dropdowns are absent
+            if not self.soup.select('div.contribGroup span.dropdown') or self.soup.select(
+                '#ModalTutors div.tutors span[data-aff-display]'
+            ):
+                if authors := self._parse_modal_tutors():
+                    return authors
+
         authors_tags = self.soup.select('div.contribGroup span.dropdown')
         authors = []
         for tag in authors_tags:
@@ -157,18 +290,50 @@ class SciELO(PublisherParser):
                 author['name'] = name_tag.text.strip()
             else:
                 continue
-            for aff_tag in tag.select_one('ul').children:
-                if isinstance(aff_tag, NavigableString) and len(
-                        aff_tag.text.strip()) > 5:
-                    aff = unidecode.unidecode(aff_tag.text.strip('\n ,'))
-                    aff = re.sub(r' +', ' ', aff.replace('\n', ' ')).replace(' , ', ', ').replace(',,', ',').strip(', \n')
-                    author['affiliations'].append(aff)
+            ul = tag.select_one('ul')
+            if ul is not None:
+                for aff_tag in ul.children:
+                    if isinstance(aff_tag, NavigableString) and len(aff_tag.text.strip()) > 5:
+                        aff = _scielo_clean_aff(unidecode.unidecode(aff_tag.text.strip('\n ,')))
+                        if aff and len(aff) > 3:
+                            author['affiliations'].append(aff)
             authors.append(author)
         return authors
 
+    def parse_abstract(self):
+        # 1. Dedicated English abstract section (div.articleSection[data-anchor="Abstract"] / --abstract)
+        for sec in self.soup.select('div.articleSection[data-anchor]'):
+            anc = (sec.get('data-anchor') or '').strip().lower()
+            classes = set(sec.get('class') or [])
+            if anc == 'abstract' or 'articleSection--abstract' in classes:
+                text = _scielo_section_paragraphs(sec)
+                if len(text) >= 40:
+                    return text
+
+        # 2. Multi-language abstract divs inside <article id="articleText"> before the body Text section
+        article = self.soup.select_one('article#articleText')
+        if article is not None:
+            candidates = []
+            for child in article.children:
+                if not isinstance(child, Tag) or child.name != 'div':
+                    continue
+                anc = (child.get('data-anchor') or '').strip().lower()
+                if anc in ('text', 'texto', 'references', 'referências', 'referencias'):
+                    break
+                if anc in ('resumos', 'abstracts', ''):
+                    text = _scielo_section_paragraphs(child)
+                    if len(text) >= 40:
+                        candidates.append(text)
+            if len(candidates) >= 2:
+                for cand in candidates:
+                    if _is_english_abstract(cand):
+                        return cand
+
+        return self.parse_abstract_meta_tags()
+
     def parse(self):
         return {'authors': self.parse_authors(),
-                'abstract': self.parse_abstract_meta_tags()}
+                'abstract': self.parse_abstract()}
 
 
 # ---- Classic SciELO sites other than scielo.br (oxjob #2289, template scielo-intl) ----

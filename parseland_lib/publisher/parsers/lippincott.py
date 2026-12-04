@@ -1,3 +1,4 @@
+import copy
 import re
 from typing import List
 
@@ -121,8 +122,17 @@ def lww_corresponding_names(soup):
         mark = first_sup.get_text(strip=True) if first_sup is not None and text.startswith(
             first_sup.get_text(" ", strip=True)) else None
         body = text[len(first_sup.get_text(" ", strip=True)):].strip() if mark else text
+        pid = para.get("id") or ""
         found = _LWW_CORR_LABEL.search(body)
         if not found:
+            if re.match(r"^cor\d*$", pid, re.I):
+                if m_em := re.search(r"e-?mail\s+address\s+for\s+([^:]+?)\s*:", body, re.I):
+                    if hit := _match_byline(m_em.group(1), entries):
+                        return [hit]
+                if mark and not mark.isdigit():
+                    marked = [n for n, marks in entries if mark in marks]
+                    if len(marked) == 1:
+                        return marked
             continue
         # "*Corresponding author. Address: Komal F. Satti, ..." (Pediatric Quality & Safety) (oxjob #2288)
         rest = re.sub(r"^[.\s]*address\s*:\s*", "", body[found.end():].strip(), flags=re.I)
@@ -183,7 +193,7 @@ def _is_correspondence_note(para, entries):
 # notices, and a cross-reference to another paper.
 _NOT_AN_AFFILIATION = re.compile(
     r"^(?:supplemental digital content\b|submitted for publication\b|revised\b|first published\b|published online\b|"
-    r"(?:created|completed) date\b|orcid\b|"
+    r"(?:created|completed) date\b|orcid\b|presenter$|"
     r"see (?:the )?(?:original|related|accompanying|companion) (?:paper|article)\b)",
     re.I)
 # A record date of the author-info notes: "Created Date: 08 February 1973", "Online date: November 16, 2020",
@@ -261,6 +271,38 @@ class Lippincott(PublisherParser):
 
     @staticmethod
     def assign_affs_from_name(author_affiliations: List[AuthorAffiliations], affiliations):
+        # First handle LWW affiliations that tag each line with trailing parenthetical author surnames:
+        # "Department of Pathology, SUNY Upstate, Syracuse, New York (Fuller) (Landas)"
+        if affiliations and all(aff.aff_id is None for aff in affiliations):
+            paren_map = {}
+            all_tagged = True
+            for aff in affiliations:
+                m = re.search(r"(?:\s*\(([^()]{2,40})\))+\s*$", aff.organization)
+                if not m:
+                    all_tagged = False
+                    break
+                surnames = re.findall(r"\(([^()]{2,40})\)", m.group(0))
+                cleaned_org = aff.organization[:m.start()].strip(" ,;")
+                matched_indices = []
+                for sn in surnames:
+                    sn_low = _fold(re.sub(r"^(?:drs?\.?|prof\.?)\s+", "", sn.strip(), flags=re.I))
+                    hits = [
+                        idx for idx, auth in enumerate(author_affiliations)
+                        if _fold(auth.name.split(",")[0].split()[-1]) == sn_low
+                    ]
+                    if len(hits) == 1:
+                        matched_indices.append(hits[0])
+                if not matched_indices or not cleaned_org:
+                    all_tagged = False
+                    break
+                for idx in matched_indices:
+                    paren_map.setdefault(idx, []).append(cleaned_org)
+            if all_tagged and paren_map:
+                for idx, auth in enumerate(author_affiliations):
+                    if idx in paren_map:
+                        auth.affiliations = paren_map[idx]
+                return author_affiliations
+
         for aff in affiliations:
             matched_name = None
             for author in author_affiliations:
@@ -298,7 +340,16 @@ class Lippincott(PublisherParser):
             if len(abs_wrap.text) > 100:
                 abstract = abs_wrap.text.strip()
         elif (abstract_tag := self.soup.select_one('section#ArticleBody')) and not self._is_full_text(abstract_tag):
-            abstract = abstract_tag.text.strip()
+            body_copy = copy.copy(abstract_tag)
+            for junk in body_copy.select(
+                    'section.ejp-r-article-images, div.article-table, div.wk-clearfix-article-table, table, figure'):
+                junk.decompose()
+            for p in list(body_copy.find_all('p', recursive=False)):
+                if re.match(r'^(?:Figure|Table)\b\s*[.\d:]', p.get_text(' ', strip=True)):
+                    p.decompose()
+            body_text = body_copy.text.strip()
+            if len(body_text) <= 6000:
+                abstract = body_text
         abstract = re.sub('^abstract', '', abstract,
                           flags=re.IGNORECASE).strip() if abstract else None
         return {"authors": authors_affiliations, "abstract": abstract}
@@ -570,7 +621,7 @@ class Lippincott(PublisherParser):
 
         # affiliation with no ids
         affiliations = [p for p in aff_soup.findAll("p") if p not in notes]
-        if affiliations and ';' in affiliations[0].text:
+        if affiliations and ';' in affiliations[0].text.strip().rstrip(';'):
             aff_texts = [txt.strip() for txt in affiliations[0].text.split(';')]
             for aff_text in aff_texts:
                 aff_id = _line_mark(aff_text)
@@ -599,7 +650,7 @@ class Lippincott(PublisherParser):
             organization = cleanup_aff(aff.text)
             aff_id = None
             if aff_id := _line_mark(aff.text.strip()):
-                organization = aff.text.strip().split(aff_id)[-1].strip()
+                organization = aff.text.strip().split(aff_id, 1)[-1].strip(" .;")
             if 'financial disclosure' in organization.lower():
                 continue
             results.append(

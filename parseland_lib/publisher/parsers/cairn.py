@@ -93,6 +93,8 @@ class CAIRN(PublisherParser):
             found = self._ENTRY_ID.match(item.get("id") or "")
             numbers.append(int(found.group(1)) if found else None)
             item = copy.copy(item)
+            link = item.find("a", href=re.compile(r"doi\.org/10\."))
+            linked_doi = _clean_doi(unquote(link["href"])) if link is not None else None
             for button in item.select("a.reference-vers-autre-contenu"):  # "En ligne": a link to Cairn's copy
                 button.decompose()
             raw = squash(item.get_text())
@@ -101,8 +103,7 @@ class CAIRN(PublisherParser):
             if not raw:
                 skipped = True
                 continue
-            link = item.find("a", href=re.compile(r"doi\.org/10\."))
-            doi = _pick_doi(_clean_doi(unquote(link["href"])) if link is not None else None, _printed_doi(raw))
+            doi = _pick_doi(linked_doi, _printed_doi(raw))
             refs.append({"position": len(refs) + 1, "raw": raw, "doi": doi})
         if not refs:
             return None, False

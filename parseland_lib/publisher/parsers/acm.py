@@ -103,4 +103,5 @@ class AssociationForComputingMachinery(PublisherParser):
                 'acknowledgments': None,
                 'funding_statement': None,
                 'references': refs or None,
-                'references_complete': whole}
+                'references_complete': whole,
+                'references_structured': True}

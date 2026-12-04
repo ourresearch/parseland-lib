@@ -11,6 +11,7 @@ from parseland_lib.publisher.parsers.utils import (
     _fold_name,
     is_h_tag,
     name_position,
+    strip_author_degrees,
     strip_prefix,
     strip_suffix,
 )
@@ -129,10 +130,13 @@ class Wiley(PublisherParser):
 
     def get_authors(self):
         results = []
-        if author_soup := self.soup.find("div", class_="loa-authors"):
-            authors = author_soup.findAll("span", class_="accordion__closed")
-        else:
-            authors = []
+        author_soup = None
+        authors = []
+        for cand in self.soup.select("div.loa-authors, div.mobile-authors"):
+            cand_authors = cand.findAll("span", class_="accordion__closed")
+            if len(cand_authors) > len(authors):
+                author_soup = cand
+                authors = cand_authors
         # Wiley pages often list a per-author "Email this author" mailto as a
         # courtesy on every author, not as a corresponding-author marker. When
         # the page DOES surface structured CA metadata via a
@@ -247,7 +251,7 @@ class Wiley(PublisherParser):
 
             results.append(
                 AuthorAffiliations(
-                    name=name.strip(),
+                    name=strip_author_degrees(name.strip(), allow_space=True, dotted_only=True),
                     affiliations=affiliations,
                     is_corresponding=is_corresponding,
                 )
@@ -396,17 +400,32 @@ class Wiley(PublisherParser):
         for r in matched:
             r.is_corresponding = True
 
+    @staticmethod
+    def _clean_wiley_abstract(text):
+        if not text:
+            return text
+        # Strip trailing foreign-language summary blocks when English Summary precedes them
+        m_foreign = re.search(r"\n+\s*(?:Zusammenfassung|Résumé|Resumen)\b", text)
+        if m_foreign and m_foreign.start() >= 200:
+            text = text[:m_foreign.start()].strip()
+        # Strip trailing copyright / journal-citation trailer appended to older Wiley abstracts
+        # (e.g. "© 2002 Wiley Periodicals, Inc. J Appl Polym Sci 84: 1067–1069, 2002; DOI 10.1002/...")
+        text = re.sub(r"\s*©\s*\d{4}\s+Wiley[^\n]{0,240}$", "", text).strip()
+        # Strip redundant leading "Summary" / "Abstract" sub-heading text
+        text = re.sub(r"^(?:Summary|Abstract)\s+(?=[A-Z])", "", text).strip()
+        return text
+
     def get_abstract(self):
         # Primary: h2/h3 "Abstract" or "Summary" heading -> next sibling text.
         if abs_headings := self.soup.find_all(
-            lambda tag: is_h_tag(tag) and (tag.text.lower().strip() == 'abstract' or tag.text.lower() == 'summary')
+            lambda tag: is_h_tag(tag) and tag.text.lower().strip() in ('abstract', 'summary')
         ):
             for abstract_heading in abs_headings:
                 # if graphical abstract is the only abstract, then take it, otherwise try to find actual abstract
                 if any(['graphical' in cls for cls in abstract_heading.get('class') or []]) and len(abs_headings) > 1:
                     continue
                 if abstract_body := abstract_heading.find_next_sibling():
-                    if (abstract := abstract_body.text.strip()) and len(abstract_body.text.strip()) > 100:
+                    if (abstract := self._clean_wiley_abstract(abstract_body.text.strip())) and len(abstract) > 100:
                         return abstract
 
         # Fallback 1: <section> or <div> whose class contains "abstract".
@@ -429,7 +448,7 @@ class Wiley(PublisherParser):
                 paragraphs = [p.text.strip() for p in el.find_all('p') if p.text.strip()]
                 if not paragraphs:
                     continue
-                text = '\n'.join(paragraphs).strip()
+                text = self._clean_wiley_abstract('\n'.join(paragraphs).strip())
                 # Length gate intentionally permissive: the semantic class
                 # name IS the strong signal. 17 chars catches even
                 # `10.1002/chin.198608340` ("Review: (74 refs.)"); empty

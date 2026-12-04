@@ -129,6 +129,23 @@ class ScienceDirect(PublisherParser):
             if abstracts_content:
                 abstract = self.abstract_text(abstracts_content)
                 abstract = re.sub(r" +", " ", abstract).strip()
+        if not abstract:
+            # Conference abstracts on ScienceDirect with no separate abstract section render
+            # structured Purpose/Background/Methods/Results/Conclusion directly inside div#body.Body.
+            body_div = self.soup.select_one("div#body.Body")
+            if body_div is not None and not self.soup.select_one("div.abstract.author"):
+                body_txt = re.sub(r"\s+", " ", body_div.get_text(" ", strip=True)).strip()
+                if (
+                    150 <= len(body_txt) <= 3500
+                    and re.match(r"^(?:purpose|background|objectives?|aims?|introduction)\s*:", body_txt, re.I)
+                    and re.search(r"\b(?:results?|conclusions?)\s*:", body_txt, re.I)
+                ):
+                    parts = [
+                        re.sub(r"\s+", " ", d.get_text(" ", strip=True)).strip()
+                        for d in body_div.select('div[id^="p"]')
+                    ]
+                    parts = [p for p in parts if p]
+                    abstract = "\n".join(parts) if parts else body_txt
 
         return {"authors": all_authors, "abstract": abstract}
 

@@ -430,7 +430,12 @@ class Magtech(PublisherParser):
                 continue
             raw = _text(body)
             link = tds[1].find("a", href=_DOI)
-            doi = _DOI.search(link["href"]).group(1) if link is not None else None
+            doi = None
+            if link is not None:
+                href = link["href"].strip()
+                dm = _DOI.search(href)
+                if dm and not href[dm.end():].strip():
+                    doi = dm.group(1)
             m = _REF_NUMBER.match(_text(tds[0]))
             if m is None and refs and _SUB_ENTRY.match(raw):
                 # "(b) Sharp, M. J. ...": the next item of a multi-part reference, printed in its own row with its own

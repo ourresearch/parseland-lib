@@ -63,10 +63,26 @@ class AIPPublishing(PublisherParser):
 
         # find corresponding author
         corresp = self.soup.find("corresp")
-        corresp_id = (
-            corresp.find("sup").text if corresp and corresp.find(
-                "sup") else None
-        )
+        corresp_ids = set()
+        email_only_ids = set()
+        if corresp and corresp.find("sup"):
+            corresp_ids.add(corresp.find("sup").text.strip())
+        if not corresp_ids:
+            for p in self.soup.select("li > p.first.last"):
+                sup = p.find("sup")
+                if not sup:
+                    continue
+                mark = sup.get_text(strip=True)
+                if not mark or mark.isdigit():
+                    continue
+                txt = p.get_text(" ", strip=True)
+                if not txt.startswith(mark):
+                    continue
+                low = txt.lower()
+                if "correspondence" in low or "corresponding" in low:
+                    corresp_ids.add(mark)
+                elif "e-mail" in low or "electronic mail" in low or p.find("a", class_="email"):
+                    email_only_ids.add(mark)
 
         if authors_div := self.soup.find("div",
                                          class_="publicationContentAuthors"):
@@ -86,10 +102,7 @@ class AIPPublishing(PublisherParser):
                                     if affiliation_id := sup_split_part.strip():
                                         affiliation_ids.append(affiliation_id)
 
-                        if corresp_id and corresp_id in affiliation_ids:
-                            is_corresponding = True
-                        else:
-                            is_corresponding = False
+                        is_corresponding = any(aid in corresp_ids for aid in affiliation_ids)
 
                         authors.append(
                             Author(
@@ -98,6 +111,10 @@ class AIPPublishing(PublisherParser):
                                 is_corresponding=is_corresponding,
                             )
                         )
+        if email_only_ids and not any(a.is_corresponding for a in authors):
+            marked = [a for a in authors if any(aid in email_only_ids for aid in a.aff_ids)]
+            if len(marked) == 1:
+                marked[0].is_corresponding = True
         return authors
 
     def get_affiliations(self):

@@ -93,7 +93,9 @@ class SilverchairBooks(PublisherParser):
         head = head.strip()
         tokens = rest.replace(",", " ").split()
         if sep and " " in head and tokens and all(_is_credential(t) for t in tokens) \
-                and not any(_NAME_SUFFIX.match(t) or _INITIALS.match(t) for t in tokens):
+                and not any(_NAME_SUFFIX.match(t) for t in tokens) \
+                and (not any(_INITIALS.match(t) for t in tokens)
+                     or (len(tokens) >= 2 and any(not _INITIALS.match(t) for t in tokens))):
             return head
         return name
 

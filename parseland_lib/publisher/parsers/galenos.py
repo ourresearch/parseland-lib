@@ -230,8 +230,14 @@ class Galenos(PublisherParser):
             raw = squash(text_div.get_text())
             if not raw:
                 continue
-            link = entry.find("a", href=re.compile(r"doi\.org/10\."))
-            doi = _pick_doi(_clean_doi(link["href"]) if link is not None else None, _printed_doi(raw))
+            in_text_link = text_div.find("a", href=re.compile(r"doi\.org/10\."))
+            in_text_doi = _clean_doi(in_text_link["href"]) if in_text_link is not None else None
+            printed = _printed_doi(raw)
+            if in_text_doi or printed:
+                doi = _pick_doi(in_text_doi, printed)
+            else:
+                link = entry.find("a", href=re.compile(r"doi\.org/10\."))
+                doi = _clean_doi(link["href"]) if link is not None else None
             numbers.append(squash(num.get_text()))
             refs.append({"position": len(refs) + 1, "raw": raw, "doi": doi})
         if not refs:

@@ -27,7 +27,8 @@ _BODY_CONTAINER = re.compile(
 # in the random sample print it in.
 _ABSTRACT_HEADING = re.compile(
     r"^\s*(?:abstracts?|résumé|resumen|resumo|riassunto|zusammenfassung|abstrakt|streszczenie|samenvatting|"
-    r"sammanfattning|tiivistelmä|аннотация|анотація|özet|摘要|要旨|抄録|초록|요약)\s*[:.]?\s*$", re.I)
+    r"sammanfattning|tiivistelmä|sažetak|sazetak|аннотация|анотація|özet|الملخص|摘要|要旨|抄録|초록|요약)"
+    r"(?:\s*\([^)]{2,20}\))?\s*[:.]?\s*$", re.I)
 # The English heading: on a page that prints "Resumen" and "Abstract", the text under this one is the English version.
 _ENGLISH_HEADING = re.compile(r"^\s*abstracts?\s*[:.]?\s*$", re.I)
 # "Summary" heads the English version on pages that print "Resumen" / "Résumé" / "Zusammenfassung" for the other one
@@ -142,8 +143,11 @@ _OTHER_WORKS = re.compile(r"related|recommend|similar|also-?read|more-?(?:from|l
 # https://doi.org/... ©2005 American Physical Society'): not abstract text.
 # So are the keyword line and a trailing download link ("... Keywords : Tumor immune microenvironment, ...", "... Download").
 _ARTICLE_HISTORY_TAIL = re.compile(
-    r"\s(?=(?:Received|Accepted|Published)(?: online)?:? \d{1,2} [A-Z][a-z]+ \d{4}|©\s?\d{4}|DOI: https?://"
-    r"|Key ?words?\s*:|Download(?: PDF| full text| article)?$)", re.I)
+    r"\s(?=(?:Received|Accepted|Published)(?: online)?:? \d{1,2} [A-Z][a-z]+ \d{4}|©\s?\d{4}|DOI:\s*(?:https?://|10\.\d{4,9}/)"
+    r"|Key ?words?\s*:|Kata kunci\s*:|Palavras?[- ]chaves?\s*:|Palabras?[- ]claves?\s*:|Mots?[- ]cl[ée]s?\s*:"
+    r"|Ключевые слова\s*:|Ключові слова\s*:|Anahtar (?:kelimeler|sözcükler)\s*:|Słowa kluczowe\s*:"
+    r"|Full\s+Text\s*:\s*PDF\b|Pages?\s*:\s*\d+\s*[-–]\s*\d+\s+Read\s+Full\s+Article\b"
+    r"|Read\s+Full\s+Article$|return to the table of contents\b|Download(?: PDF| full text| article)?$)", re.I)
 
 
 def _trim_article_tail(text):
@@ -592,6 +596,14 @@ def silverchair_corresponding_names(soup):
             text = " ".join(s for s in name_tag.find_all(string=True)
                             if s.find_parent(class_="info-card-footnote") is None and s.find_parent("sup") is None)
             names.append(re.sub(r"\s+", " ", text).strip(" *†‡§,;"))
+    if not names:
+        for fn in soup.select("div.article-footnote"):
+            txt = re.sub(r"\s+", " ", fn.get_text(" ", strip=True))
+            m = re.match(r"^(.+?)\s+can be contacted at\s*:", txt, re.I)
+            if m:
+                cand = m.group(1).strip(" *†‡§,;")
+                if cand and len(cand) <= 80:
+                    names.append(cand)
     return names
 
 
@@ -667,11 +679,24 @@ class PublisherParser(Parser, ABC):
                 corresponding_tag, corresponding_class
             )
 
-        author_meta_keys = {'citation_author', 'dc.Creator', 'bepress_citation_author'}
+        # Choose the first author meta key family present with non-empty values so pages that emit both
+        # citation_author and dc.Creator (e.g. BioOne, SPIE, Continuum) do not duplicate every author.
+        author_meta_keys = ('citation_author', 'bepress_citation_author', 'dc.Creator')
+        chosen_key = None
+        for key in author_meta_keys:
+            if any(
+                (meta.get('name') == key or meta.get('property') == key)
+                and (meta.get('content') or '').strip()
+                for meta in metas
+            ):
+                chosen_key = key
+                break
+        if chosen_key is None:
+            return []
 
         result = None
         for meta in metas:
-            if 'name' in meta.attrs and meta['name'] in author_meta_keys or 'property' in meta.attrs and meta['property'] in author_meta_keys:
+            if meta.get('name') == chosen_key or meta.get('property') == chosen_key:
                 if result:
                     # reset for next author
                     results.append(result)
@@ -690,13 +715,19 @@ class PublisherParser(Parser, ABC):
                     "is_corresponding": is_corresponding,
                 }
             if meta.get("name", None) and meta[
-                "name"] in ("citation_author_institution", "bepress_citation_author_institution"):
+                "name"] in ("citation_author_institution", "bepress_citation_author_institution",
+                            "citation_author_affiliation"):
                 # An institution with no named author open has no one to attach to: an empty
                 # citation_author (OJS sites with blank author names, e.g. in-academy.uz) or a
                 # tag before the first author. Drop it rather than crash the whole page
                 # (Sentry PARSELAND-2, ~590 pages/day; oxjob #1794).
                 if result is not None and meta.get("content") and meta["content"].strip():
-                    result["affiliations"].append(meta["content"].strip())
+                    val = " ".join(meta["content"].split())
+                    if meta["name"] == "citation_author_affiliation" and len(val) > 200 and re.search(
+                        r"\b(?:is|was)\s+(?:a|an|the|professor|pro-vice-chancellor)\b", val, re.I
+                    ):
+                        continue
+                    result["affiliations"].append(val)
 
         # append name from last loop
         if result:
@@ -893,15 +924,51 @@ class PublisherParser(Parser, ABC):
             para = para.parent
         if para is None or para.name in ("body", "html", "[document]"):
             return None
-        if "abstract" in _ident(para).lower():
+        # Meta tags often truncate mid-paragraph (e.g. first 250-500 chars of one <p>). When `para` itself is a
+        # single prose paragraph outside page chrome / full-text body and prints the rest of that very paragraph,
+        # keep the whole paragraph.
+        if (
+            para.name == "p"
+            and not _in_page_chrome(para)
+            and not _in_other_works_block(para)
+            and not any(c.name not in _INLINE_RUN and c.name != "br" for c in para.find_all(True))
+        ):
+            at_pos = self._body_text()[0].find(_alnum(chosen)[20:160])
+            if at_pos >= 0 and not self._inside_full_text(at_pos):
+                para_whole = _LEADING_LABEL.sub("", " ".join(para.get_text(" ", strip=True).split()))
+                para_key = _alnum(para_whole)
+                if (
+                    1.2 * len(chosen) <= len(para_whole) <= 10_000
+                    and key in para_key
+                    and not is_not_abstract(para_whole)
+                    and not (is_english(chosen) and not is_english(para_whole))
+                ):
+                    rest_p = para_key.replace(key, "", 1)
+                    mid_p = len(rest_p) // 2
+                    if rest_p[max(mid_p - 30, 0):mid_p + 30] not in key:
+                        return _trim_article_tail(para_whole)
+        if "abstract" in _ident(para).lower() or (para.get("id") or "").lower() in ("description", "productdescription"):
             block, children = para, [para]
         else:
             block = para.parent
-            if block is None or "abstract" not in _ident(block).lower() or any(
+            if block is not None and "abstract" not in _ident(block).lower() and (block.get("id") or "").lower() not in ("description", "productdescription"):
+                gp = block.parent
+                if gp is not None and ("abstract" in _ident(gp).lower() or (gp.get("id") or "").lower() in ("description", "productdescription")):
+                    block = gp
+            if block is None or (
+                "abstract" not in _ident(block).lower()
+                and (block.get("id") or "").lower() not in ("description", "productdescription")
+            ) or any(
                     getattr(c, "name", None) is None and not isinstance(c, Comment) and str(c).strip()
                     for c in block.children):
                 return None
             children = block.find_all(recursive=False)
+            if (block.get("id") or "").lower() in ("description", "productdescription"):
+                # Book/product description blocks may wrap paragraphs in a single inner value div
+                inner_ps = block.find_all("p")
+                if inner_ps and not any(_in_page_chrome(p) for p in inner_ps):
+                    children = inner_ps
+                    para = inner_ps[0]
         if _in_page_chrome(block) or _in_other_works_block(block):
             return None
         parts = []
@@ -960,6 +1027,11 @@ class PublisherParser(Parser, ABC):
         if el.get("class"):  # bare <p> siblings are a text's paragraphs, not a field's values
             twins = [t for t in el.find_next_siblings(el.name) + el.find_previous_siblings(el.name)
                      if t.get("class") == el.get("class")]
+        if el.name == "td" and el.parent is not None and el.parent.name == "tr":
+            for tr in el.parent.find_next_siblings("tr") + el.parent.find_previous_siblings("tr"):
+                twins.extend(td for td in tr.find_all("td", recursive=False) if td is not el)
+        if not twins and el.name == "p" and "annotation" in (el.get("class") or []):
+            twins.extend(t for t in self.soup.select("div.engdescr p.annotation") if t is not el)
         block = el
         while block is not None and "abstract" not in " ".join(block.get("class") or []).lower():
             block = block.parent if block.parent is not None and block.parent.name not in (
@@ -1069,7 +1141,14 @@ class PublisherParser(Parser, ABC):
                 continue
             # publisher pages: one abstract only. Two different texts under "Abstract" headings mean the page also
             # shows other works' abstracts (a listing, an issue's table of contents): no telling which is this one.
+            # When one match is strictly nested inside the other (an outer tab/panel labelled "Abstract" wrapping an
+            # inner "Abstract:" heading), keep the tighter inner text.
             if found is not None and text != found:
+                if text in found:
+                    found = text
+                    continue
+                if found in text:
+                    continue
                 return None
             found = text
         if found is None and foreign is None and other and is_other_language(other):
@@ -1084,7 +1163,8 @@ class PublisherParser(Parser, ABC):
         """The text under the heading whose label is the text node `node`, or None when the heading is page chrome,
         or what follows it is not an abstract (see parse_headed_abstract_section)."""
         heading = node.parent
-        if heading is None or heading.name in ("a", "button", "option", "title", "script", "style", "label"):
+        if heading is None or heading.name in ("button", "option", "title", "script", "style", "label") or (
+                heading.name == "a" and heading.get("href") is not None):
             return None
         if len(heading.get_text(" ", strip=True)) > 40 or _in_page_chrome(heading):
             return None

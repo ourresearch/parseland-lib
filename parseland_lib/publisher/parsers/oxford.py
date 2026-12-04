@@ -4,7 +4,7 @@ import re
 from parseland_lib.exceptions import UnusualTrafficError
 from parseland_lib.elements import AuthorAffiliations
 from parseland_lib.publisher.parsers.parser import PublisherParser, silverchair_corresponding_cards
-from parseland_lib.publisher.parsers.utils import fill_affiliations_by_name
+from parseland_lib.publisher.parsers.utils import fill_affiliations_by_name, strip_author_degrees
 
 
 class Oxford(PublisherParser):
@@ -63,6 +63,7 @@ class Oxford(PublisherParser):
             or bool(self._extract_schema_author_meta())
             or bool(self._extract_product_author_bios())
             or bool(self._extract_author_affiliations_from_citation_title())
+            or (self.is_publisher_specific_parser() and bool(self.soup.select_one("section.abstract")))
         )
 
     def parse(self):
@@ -257,7 +258,7 @@ class Oxford(PublisherParser):
     def _clean_author_name(cls, name):
         name = re.sub(r"\s+", " ", name or "").strip()
         name = re.sub(r"\s*\*+\s*$", "", name).strip()
-        return name
+        return strip_author_degrees(name)
 
     @classmethod
     def _clean_affiliation_text(cls, text, strip_titles=False, require_signal=True):
@@ -462,13 +463,36 @@ class Oxford(PublisherParser):
              content with the leading "Abstract" prefix stripped — truncated
              at ~160 chars but better than no abstract at all.
         """
-        primary = '\n'.join(
-            tag.text for tag in self.soup.select('section.abstract p')
-            if tag.text and tag.text.strip()
-        ).strip()
-        if primary:
-            return primary
+        abs_section = self.soup.select_one('section.abstract')
+        if abs_section is not None:
+            parts = []
+            for tag in abs_section.select('p, div.block-child-p'):
+                if tag.name == 'p' and tag.find_parent('div', class_='block-child-p') is not None:
+                    continue
+                if tag.find_parent('div', class_='fig') is not None or tag.find_parent('div', class_='table-wrap') is not None:
+                    continue
+                sec = tag.find_parent('div', class_='sec')
+                if sec is not None:
+                    title_el = sec.find('div', class_='title', recursive=False)
+                    if title_el and re.match(
+                        r'^\s*(?:disclosures?|conflicts?\s+of\s+interest)\s*:?\s*$',
+                        title_el.get_text(' ', strip=True),
+                        re.I,
+                    ):
+                        continue
+                txt = tag.text.strip()
+                if txt:
+                    parts.append(txt)
+            primary = '\n'.join(parts).strip()
+            if primary:
+                return primary
 
+        is_correction = False
+        toc_sec = self.soup.select_one('div.article-metadata-tocSections')
+        if toc_sec and re.search(r'\b(?:erratum|errata|corrigendum|correction)\b', toc_sec.get_text(' ', strip=True), re.I):
+            is_correction = True
+        if is_correction:
+            return ''
         chapter_paras = '\n'.join(
             tag.text for tag in self.soup.select('.chapter-para')
             if tag.text and tag.text.strip()
@@ -518,6 +542,8 @@ class Oxford(PublisherParser):
         if normalized.startswith("this content is only available as a pdf"):
             return True
         if normalized.startswith("section editor:"):
+            return True
+        if re.match(r'^\d+\s*[•·]', normalized):
             return True
         if "published on by oxford university press" in normalized:
             return True

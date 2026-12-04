@@ -139,6 +139,7 @@ class NBPublish(PublisherParser):
         entries = self._list_after(heading) if heading else []
         if not entries:
             return None, False
+        from parseland_lib.back_matter import _printed_doi
         refs = []
         for _, raw, holder in entries:
             doi = None
@@ -146,8 +147,8 @@ class NBPublish(PublisherParser):
                 if "doi.org/" in a["href"] and (m := DOI.search(a["href"])):
                     doi = m.group(1)
                     break
-            if doi is None and (m := re.search(r"\bDOI:?\s*(10\.\d{4,9}/\S+)", raw, re.I)):
-                doi = m.group(1)
+            if doi is None:
+                doi = _printed_doi(raw)
             refs.append({"position": len(refs) + 1, "raw": raw, "doi": doi.rstrip(".,;)") if doi else None})
         numbers = [n for n, _, _ in entries]
         whole = numbers == list(range(1, len(numbers) + 1)) and not any(MORE.search(r["raw"]) for r in refs)

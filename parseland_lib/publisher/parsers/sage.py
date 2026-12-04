@@ -1,7 +1,7 @@
 import re
 
 from parseland_lib.publisher.parsers.parser import PublisherParser
-from parseland_lib.publisher.parsers.utils import is_h_tag, remove_parents
+from parseland_lib.publisher.parsers.utils import is_h_tag, remove_parents, strip_author_degrees
 
 
 class Sage(PublisherParser):
@@ -358,6 +358,9 @@ class Sage(PublisherParser):
             if any([author['affiliations'] for author in result]):
                 authors = result
                 break
+        for author in authors:
+            if isinstance(author, dict) and author.get("name"):
+                author["name"] = strip_author_degrees(author["name"])
         return {"authors": authors, "abstract": self.parse_abstract()}
 
     def get_corresponding_text(self):

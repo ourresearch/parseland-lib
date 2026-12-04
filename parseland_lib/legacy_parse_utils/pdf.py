@@ -237,14 +237,20 @@ def get_pdf_in_meta(page):
                     meta_property = meta.attrib.get('property', None)
 
                     if meta_name == wanted or meta_property == wanted:
-                        if "content" in meta.attrib:
-                            link = DuckLink(href=meta.attrib["content"], anchor="<meta citation_pdf_url>")
+                        if "content" in meta.attrib and (meta.attrib["content"] or "").strip():
+                            href_val = meta.attrib["content"].strip()
+                            if re.match(r'^https?:///', href_val, re.IGNORECASE):
+                                continue
+                            link = DuckLink(href=href_val, anchor="<meta citation_pdf_url>")
                             return _transform_meta_pdf(link, page)
         else:
             # backup if tree fails
             for wanted in _PDF_META_NAMES:
                 regex = r'<meta name="{}" content="(.*?)">'.format(wanted)
-                matches = re.findall(regex, page)
+                matches = [
+                    m.strip() for m in re.findall(regex, page)
+                    if m.strip() and not re.match(r'^https?:///', m.strip(), re.IGNORECASE)
+                ]
                 if matches:
                     link = DuckLink(href=matches[0], anchor="<meta citation_pdf_url>")
                     return _transform_meta_pdf(link, page)
@@ -272,6 +278,9 @@ def find_normalized_license(text, is_dataset=False):
     # "NonDerivative(s)" is "NoDerivatives": "Creative Commons Attribution-NonCommercial-NonDerivative 4.0" read as
     # cc-by-nc, the name cut short (#2239, round 6: an OJS journal's footer, revistas.ucr.ac.cr)
     normalized_text = text.replace(" ", "").replace("-", "").lower().replace("nonderiv", "noderiv")
+    # Handle "Creative Commons License Attribution ..." where "license"/"licence" sits between family & condition
+    normalized_text = normalized_text.replace("creativecommonslicenseattribution", "creativecommonsattribution")
+    normalized_text = normalized_text.replace("creativecommonslicenceattribution", "creativecommonsattribution")
 
     # the lookup order matters
     # assumes no spaces, no dashes, and all lowercase
@@ -282,30 +291,41 @@ def find_normalized_license(text, is_dataset=False):
         ("koreanjpathol.org/authors/access.php", "cc-by-nc"),  # their access page says it is all cc-by-nc now
         ("elsevier.com/openaccess/userlicense", "publisher-specific-oa"),  #remove the - because is removed in normalized_text above
         ("pubs.acs.org/page/policy/authorchoice_termsofuse.html", "publisher-specific-oa"),
+        ("/page/policy/authorchoice_termsofuse.html", "publisher-specific-oa"),
+        ("openedition.org/12554", "publisher-specific-oa"),
         ("open.canada.ca/en/opengovernmentlicencecanada", "other-oa"),
+        ("nationalarchives.gov.uk/doc/opengovernmentlicence", "other-oa"),
 
         ("creativecommons.org/licenses/byncnd", "cc-by-nc-nd"),
         ("creativecommonsattributionnoncommercialnoderiv", "cc-by-nc-nd"),
+        ("attributionnoncommercialnoderivatives4.0", "cc-by-nc-nd"),
+        ("attributionnoncommercialnoderivatives3.0", "cc-by-nc-nd"),
+        ("/images/cc/byncnd.png", "cc-by-nc-nd"),
         ("ccbyncnd", "cc-by-nc-nd"),
 
         ("creativecommons.org/licenses/byncsa", "cc-by-nc-sa"),
         ("creativecommonsattributionnoncommercialsharealike", "cc-by-nc-sa"),
+        ("/images/cc/byncsa.png", "cc-by-nc-sa"),
         ("ccbyncsa", "cc-by-nc-sa"),
 
         ("creativecommons.org/licenses/bynd", "cc-by-nd"),
         ("creativecommonsattributionnoderiv", "cc-by-nd"),
+        ("/images/cc/bynd.png", "cc-by-nd"),
         ("ccbynd", "cc-by-nd"),
 
         ("creativecommons.org/licenses/bysa", "cc-by-sa"),
         ("creativecommonsattributionsharealike", "cc-by-sa"),
+        ("/images/cc/bysa.png", "cc-by-sa"),
         ("ccbysa", "cc-by-sa"),
 
         ("creativecommons.org/licenses/bync", "cc-by-nc"),
         ("creativecommonsattributionnoncommercial", "cc-by-nc"),
+        ("/images/cc/bync.png", "cc-by-nc"),
         ("ccbync", "cc-by-nc"),
 
         ("creativecommons.org/licenses/by", "cc-by"),
         ("creativecommonsattribution", "cc-by"),
+        ("/images/cc/by.png", "cc-by"),
         ("ccby", "cc-by"),
 
         ("creativecommons.org/publicdomain/zero", "public-domain"),
@@ -316,6 +336,8 @@ def find_normalized_license(text, is_dataset=False):
         # the rights statement of digitised and extracted works (Plazi treatments, BHL scans): "No known copyright
         # restrictions apply." The label counts it as a public-domain statement (#2239, round 2: 2 of 2 dev pages)
         ("noknowncopyrightrestrictions", "public-domain"),
+        ("workoftheunitedstatesgovernment", "public-domain"),
+        ("believesthatthisitemisnotincopyright", "public-domain"),
 
         ("arxiv.orgperpetual", "publisher-specific-oa"),
         ("arxiv.orgnonexclusive", "publisher-specific-oa"),
@@ -447,11 +469,13 @@ def get_useful_links(page):
         "//div[@id=\'booktoc\']",  # https://link.springer.com/book/10.1007%2F978-3-319-63811-9
         "//div[@id=\'tocWrapper\']",  # https://www.elgaronline.com/view/edcoll/9781786431417/9781786431417.xml
         "//tr[@class=\'bookTocEntryRow\']",  # https://www.degruyter.com/document/doi/10.3138/9781487514976/html
+        "//ul[@class=\'reference\']",
+        "//li[@class=\'ref_layer\']",
     ]
 
     for section_finder in bad_section_finders:
         for bad_section in tree.xpath(section_finder):
-            bad_section.clear()
+            bad_section.clear(keep_tail=True)
 
     # now get the links
     link_elements = tree.xpath("//a")
@@ -476,13 +500,21 @@ def get_useful_links(page):
             link.anchor = 'pdf_generator'
             link.href = link.attrib['href']
         else:
-            # also a useful link if it has a solo image in it, and that image includes "pdf" in its filename
+            # also a useful link if it has a solo image or icon in it whose src/alt/class includes "pdf"
             link_content_elements = [l for l in link]
             if len(link_content_elements) == 1:
                 link_insides = link_content_elements[0]
                 if link_insides.tag == "img":
-                    if "src" in link_insides.attrib and "pdf" in link_insides.attrib["src"]:
-                        link.anchor = "image: {}".format(link_insides.attrib["src"])
+                    img_src = link_insides.attrib.get("src", "")
+                    img_alt = link_insides.attrib.get("alt", "")
+                    if "pdf" in img_src.lower() or "pdf" in img_alt.lower():
+                        link.anchor = "image: {}".format(img_src or img_alt)
+                        if "href" in link.attrib:
+                            link.href = link.attrib["href"]
+                elif link_insides.tag in ("i", "span"):
+                    icon_cls = link_insides.attrib.get("class", "")
+                    if "pdf" in icon_cls.lower():
+                        link.anchor = "icon: {}".format(icon_cls)
                         if "href" in link.attrib:
                             link.href = link.attrib["href"]
 
@@ -519,14 +551,28 @@ def is_not_pdf_file(url):
     except ValueError:
         return False
     # archive.org's "ZIP of all files" link has no extension (http://archive.org/compress/02168_202012)
-    return bool(NOT_PDF_FILE.search(parsed.path)) or (
-        parsed.netloc.endswith("archive.org") and parsed.path.startswith("/compress/"))
+    if bool(NOT_PDF_FILE.search(parsed.path)):
+        return True
+    if parsed.netloc.endswith("archive.org") and parsed.path.startswith("/compress/"):
+        return True
+    if "/files/" in parsed.path.lower() and re.search(r"\.(?:docx?|pptx?|odt|rtf)$", parsed.path, re.I):
+        return True
+    return False
 
 
 def has_bad_href_word(href):
     if is_not_pdf_file(href):  # skip to the next candidate link, not to no PDF at all
         return True
     href_blacklist = [
+        # Citation exports, search results, preview-only downloads, and HTML redirectors
+        "export-endnote",
+        "export-ris",
+        "export-bibtex",
+        "searchresults.aspx",
+        "metadatasearch",
+        "/papers_preview/",
+        "stacks.iop.org",
+
         # = closed 10.1021/acs.jafc.6b02480
         # editorial and advisory board
         "/eab/",
@@ -586,6 +632,9 @@ def has_bad_href_word(href):
 
         # https://zenodo.org/record/1238858
         ".tar.",
+
+        # GraphPad Prism data file, not a PDF
+        ".pzfx",
 
         # http://www.bioone.org/doi/full/10.1642/AUK-18-8.1
         "/doi/full/10.1642",
@@ -682,6 +731,7 @@ def has_bad_href_word(href):
 
         # https://journals.lww.com/annalsofsurgery/Abstract/9000/Frailty_in_Older_Patients_Undergoing_Emergency.95070.aspx
         'coi_disclosure.pdf',
+        'open-practices-disclosure-form',
 
         # https://doi.org/10.1504/ijbge.2020.10028180
         '_leaflet.pdf',
@@ -715,6 +765,30 @@ def has_bad_href_word(href):
 
         # https://repositorio.unesp.br/handle/11449/161850
         'WOS000382116900027.pdf',
+
+        # Site policies, login/access forms, non-PDF formats, catalogues, samples, and metadata exports
+        'trademark-policy',
+        '/login.html',
+        '/library_access',
+        '/request-a-copy',
+        '?format=textfile',
+        'fulljournal.kci',
+        '/docucenter',
+        '/topdownloads.html',
+        '/latest-catalogues',
+        '/download-the-app',
+        'guidelines%20for%20author',
+        'guidelines-for-author',
+        'pdf-faq',
+        'export-zotero',
+        'frontespizio.pdf',
+        '-amostra-',
+        '/embreve',
+        '/account/downloads',
+        'facultyopinions.com/fulltext/doi/',
+        '/fulltext/doi/',
+        'pdf=chapter%20toc',
+        'deposez-vos-pdf',
     ]
 
     href_whitelist = [
@@ -760,6 +834,8 @@ def has_bad_href_word(href):
         # an 8-page dompdf file) before the report's own "Download PDF"; 160 NAP reports served the bios file as
         # their PDF (oxjob #1152, ZD 28305, 10.17226/28582 via projects/HMD-FNB-23-06/publication/28582).
         r'nationalacademies\.org/projects/[^/?#]+/download-bios(?:[/?#]|$)',
+        # Project MUSE article summary pages are HTML abstracts, not PDFs
+        r'muse\.jhu\.edu/article/\d+/summary(?:[/?#]|$)',
     ]
 
     for bad_pattern in bad_patterns:
@@ -790,6 +866,9 @@ def has_bad_anchor_word(anchor_text):
 
         # = closed http://europepmc.org/abstract/med/18998885
         "bulk downloads",
+
+        # Whole-book PDF link on a book chapter page is not the chapter's own PDF
+        "download book pdf",
 
         # http://www.utpjournals.press/doi/pdf/10.3138/utq.35.1.47
         "license agreement",
@@ -853,6 +932,17 @@ def has_bad_anchor_word(anchor_text):
         # https://onlinelibrary.wiley.com/toc/15213994/1877/89/22
         'Reprint Order Form',
         'Cost Confirmation and Order Form',
+
+        # Site apps, catalogues, stats, samples, metadata exports, and non-PDF formats
+        'download the app',
+        'top 10 downloads',
+        'latest journals catalogue',
+        'amostra do livro',
+        'zotero',
+        'frequently asked questions',
+        'filter, browse and download',
+        'full text xml',
+        'download dataset as tab-delimited text',
     ]
     for bad_word in anchor_blacklist:
         if bad_word.lower() in anchor_text.lower():
@@ -1047,18 +1137,46 @@ def find_pdf_link(resolved_url, soup, page_with_scripts=None) -> DuckLink:
     # links — the unsorted cap was silently clipping them. Sorting PDF-shaped
     # links to the front keeps the 50-cap as a hard upper bound while ensuring
     # every plausible PDF link is evaluated.
-    def _is_pdf_shaped(l) -> bool:
-        h = (l.href or "").lower()
-        return any(
-            t in h
-            for t in ("/pdf", "/epdf", "pdfft", ".pdf", "downloadpdf")
-        )
+    _META_PDF_TOKENS = (
+        "format=pdf",
+        "/article/download/",
+        "downloadarticlefile",
+        "journal-article-file",
+        "getfile.php",
+        "/storage/download/",
+    )
 
-    pdf_shaped = [l for l in links if _is_pdf_shaped(l)]
-    others = [l for l in links if not _is_pdf_shaped(l)]
-    links = (pdf_shaped + others)[:50]  # limit to 50 links
+    _PDF_BUTTON_ANCHORS = frozenset((
+        "pdf", "download pdf", "article pdf", "full text pdf", "view pdf", "get pdf", "open pdf", "pdf/epub",
+    ))
+
+    def _is_url_pdf_shaped(l) -> bool:
+        h = (l.href or "").strip().lower()
+        if not h or h in ("/", ".", "./") or h.startswith("#"):
+            return False
+        if any(t in h for t in ("/pdf", "/epdf", "pdfft", ".pdf", "downloadpdf", "/deliver?redirecturl=/content/")):
+            return True
+        if l.anchor == "<meta citation_pdf_url>" and any(t in h for t in _META_PDF_TOKENS):
+            return True
+        return False
+
+    def _is_anchor_pdf_shaped(l) -> bool:
+        h = (l.href or "").strip().lower()
+        if not h or h in ("/", ".", "./") or h.startswith("#") or h.endswith("/"):
+            return False
+        anc = " ".join((l.anchor or "").lower().split())
+        return anc in _PDF_BUTTON_ANCHORS and not has_bad_href_word(h)
+
+    url_pdf_shaped = [l for l in links if _is_url_pdf_shaped(l)]
+    anchor_pdf_shaped = [l for l in links if not _is_url_pdf_shaped(l) and _is_anchor_pdf_shaped(l)]
+    others = [l for l in links if not _is_url_pdf_shaped(l) and not _is_anchor_pdf_shaped(l)]
+    links = (url_pdf_shaped + anchor_pdf_shaped + others)[:50]  # limit to 50 links
 
     for link in links:
+
+        href_s = (link.href or "").strip()
+        if not href_s or href_s in ("/", ".", "./") or href_s.startswith("#"):
+            continue
 
         if is_known_bad_link(resolved_url, link):
             continue
@@ -1080,8 +1198,13 @@ def find_pdf_link(resolved_url, soup, page_with_scripts=None) -> DuckLink:
         ]):
             continue
 
-        if link.href.startswith('#'):
-            continue
+        # A bare domain root URL (e.g. "http://www.dgim.de") or a non-meta DOI resolver link is never a PDF link.
+        if href_s.startswith(('http://', 'https://')):
+            _parsed_href = urlparse(href_s)
+            if _parsed_href.path in ('', '/') and not _parsed_href.query:
+                continue
+            if link.anchor != "<meta citation_pdf_url>" and (_parsed_href.hostname or '').lower() in ('doi.org', 'dx.doi.org', 'www.doi.org'):
+                continue
 
         # download link ANCHOR text is something like "manuscript.pdf" or like "PDF (1 MB)"
         # = open repo http://hdl.handle.net/1893/372
@@ -1171,12 +1294,29 @@ def find_pdf_link(resolved_url, soup, page_with_scripts=None) -> DuckLink:
 
         anchor = link.anchor or ''
         href = link.href or ''
-        version_labels = ['submitted version', 'accepted version', 'published version']
+        href_low = href.lower()
+        anchor_low = anchor.lower().strip()
+        version_labels = ['submitted version', 'accepted version', 'published version', 'accepted manuscript']
 
         if (
-            any(re.match(r'^{}(?:\s+\([0-9.,gmkb ]+\))?$'.format(label), anchor.lower()) for label in version_labels)
-            and (href.lower().endswith('.pdf') or '.pdf?' in href.lower())
+            any(re.match(r'^{}(?:\s+\([0-9.,gmkb ]+\))?$'.format(label), anchor_low) for label in version_labels)
+            and (href_low.endswith('.pdf') or '.pdf?' in href_low)
         ):
+            return link
+
+        # Direct .pdf links with standard full-text/open/download labels across repositories and international journals
+        # (e.g. Italian IRIS "Visualizza/Apri", Russian "скачать", Chinese "全文阅读", "Main document", "Full Paper").
+        if (href_low.endswith('.pdf') or '.pdf?' in href_low) and any(
+            lbl in anchor_low for lbl in (
+                'visualizza/apri', 'скачать', '全文阅读', 'main document',
+                'read full article', 'full paper', 'show full text',
+                'access the full journal article',
+            )
+        ):
+            return link
+
+        # UN-iLibrary / iLibrary chapter/book reader links (/deliver?redirecturl=/content/...)
+        if '/deliver?redirecturl=/content/' in href_low and anchor_low == 'reader':
             return link
 
     return None

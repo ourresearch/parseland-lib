@@ -140,12 +140,29 @@ class Frontiers(PublisherParser):
                 affiliations = self.get_affiliations()
             else:
                 authors, affiliations = self.get_v4()
-            abstract = self.parse_abstract_meta_tags()
+            abstract = self._visible_article_abstract() or self.parse_abstract_meta_tags()
         authors_affiliations = self.merge_authors_affiliations(authors, affiliations)
         return {
             "authors": authors_affiliations,
             "abstract": abstract,
         }
+
+    def _visible_article_abstract(self):
+        """Visible abstract paragraphs inside div.JournalAbstract, preferred over stale meta tags."""
+        for box in self.soup.select("div.JournalAbstract"):
+            paras = []
+            for p in box.find_all("p", recursive=False):
+                classes = " ".join(p.get("class") or []).lower()
+                if any(k in classes for k in ("note", "keyword", "citation", "author")):
+                    continue
+                txt = re.sub(r"\s+", " ", p.get_text(" ", strip=True)).strip()
+                if not txt or _KEYWORDS_LINE.match(txt) or _ABSTRACT_HEADING.fullmatch(txt):
+                    continue
+                paras.append(txt)
+            joined = "\n".join(paras).strip()
+            if len(joined) >= 60:
+                return joined
+        return None
 
     def _conference_byline(self):
         """The byline of a Frontiers conference abstract (10.3389/conf.*, the Frontiers Events pages), or None.

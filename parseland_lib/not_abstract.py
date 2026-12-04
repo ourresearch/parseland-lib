@@ -107,6 +107,8 @@ _KEY_PATTERNS = [
     r"lists the conference organizers sponsors patrons and or committee members",
     r"presents the welcome message from this conference",
     r"provides notice of upcoming conference events of interest to practitioners and researchers",
+    r"the original version of this article has been updated",
+    r"(?:pdf )?this content is only available as a pdf",
 ]
 _KEY_RE = re.compile("|".join(f"(?:{p})" for p in _KEY_PATTERNS))
 
@@ -142,6 +144,10 @@ _TEMPLATE_RES = [
     # CABI book front matter: the publisher's disclaimers (oxjob #1800 EXPLORE § 13, 26 Oct)
     re.compile(r"the views expressed in this (?:publication|book|volume|report|chapter) are those of the author"),
     re.compile(r"the information is supplied without obligation and on the understanding that"),
+    # Journal stand-in explaining that an opening excerpt is shown because no abstract exists
+    re.compile(r"(?:article\s+)?(?:abstract\s+)?because this (?:piece|article|item|paper|letter|editorial) does not have an abstract,?\s+we have provided\b"),
+    # Plain-language summary / companion piece whose "Abstract" holds only a pointer URL to the full paper
+    re.compile(r"(?:full\s+(?:paper|article|text)|original\s+(?:article|paper))\s*:\s*https?://\S+$"),
     # Frontiers article header saved as the abstract: 'EDITORIAL article Front. Neurol., 30 August 2023Sec. Epilepsy
     # Volume 14 - 2023 | https://doi.org/10.3389/fneur.2023.1270702' (16.6K works on 26 Oct, legacy backfill; #1857)
     re.compile(r"[a-z][a-z -]{2,40} article front\. [^,]{2,60}, \d{1,2} [a-z]+ \d{4}.{0,200}?https?://doi\.org/10\.3389/\S+$"),

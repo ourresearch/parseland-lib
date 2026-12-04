@@ -1,3 +1,4 @@
+import copy
 import re
 
 from bs4 import BeautifulSoup, NavigableString, Tag
@@ -770,8 +771,18 @@ class ElsevierBV(PublisherParser):
         paragraph_text = citation_free_text if citation_free else (lambda tag: tag.text)
 
         if abs_header := self.soup.find(lambda tag: is_h_tag(tag) and tag.text.lower().strip() == 'abstract'):
-            if abs_tag := abs_header.find_next_sibling('div', class_='section-paragraph'):
-                return paragraph_text(abs_tag)
+            paras = []
+            for sib in abs_header.next_siblings:
+                if getattr(sib, 'name', None) is None:
+                    continue
+                if is_h_tag(sib):
+                    break
+                if sib.name == 'div' and 'section-paragraph' in (sib.get('class') or []):
+                    txt = paragraph_text(sib).strip()
+                    if txt:
+                        paras.append(txt)
+            if paras:
+                return '\n'.join(paras)
         if abs_tag := self.soup.select_one('h2[data-left-hand-nav="Summary"] + div.section-paragraph'):
             return paragraph_text(abs_tag)
 
@@ -886,6 +897,48 @@ class ElsevierBV(PublisherParser):
             if len(frontmatter_text) > len(meta_text):
                 return frontmatter_text
 
+        # Elsevier JBS meeting-abstract pages (e.g. Annals of Oncology /abstract) render the structured abstract as
+        # top-level <section id="sec-1"> (Background/Objectives/Purpose, Methods, Results, Conclusions) with no
+        # #abstracts wrapper, followed by Legal entity / Funding / Disclosure sections.
+        og_url_meta = self.soup.find("meta", attrs={"property": "og:url"})
+        if og_url_meta and (og_url_meta.get("content") or "").lower().rstrip("/").endswith("/abstract"):
+            sec_tags = self.soup.select('section[id^="sec-"]')
+            if sec_tags:
+                _struct_ok = re.compile(
+                    r"^(?:background|objectives?|aims?|purpose|introduction|methods?|materials?\s+and\s+methods?|"
+                    r"patients?\s+and\s+methods?|results?|findings?|conclusions?|discussion|summary|clinical\s+trial)",
+                    re.I,
+                )
+                _struct_stop = re.compile(
+                    r"^(?:legal\s+entity|funding|disclosure|conflicts?\s+of\s+interest|acknowledge?ments?|references?)",
+                    re.I,
+                )
+                sec_parts = []
+                matched_headings = 0
+                for sec in sec_tags:
+                    h = sec.find(["h2", "h3", "h4"])
+                    h_txt = " ".join(h.get_text(" ", strip=True).split()) if h else ""
+                    if _struct_stop.match(h_txt):
+                        break
+                    if not _struct_ok.match(h_txt):
+                        continue
+                    matched_headings += 1
+                    sec_copy = copy.copy(sec)
+                    for tbl in sec_copy.select("table, figure, .table-wrap"):
+                        tbl.decompose()
+                    p_texts = [
+                        " ".join(paragraph_text(p).split())
+                        for p in sec_copy.find_all(["p", "div"], class_=lambda c: not c or "section-paragraph" in c or "paragraph" in c)
+                        if p.name == "p" or (p.name == "div" and not p.find("p"))
+                    ]
+                    p_texts = [t for t in p_texts if t and t != h_txt]
+                    if p_texts:
+                        sec_parts.append(f"{h_txt}: " + " ".join(p_texts))
+                if matched_headings >= 2 and sec_parts:
+                    joined = "\n".join(sec_parts)
+                    if 150 <= len(joined) <= 5000:
+                        return joined
+
         return abs_text
 
     def parse_short_citation_abstract_meta(self):
@@ -969,6 +1022,19 @@ class ElsevierBV(PublisherParser):
             or len(body) < len(description) * 5.0
         ):
             return None
+
+        # Do not discard a clean structured meeting abstract (Objectives/Background, Methods, Results, Conclusions)
+        # just because og:description only holds its first short section.
+        if len(body) <= 3500:
+            sec_heads = [
+                h.get_text(" ", strip=True).lower()
+                for h in self.soup.select("div[class*=article__sections] h2, div[class*=article__sections] h3")
+            ]
+            if sum(
+                1 for h in sec_heads
+                if re.match(r"^(?:background|objectives?|purpose|methods?|results?|conclusions?)$", h)
+            ) >= 3:
+                return None
 
         # The safe residual cluster has the description text duplicated near
         # the beginning of the article-section body, followed by unrelated

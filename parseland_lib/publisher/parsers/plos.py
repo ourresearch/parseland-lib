@@ -1,3 +1,5 @@
+import re
+
 from parseland_lib.elements import AuthorAffiliations
 from parseland_lib.publisher.parsers.parser import PublisherParser
 
@@ -16,10 +18,10 @@ class PLOS(PublisherParser):
         author_soup = self.soup.find("div", class_="title-authors")
         authors = author_soup.findAll("li")
         for author in authors:
-            name = author.find("a", class_="author-name")
+            name = author.find("a", class_="author-name") or author.find("span", class_="author-name")
             if not name:
                 continue
-            name = name.text.replace(",", "").strip()
+            name = re.sub(r"\s+", " ", name.text.replace(",", "")).strip()
 
             is_corresponding = True if author.find("span", class_="email") else False
 

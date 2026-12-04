@@ -35,6 +35,16 @@ def ekb_corresponding_marks(soup):
             elif sup is not None and "*" in sup.get_text():
                 stars.append(len(names))
             names.append(link.get_text(" ", strip=True).replace("*", "").strip())
+    if not names:
+        for link in soup.select("a[data-content][data-original-title]"):
+            nm = link.get_text(" ", strip=True).replace("*", "").strip()
+            if not nm or len(nm) > 80:
+                continue
+            content = (link.get("data-content") or "").lower()
+            orig_title = (link.get("data-original-title") or "").lower()
+            if "corresponding author" in content or "email to corresponding author" in orig_title:
+                envelopes.append(len(names))
+            names.append(nm)
     return names, envelopes or _singles_out(stars, len(names))
 
 

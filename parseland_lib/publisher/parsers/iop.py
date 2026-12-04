@@ -1,4 +1,5 @@
 import re
+import unicodedata
 
 from bs4 import Tag
 
@@ -8,12 +9,45 @@ from parseland_lib.publisher.parsers.parser import PublisherParser
 from parseland_lib.publisher.parsers.utils import email_matches_name
 
 CORRESPONDENCE_NOTE_RE = re.compile(r"authors?\s+to\s+whom\s+(?:any\s+)?correspondence\s+should\s+be\s+addressed", re.I)
+_EMAIL_IN_TEXT_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+
+
+def _fold_ascii(s):
+    return "".join(
+        c for c in unicodedata.normalize("NFKD", s or "")
+        if not unicodedata.combining(c)
+    )
 
 
 def _name_key(name):
     """'Xi-Ling Xue (薛希玲)' and 'Xi-Ling  Xue' compare equal."""
     name = re.sub(r"\([^)]*\)", " ", name or "")
     return re.sub(r"\s+", " ", name).strip().casefold()
+
+
+def _email_matches_author(href, author_name):
+    if email_matches_name(href, author_name):
+        return True
+    folded = _fold_ascii(author_name)
+    if folded != author_name and email_matches_name(href, folded):
+        return True
+    return False
+
+
+def _match_email_to_authors(href, authors):
+    """Return authors matching href, disambiguating shared surnames with given-name tokens."""
+    matches = [a for a in authors if _email_matches_author(href, a["name"])]
+    if len(matches) <= 1:
+        return matches
+    local = (href.split(":", 1)[-1].split("@", 1)[0]).lower()
+    local = re.sub(r"[^a-z]", "", local)
+    narrowed = []
+    for a in matches:
+        parts = [re.sub(r"[^a-z]", "", _fold_ascii(p).lower()) for p in re.split(r"[\s.-]+", a["name"])]
+        given_parts = [p for p in parts[:-1] if len(p) >= 2]
+        if any(gp in local for gp in given_parts):
+            narrowed.append(a)
+    return narrowed or matches
 
 
 class IOP(PublisherParser):
@@ -76,6 +110,15 @@ class IOP(PublisherParser):
         if not affiliations:
             return
         if len(affiliations) == 1:
+            # If citation_author_institution already assigned affiliations to some authors
+            # and the visible byline uses superscript markers that omit the rest, do not
+            # force-copy affiliation 1 onto unmarked authors.
+            if any(a.get("affiliations") for a in authors):
+                itemprop_authors = self.soup.select('[itemprop="author"]')
+                if itemprop_authors and any(a.find("sup") for a in itemprop_authors) and not all(
+                    a.find("sup") for a in itemprop_authors
+                ):
+                    return
             for author in authors:
                 if not author.get("affiliations"):
                     author["affiliations"] = affiliations[:]
@@ -93,7 +136,7 @@ class IOP(PublisherParser):
         text = re.sub(r"\s+", " ", text)
         if not text:
             return []
-        numbered = re.findall(r"(?:^|\s)(\d+)\s+(.+?)(?=\s+\d+\s+|$)", text)
+        numbered = re.findall(r"(?:^|\s)(\d{1,2})\s+(.+?)(?=\s+\d{1,2}\s+|$)", text)
         if numbered:
             return [
                 aff.strip()
@@ -108,21 +151,21 @@ class IOP(PublisherParser):
     def _mark_corresponding_authors(self, authors):
         if not authors:
             return
-        real_mailto_tags = self._real_mailto_tags()
-        real_mailto_hrefs = []
-        seen_mailto_hrefs = set()
-        for tag in real_mailto_tags:
-            href = tag.get("href", "").lower()
-            if href not in seen_mailto_hrefs:
-                seen_mailto_hrefs.add(href)
-                real_mailto_hrefs.append(href)
-        if len(real_mailto_hrefs) == 1:
-            href = real_mailto_hrefs[0]
-            for author in authors:
-                if email_matches_name(href, author["name"]):
-                    author["is_corresponding"] = True
+        cards_handled = self._mark_author_cards(authors)
 
-        self._mark_author_cards(authors)
+        if not cards_handled:
+            real_mailto_tags = self._real_mailto_tags()
+            real_mailto_hrefs = []
+            seen_mailto_hrefs = set()
+            for tag in real_mailto_tags:
+                href = tag.get("href", "").lower()
+                if href not in seen_mailto_hrefs:
+                    seen_mailto_hrefs.add(href)
+                    real_mailto_hrefs.append(href)
+            if real_mailto_hrefs and (len(real_mailto_hrefs) == 1 or len(real_mailto_hrefs) < len(authors)):
+                for href in real_mailto_hrefs:
+                    for author in _match_email_to_authors(href, authors):
+                        author["is_corresponding"] = True
 
         for block in self.soup.select(".wd-jnl-art-author-affiliations, .wd-jnl-art-author-notes"):
             text = block.get_text(" ", strip=True)
@@ -135,31 +178,70 @@ class IOP(PublisherParser):
                 self._mark_numbered_corresponding_author(authors, match.group(1))
 
     def _mark_author_cards(self, authors):
-        """Mark the authors whose own card in IOP's author list carries the correspondence note, and only them.
+        """Mark the authors whose own card in IOP's author list carries the correspondence note
+        or (when no card carries a correspondence note) an email shown for a proper subset of authors.
 
         An author's card is the name's following siblings up to the next name: the `dd` after a `dt.author-list__name`
-        in the `dl` layout, the rest of the author's own `div` in the `p.author-list__name` layout. Reading the whole
-        `dl` as one author's text marked every author on a page with one singular note, and the plural 'Authors to whom
-        ...' note marked no one (oxjob #2217). A card's e-mail alone is left to the page-wide rule above: gold v1.3
-        splits on it (#2146 disputes).
+        in the `dl` layout, the rest of the author's own `div` in the `p.author-list__name` layout.
         """
         noted = set()
+        emailed = {}  # name_key -> list of emails
+        seen_cards = set()
         for name_tag in self.soup.select(".author-list__name"):
+            key = _name_key(name_tag.get_text(" ", strip=True))
+            if not key or key in seen_cards:
+                continue
+            seen_cards.add(key)
+            card_emails = []
             for sibling in name_tag.next_siblings:
                 if not isinstance(sibling, Tag):
                     continue
                 if "author-list__name" in (sibling.get("class") or []):
                     break
-                if CORRESPONDENCE_NOTE_RE.search(sibling.get_text(" ", strip=True)):
-                    noted.add(_name_key(name_tag.get_text(" ", strip=True)))
-                    break
-        if not any(_name_key(author["name"]) in noted for author in authors):
-            return
-        for author in authors:
-            if _name_key(author["name"]) in noted:
-                author["is_corresponding"] = True
-            elif author.get("is_corresponding"):
-                author["is_corresponding"] = False
+                sib_text = sibling.get_text(" ", strip=True)
+                if CORRESPONDENCE_NOTE_RE.search(sib_text):
+                    noted.add(key)
+                for a in sibling.select('a[href^="mailto:"]'):
+                    href = (a.get("href") or "").strip()
+                    if "@" in href and not href.lower().startswith("mailto:?"):
+                        card_emails.append(href)
+                for em in _EMAIL_IN_TEXT_RE.findall(sib_text):
+                    card_emails.append(f"mailto:{em}")
+            if card_emails:
+                emailed[key] = list(dict.fromkeys(e.lower() for e in card_emails))
+
+        if any(_name_key(author["name"]) in noted for author in authors):
+            for author in authors:
+                if _name_key(author["name"]) in noted:
+                    author["is_corresponding"] = True
+                elif author.get("is_corresponding"):
+                    author["is_corresponding"] = False
+            return True
+
+        # Per rubric: on IOP pages, an email shown for some authors but not all is IOP's corresponding mark.
+        if emailed and len(emailed) < len(authors):
+            target_keys = set()
+            for card_key, emails in emailed.items():
+                # Guard against IOP placing another author's email in the wrong card
+                card_author = next((a for a in authors if _name_key(a["name"]) == card_key), None)
+                redirected = False
+                for href in emails:
+                    matched = _match_email_to_authors(href, authors)
+                    if matched and card_author and card_author not in matched:
+                        for m in matched:
+                            target_keys.add(_name_key(m["name"]))
+                        redirected = True
+                if not redirected:
+                    target_keys.add(card_key)
+            if any(_name_key(author["name"]) in target_keys for author in authors):
+                for author in authors:
+                    if _name_key(author["name"]) in target_keys:
+                        author["is_corresponding"] = True
+                    elif author.get("is_corresponding"):
+                        author["is_corresponding"] = False
+                return True
+
+        return False
 
     def _mark_numbered_corresponding_author(self, authors, note_number):
         matched_by_superscript = False
@@ -175,6 +257,11 @@ class IOP(PublisherParser):
         if matched_by_superscript:
             return
 
+        # If the byline renders explicit superscript markers on authors and none carries note_number,
+        # do not misinterpret the footnote number as a 1-based author index.
+        if self.soup.select('[itemprop="author"] sup'):
+            return
+
         index = int(note_number) - 1
         if 0 <= index < len(authors):
             authors[index]["is_corresponding"] = True
@@ -187,9 +274,6 @@ class IOP(PublisherParser):
         ]
 
     def parse_abstract(self):
-        if abstract := self.parse_abstract_meta_tags():
-            return abstract
-
         for abstract_tag in self.soup.select('.wd-jnl-art-abstract'):
             paragraphs = [
                 p.get_text(' ', strip=True)
@@ -201,6 +285,9 @@ class IOP(PublisherParser):
                 abstract = abstract_tag.get_text(' ', strip=True)
             if len(abstract) >= 15:
                 return abstract
+
+        if abstract := self.parse_abstract_meta_tags():
+            return abstract
         return None
 
     # test not passing due to page being blocked

@@ -222,8 +222,31 @@ class OpenEdition(PublisherParser):
                 refs.append({'position': len(refs) + 1, 'raw': raw, 'doi': _printed_doi(raw)})
         return refs or None
 
+    def _has_chapter_fulltext_without_abstract(self):
+        """Books 2025 chapter pages render full text under #anchor-fulltext and stuff the opening
+        paragraph into meta description / citation_abstract when no abstract section exists."""
+        return (self.soup.find(id='anchor-fulltext') is not None
+                and self.soup.select_one('#resume, .resume_text, #abstract, #resumes, .abstract') is None)
+
+    def _abstract(self):
+        # Multi-language abstract block (#resume > .resume > div.resumeContent[lang=...]):
+        # prefer English if present, otherwise take the first language tab rather than concatenating
+        # all languages from citation_abstract.
+        tabs = self.soup.select('#resume div.resumeContent')
+        if tabs:
+            chosen = next(
+                (t for t in tabs if (t.get('lang') or t.get('xml:lang') or '').lower().startswith('en')),
+                tabs[0],
+            )
+            text = squash(chosen.get_text(' '))
+            if text:
+                return text
+        if self._has_chapter_fulltext_without_abstract():
+            return None
+        return self.parse_abstract_meta_tags()
+
     def parse(self):
         return {'authors': self.parse_authors(),
-                'abstract': self.parse_abstract_meta_tags(),
+                'abstract': self._abstract(),
                 'references': self._references(),
                 'references_complete': False}

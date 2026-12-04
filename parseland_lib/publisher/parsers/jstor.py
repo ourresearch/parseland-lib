@@ -28,12 +28,12 @@ from parseland_lib.publisher.parsers.parser import PublisherParser
 from parseland_lib.publisher.parsers.utils import squash
 
 _ASSET_HOST = re.compile(r"^(?:https?:)?//www\.jstor\.org/assets/")
-_STABLE_URL = re.compile(r"^https?://www\.jstor\.org/stable/")
-_TITLE_SUFFIX = re.compile(r"\s+on JSTOR$")
+_STABLE_URL = re.compile(r"^https?://www\.jstor\.org/(?:stable|content)/")
+_TITLE_SUFFIX = re.compile(r"(?:\s+on JSTOR|\s*\|\s*JSTOR)$")
 # the rendered item's summary block, in the current template and the one before it ("turn-away-")
 _SUMMARY = "div.turnaway-content__article-summary-info, div.turn-away-content__article-summary-info"
-# "..., Political Psychology, Vol. 8, No. 1 (Mar., 1987), pp. 125-138" / "..., p. 477": a journal item's citation
-_CITATION_END = re.compile(r", pp?\. [^,]+$")
+# "..., Political Psychology, Vol. 8, No. 1 (Mar., 1987), pp. 125-138" / "..., p. 477" / "..., 321-348"
+_CITATION_END = re.compile(r",\s*(?:pp?\. [^,]+|\d+\s*[–-]\s*\d+)$")
 _REVIEWER_LABEL = "Review by:"
 _NAME_SEPARATOR = re.compile(r",\s+|\s+and\s+|\s+&\s+")
 _SUFFIX = re.compile(r"^(?:jr|sr|ii|iii|iv)\.?$", re.I)
@@ -110,8 +110,14 @@ class JSTOR(PublisherParser):
         citation = squash(meta.get("content")) if meta is not None else ""
         if not title or not _CITATION_END.search(citation):
             return []  # a book's blurb, a chapter's "Index, Class Matters, pp. 203-214" has no title match below
-        # a review's page title is "Review: <title>", its citation carries the bare title
-        for known in (title, re.sub(r"^Review:\s*", "", title)):
+        # a review's page title is "Review: <title>", its citation carries the bare title;
+        # a chapter's SvelteKit description may omit the subtitle after the colon.
+        candidates = [title, re.sub(r"^Review:\s*", "", title)]
+        if ":" in title:
+            prefix = title.split(":", 1)[0].strip()
+            if len(prefix) >= 15:
+                candidates.extend((prefix + ":", prefix))
+        for known in candidates:
             if citation.startswith(known + ", "):
                 return []  # the citation opens with the title: nobody is credited
             if (at := citation.find(", " + known + ", ")) > 0:

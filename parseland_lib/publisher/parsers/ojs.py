@@ -61,8 +61,13 @@ def is_ojs_page(soup, lp_content):
 
 
 def _primary_contact_items(soup):
+    marks = soup.select(".primary_contact")
+    if len(marks) > 1:
+        labelled = [m for m in marks if re.search(r"\bprimary\s+contact\b", _text(m), re.I)]
+        if 0 < len(labelled) < len(marks):
+            marks = labelled
     texts = []
-    for mark in soup.select(".primary_contact"):
+    for mark in marks:
         item = mark.find_parent("li") or mark.find_parent(class_=re.compile(r"author", re.I))
         if item is not None:
             texts.append(_text(item))

@@ -9,7 +9,7 @@ from parseland_lib.elements import Author, AuthorAffiliations, Affiliation
 from parseland_lib.publisher.parsers.parser import PublisherParser
 from parseland_lib.publisher.parsers.utils import squash
 
-_DOI_LINK = re.compile(r"doi\.org/10\.")
+_DOI_LINK = re.compile(r"(?:doi\.org|/doi|/abstract|/html)/10\.")
 _LEADING_NUMBER = re.compile(r"^(\d+)(?:\s+|$)")  # "1 Buckwold V E, ..." (an older list prints its number as text)
 _MORE = re.compile(r"\b(?:show|load|view|see) (?:more|all)\b", re.I)
 
@@ -33,6 +33,9 @@ def _has_thieme_mark(soup):
                 name == "og:url" and "thieme-connect" in content) or (
                 name == "citation_publisher" and "thieme" in content.lower()):
             return True
+    title = head.find("title", recursive=False) if head is not None else soup.find("title")
+    if title is not None and "thieme chemistry" in title.get_text().lower():
+        return True
     return False
 
 
@@ -67,7 +70,10 @@ class Thieme(PublisherParser):
         # 0.3 ms a page on 300 other templates' pages, was 2.2 ms).
         return bool(
             _has_byline_mark(self.soup)
-            or (self.is_publisher_specific_parser() and self.soup.find(id='abstract'))
+            or (
+                self.is_publisher_specific_parser()
+                and (self.soup.find(id='abstract') or self.soup.find("span", class_="cbau"))
+            )
         )
 
     def parse_affiliations(self):
@@ -99,14 +105,68 @@ class Thieme(PublisherParser):
             affs.append(Affiliation(organization=org, aff_id=aff_id))
         return affs
 
+    @staticmethod
+    def _flip_last_first(name):
+        if "," not in name:
+            return name.strip()
+        parts = [p.strip() for p in name.split(",", 1)]
+        if parts[0] and parts[1]:
+            return f"{parts[1]} {parts[0]}"
+        return name.strip()
+
+    def _parse_product_detail_authors(self):
+        """Thieme e-book landing pages separate Editors and Authors into distinct productDetail-* lines."""
+        author_p = self.soup.select_one("p.productDetail-author")
+        editor_p = self.soup.select_one("p.productDetail-editor")
+        if not (author_p and editor_p):
+            return []
+        raw = self._clean_text(author_p.get_text(" ", strip=True))
+        raw = re.sub(r"^(?:Authors?|Autoren)\s*:\s*", "", raw, flags=re.I)
+        results = []
+        for part in raw.split(";"):
+            name = self._flip_last_first(part.strip())
+            if name:
+                results.append(AuthorAffiliations(name=name, affiliations=[]))
+        return self._dedupe_author_affiliations(results)
+
+    def _parse_sos_authors(self):
+        """Science of Synthesis pages list authors in <p class="pirb"><span class="cbau">Last, F.</span>."""
+        pirb = self.soup.select_one("p.pirb")
+        if not pirb:
+            return []
+        results = []
+        for span in pirb.select("span.cbau"):
+            name = self._flip_last_first(self._clean_text(span.get_text(" ", strip=True)))
+            if name:
+                results.append(AuthorAffiliations(name=name, affiliations=[]))
+        return self._dedupe_author_affiliations(results)
+
     def parse_authors(self):
-        authors_tag = self.soup.select_one('.authors')
+        if self.is_publisher_specific_parser():
+            ebook_authors = self._parse_product_detail_authors()
+            if ebook_authors:
+                return ebook_authors
+
+        authors_tag = next(
+            (
+                t
+                for t in self.soup.select('.authors')
+                if not t.find_parent("div", class_="articleDetails")
+                and not t.find_parent("div", class_="listItem")
+            ),
+            None,
+        )
         authors = []
         if not authors_tag:
             embedded_authors = self._parse_embedded_author_spans()
             if embedded_authors:
                 return embedded_authors
-            return self._parse_citation_authors()
+            citation_authors = self._parse_citation_authors()
+            if citation_authors:
+                return citation_authors
+            if self.is_publisher_specific_parser():
+                return self._parse_sos_authors()
+            return []
 
         # Older Thieme pages render "Name A, Name B" as a single text node with
         # no affiliation anchors. Citation metadata gives the reliable split.
@@ -279,39 +339,120 @@ class Thieme(PublisherParser):
                     author.is_corresponding = False
         return authors
 
+    def _mark_corresponding_from_abstract_note(self, authors):
+        """Match 'Address for correspondence[:] Name (email)' inside #abstract when email meta gave no match."""
+        if not authors or any(a.is_corresponding for a in authors):
+            return authors
+        ab = self.soup.select_one("#abstract")
+        if not ab:
+            return authors
+        for p in ab.find_all("p"):
+            txt = self._clean_text(p.get_text(" ", strip=True))
+            m = re.match(r"^Address for correspondence\s*:?\s*(.+)", txt, re.I)
+            if not m:
+                continue
+            rest = m.group(1)
+            # Extract name before '(' or email or comma
+            cand = re.split(r"[\(,]", rest, maxsplit=1)[0].strip(" .:")
+            if not cand:
+                continue
+            cand_norm = self._normalize_alpha(cand)
+            matched = False
+            for author in authors:
+                a_norm = self._normalize_alpha(author.name)
+                if a_norm and (a_norm == cand_norm or a_norm in cand_norm or cand_norm in a_norm):
+                    author.is_corresponding = True
+                    matched = True
+            if matched:
+                for author in authors:
+                    if author.is_corresponding is None:
+                        author.is_corresponding = False
+                return authors
+        return authors
+
     def _parse_citation_authors(self):
-        names = [
-            tag.get("content", "").strip()
-            for tag in self.soup.select('meta[name="citation_author"]')
-            if tag.get("content", "").strip()
-        ]
-        if not names:
+        # Pair each citation_author_institution with the immediately preceding citation_author in document order.
+        grouped = []
+        for tag in self.soup.find_all("meta"):
+            meta_name = tag.get("name")
+            content = (tag.get("content") or "").strip()
+            if not content:
+                continue
+            if meta_name == "citation_author":
+                grouped.append([content, []])
+            elif meta_name == "citation_author_institution" and grouped:
+                if content not in grouped[-1][1]:
+                    grouped[-1][1].append(content)
+        if not grouped:
             return []
 
-        affiliations = [
-            tag.get("content", "").strip()
-            for tag in self.soup.select('meta[name="citation_author_institution"]')
-            if tag.get("content", "").strip()
-        ]
         shared_affiliations = [aff.organization for aff in self.parse_affiliations() if aff.organization]
         results = []
-        for idx, name in enumerate(names):
-            author_affiliations = []
-            if idx < len(affiliations):
-                author_affiliations.append(affiliations[idx])
-            elif len(shared_affiliations) == 1:
-                author_affiliations.extend(shared_affiliations)
+        for name, author_affiliations in grouped:
+            if not author_affiliations and len(shared_affiliations) == 1:
+                author_affiliations = list(shared_affiliations)
             results.append(AuthorAffiliations(name=name, affiliations=author_affiliations))
-        return results
+        return self._dedupe_author_affiliations(results)
+
+    def _parse_english_headed_abstract(self, abstract_el):
+        """When <section id="abstract"> has explicit <h3>Zusammenfassung</h3> and <h3>Abstract</h3>, return the English one."""
+        headings = abstract_el.find_all(["h2", "h3", "h4"])
+        eng_heading = None
+        has_german = False
+        for h in headings:
+            label = self._clean_text(h.get_text(" ", strip=True)).lower().rstrip(":")
+            if label == "zusammenfassung":
+                has_german = True
+            elif label in ("abstract", "summary"):
+                eng_heading = h
+        if not (has_german and eng_heading):
+            return None
+        parts = []
+        for sib in eng_heading.find_next_siblings():
+            if not isinstance(sib, Tag):
+                continue
+            if sib.name in ("h2", "h3", "h4"):
+                break
+            if "articleBox" in (sib.get("class") or []):
+                break
+            if sib.name == "p":
+                t = self._clean_text(sib.get_text(" ", strip=True))
+                if t and not re.match(r"^Address for correspondence\b", t, re.I):
+                    parts.append(t)
+        text = " ".join(parts).strip()
+        return text if len(text) > 50 else None
 
     def parse_abstract(self):
+        abstract_el = self.soup.select_one('#abstract')
+        if abstract_el is not None:
+            if eng := self._parse_english_headed_abstract(abstract_el):
+                return eng
+
         if citation_abstract := self.soup.select_one('meta[name="citation_abstract"]'):
             text = self._clean_abstract_text(citation_abstract.get("content", ""))
             if len(text) > 50:
                 return text
 
-        if abstract := self.soup.select_one('#abstract'):
-            text = abstract.get_text(" ", strip=True)
+        if abstract_el is not None:
+            ab_copy = copy.copy(abstract_el)
+            for junk in ab_copy.select("div.articleFunctions, figure"):
+                junk.decompose()
+            for p in list(ab_copy.find_all("p")):
+                pt = self._clean_text(p.get_text(" ", strip=True))
+                if re.match(r"^Address for correspondence\b", pt, re.I):
+                    p.decompose()
+                elif pt.lower() == "abstract":
+                    p.decompose()
+            # Drop Publication History and anything after it
+            for h in list(ab_copy.find_all(["h2", "h3", "h4"])):
+                if self._clean_text(h.get_text(" ", strip=True)).lower() in (
+                    "publication history", "publikationsverlauf",
+                ):
+                    for sib in list(h.find_next_siblings()):
+                        if isinstance(sib, Tag):
+                            sib.decompose()
+                    h.decompose()
+            text = ab_copy.get_text(" ", strip=True)
             text = self._clean_abstract_text(text)
             if len(text) > 50:
                 return text
@@ -348,6 +489,7 @@ class Thieme(PublisherParser):
         if authors and isinstance(authors[0], Author):
             authors = self.merge_authors_affiliations(authors, affs)
         authors = self._mark_corresponding_from_email_meta(authors)
+        authors = self._mark_corresponding_from_abstract_note(authors)
         abstract = self.parse_abstract()
         # only on Thieme Connect's own pages: on other platforms' pages this parser is a fallback (authors_found)
         references, references_complete = self.parse_references() if self.is_publisher_specific_parser() \

@@ -133,12 +133,12 @@ class IngentaConnect(PublisherParser):
         references = []
         for li in ol.find_all("li", class_="refbody", recursive=False):
             item = copy.copy(li)  # never edit the page: later readers share this soup
-            for link in item.select("span.refExternalLink, a.js-externallink"):
+            for link in item.select('span.refExternalLink, a.js-externallink, a[target="xrefwindow"]'):
                 link.decompose()
             if not (raw := squash(item.get_text())):  # the markup carries its own spaces: "(<span>1996</span>)"
                 continue
             doi = None
-            for a in li.select("a.doilink, span.refExternalLink a.externallink"):
+            for a in li.select('a.doilink, span.refExternalLink a.externallink, a[target="xrefwindow"]'):
                 if match := _DOI.search(a.get("href") or "") or _DOI.search(_text(a)):
                     doi = match.group(1).rstrip(".,;")
                     break

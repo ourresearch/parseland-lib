@@ -2,9 +2,12 @@ import re
 
 from parseland_lib.publisher.parsers.parser import PublisherParser
 
-# A reference's own number at the start of its text: "(1) ", "1) ", "1. ", "[1] ". Stripped only when it equals
-# the entry's position, so a year or a volume number at the start of a reference is never taken for one.
-_LEADING_NUMBER = re.compile(r'^\s*(?:\((\d{1,4})\)|\[(\d{1,4})\]|(\d{1,4})\s*[.)])\s*')
+# A reference's own number at the start of its text: "(1) ", "1) ", "1. ", "[1] ", including full-width Japanese
+# delimiters ("1）", "（1）", "1．", "【1】"). Stripped only when it equals the entry's position, so a year or a volume
+# number at the start of a reference is never taken for one.
+_LEADING_NUMBER = re.compile(
+    r'^\s*(?:[(（](\d{1,4})[)）]|[\[【](\d{1,4})[\]】]|(\d{1,4})\s*[.)．）]|(\d{1,4})(?=\s+[A-ZÀ-ÖØ-Þ\u3040-\u9fff]))\s*'
+)
 _DOI = re.compile(r'\b(10\.\d{4,9}/[^\s"<>]+)')
 _STATED_COUNT = re.compile(r'\((\d{1,5})\)\s*$')
 
@@ -21,10 +24,8 @@ class JSME(PublisherParser):
 
     def parse_abstract(self):
         p_tags = self.soup.select('#article-overiew-abstract-wrap p')
-        for tag in p_tags:
-            if len(tag.text) > 3:
-                return tag.text
-        return None
+        paras = [tag.get_text(" ", strip=True) for tag in p_tags if len(tag.get_text(" ", strip=True)) > 3]
+        return "\n".join(paras) if paras else None
 
     def stated_reference_count(self):
         """The length J-STAGE states for the list: the article menu's 'References (9)' / '引用文献 (9)' link, or the
@@ -40,10 +41,14 @@ class JSME(PublisherParser):
         """(references, references_complete), oxjob #2223 under #2215's contract. J-STAGE prints the list only in
         citation_reference meta tags (the page's own list is filled in by script). Complete only when the count the
         page states equals the tags read."""
+        from parseland_lib.back_matter import _printed_doi
         raws = [m.get('content', '').strip() for m in self.soup.select('meta[name="citation_reference"]')]
         raws = [r for r in raws if r]
-        if not raws:
-            return None, False
+        if not raws or any('citation_' in r for r in raws):
+            raws = [m.get('content', '').strip() for m in self.soup.select('meta[name="references"]')]
+            raws = [r for r in raws if r]
+            if not raws or any('citation_' in r for r in raws):
+                return None, False
         references, numbers = [], []
         for position, raw in enumerate(raws, start=1):
             m = _LEADING_NUMBER.match(raw)
@@ -51,9 +56,7 @@ class JSME(PublisherParser):
             numbers.append(number)
             if number == position:
                 raw = raw[m.end():].strip()
-            doi = _DOI.search(raw)
-            references.append({'position': position, 'raw': raw,
-                               'doi': doi.group(1).rstrip('.,;)]') if doi else None})
+            references.append({'position': position, 'raw': raw, 'doi': _printed_doi(raw)})
         # Whole only on positive evidence: the stated count equals the tags, and the entries' own numbers, when they
         # carry any, run 1..n. Gaps (a paper's notes numbered with its references) or one reference split over two
         # tags ('2)' at position 3) mean the tags are not one entry per reference: not provably whole.
