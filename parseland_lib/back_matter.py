@@ -574,6 +574,8 @@ def ojs_back_matter(soup, themed=False):
     if not lines:
         return plain_citation_tags(soup)
     printed = lines
+    if ojs2 and (tags := plain_citation_tags(soup)).get("references_complete") is True:
+        return tags  # before #2849's OJS 2 reading: the page's citation_reference tags, whole
     if not ojs2 and _printed_lines_whole(printed):
         # the lines as printed already make a whole list: read as before #2849's repairs (on journals they weren't
         # checked on, a repair can turn a right list wrong)
