@@ -971,6 +971,54 @@ def _soup_markup(lp_content):
         return lp_content
 
 
+# oxjob #2849 (fix round 2): the reading paths the accuracy climb added call a list whole only on the hosts where their
+# whole lists were checked against gold labels (dev gold v2.1, and label-v3 labels of stored pages beyond dev: at least
+# 3 pages on the host, none of them a list called whole that isn't the page's whole list). On any other site the same
+# template can truncate, lazy-load or nest its list (the gate's long tail of small hosts showed it: 4 such pages in
+# ~40), so the list is kept but not called whole. A host is added here when labelled pages show it safe.
+_CHECKED_WHOLE_HOSTS = {
+    "keyed_citation_tags": ("acs.org", "aip.org", "bmj.com", "emerald.com", "iop.org", "jamanetwork.com", "jhu.edu",
+                            "oup.com", "redalyc.org", "rsc.org"),
+    "literatum:ref__wrapper": ("cell.com",),
+    "literatum:references__item": ("auajournals.org", "worldscientific.com"),
+    "ojs:repaired": ("unm.ac.id",),
+    "ojs_themed": (),
+    "research_square": (),  # 1 list in 52 not the page's whole list
+    "site:degruyter": ("degruyter.com",),
+    "site:dove": ("dovepress.com",),
+    "site:frontiers": ("frontiersin.org",),
+    "site:highwire": ("bmj.com", "jneurosci.org"),
+    "site:hindawi": (),  # 1 in 30
+    "site:jama": ("jamanetwork.com",),
+    "site:jats_ref_layer": (),
+    "site:lww": ("lww.com",),
+    "site:mdpi": ("mdpi.com",),
+    "site:plos": ("plos.org",),
+    "site:pmc": (),  # 1 in 36
+    "site:pubfactory": ("ajtmh.org", "ametsoc.org", "ashs.org", "thejns.org"),
+    "site:sciencedirect": ("sciencedirect.com",),
+    "site:scirp": ("scirp.org",),
+    "site:scitation": ("scitation.org",),
+    "site:silverchair": ("aacrjournals.org", "acs.org", "aip.org", "asme.org", "biologists.com", "karger.com", "oup.com",
+                         "rsc.org"),
+}
+
+
+def _page_host(soup, *urls):
+    for u in (*urls, _canonical_or_og(soup)):
+        if u and u.startswith("http") and not _is_doi_router_url(u):
+            host = _netloc(u).split(":")[0].removeprefix("www.")
+            if host:
+                return host
+    return None
+
+
+def _whole_call_checked(via, soup, *urls):
+    hosts = _CHECKED_WHOLE_HOSTS.get(via, ())
+    host = _page_host(soup, *urls)
+    return bool(host) and any(host == h or host.endswith("." + h) for h in hosts)
+
+
 def parse_page(lp_content, namespace, resolved_url=None):
     soup = BeautifulSoup(_soup_markup(lp_content), parser='lxml', features='lxml')
     given_url = resolved_url  # before the doi.org sniff below: a review report's DOI is only in this one
@@ -1081,6 +1129,8 @@ def parse_page(lp_content, namespace, resolved_url=None):
         back_matter = ojs_back_matter(soup, themed=True)
         if back_matter.get("references_complete") is not True:
             back_matter = {}  # the readers below may find the whole list
+        elif back_matter.get("references"):
+            back_matter["references_via"] = "ojs_themed"
     if not back_matter and _has(lp_content, "scielo"):
         back_matter = scielo_back_matter(soup, lp_content)
     for key in ("acknowledgments", "funding_statement"):
@@ -1088,7 +1138,8 @@ def parse_page(lp_content, namespace, resolved_url=None):
             back_matter = {**back_matter, key: rs_record[key]}
     if "references" not in back_matter and rs_record.get("references"):
         back_matter = {**back_matter, "references": [
-            {"raw": text, "doi": _printed_doi(text)} for text in rs_record["references"]], "references_complete": True}
+            {"raw": text, "doi": _printed_doi(text)} for text in rs_record["references"]], "references_complete": True,
+            "references_via": "research_square"}
     # a publisher template's own printed reference list, for the publishers whose parsers read none
     if "references" not in back_matter and (site_refs := site_references(soup, lp_content)):
         back_matter = {**back_matter, **site_refs}
@@ -1104,6 +1155,8 @@ def parse_page(lp_content, namespace, resolved_url=None):
             _has(lp_content, "cambridge.org") and is_cambridge_core_page(soup)) and not _has(
             lp_content, "single-article purchase is required"):
         back_matter = {**back_matter, **keyed_citation_tags(soup)}
+        if back_matter.get("references") and "references_via" not in back_matter:
+            back_matter["references_via"] = "keyed_citation_tags"
     # then any page's own "Acknowledgments" / "Funding" sections, for the keys still empty
     if not ("acknowledgments" in back_matter and "funding_statement" in back_matter):
         back_matter = {**headed_back_matter(soup, lp_content), **back_matter}
@@ -1756,6 +1809,11 @@ def parse_page(lp_content, namespace, resolved_url=None):
     if not response.get("references") and back_matter.get("references"):
         response["references"] = back_matter["references"]
         response["references_complete"] = back_matter["references_complete"]
+        # a reading path added in #2849 calls its list whole only on the sites it was checked on (the list is kept
+        # either way: only "whole" is withheld)
+        if response["references_complete"] is True and back_matter.get("references_via") and not _whole_call_checked(
+                back_matter["references_via"], soup, given_url, resolved_url):
+            response["references_complete"] = False
         delimited = back_matter.get("references_delimited") is True
     else:
         delimited = False

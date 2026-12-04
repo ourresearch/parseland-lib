@@ -431,40 +431,45 @@ def pubfactory_references(soup):
     return _result(refs, all(labels) and _numbering_whole(labels) or not any(labels))
 
 
+def _via(name, found):
+    """The reader's result, naming the reading path (parse.py gates whole calls by path and host, #2849)."""
+    return {**found, "references_via": "site:" + name} if found.get("references") else found
+
+
 def site_references(soup, lp_content):
     if raw_has(lp_content, "content-references-list") and raw_has(lp_content, "citationText") and not soup.find(
             "meta", attrs={"name": "citation_reference"}):
-        return pubfactory_references(soup)
+        return _via("pubfactory", pubfactory_references(soup))
     if raw_has(lp_content, 'name="jats-ref-pub"') and raw_has(lp_content, 'class="ref_layer"'):
-        return jats_ref_layer_references(soup)
+        return _via("jats_ref_layer", jats_ref_layer_references(soup))
     if raw_has(lp_content, "referencespapers?referenceid="):
-        return scirp_references(soup)
+        return _via("scirp", scirp_references(soup))
     if raw_has(lp_content, 'class="$reftext"'):
-        return dove_references(soup)
+        return _via("dove", dove_references(soup))
     if raw_has(lp_content, 'class="bibliography') and raw_has(lp_content, "bibliography-sec"):
-        return sciencedirect_references(soup)
+        return _via("sciencedirect", sciencedirect_references(soup))
     if raw_has(lp_content, "reference-mixed-citation") and raw_has(lp_content, 'class="reference"'):
-        return degruyter_references(soup)
+        return _via("degruyter", degruyter_references(soup))
     if raw_has(lp_content, "html-references_list"):
-        return mdpi_references(soup)
+        return _via("mdpi", mdpi_references(soup))
     if raw_has(lp_content, "References__item") or raw_has(lp_content, "ReferencesCopy1"):
-        return frontiers_references(soup)
+        return _via("frontiers", frontiers_references(soup))
     if raw_has(lp_content, '<ol class="references">') and raw_has(lp_content, "reflinks"):
-        return plos_references(soup)
+        return _via("plos", plos_references(soup))
     if raw_has(lp_content, 'name="ncbi_db"') and raw_has(lp_content, "<cite") and (pmc := pmc_references(soup)):
-        return pmc
+        return _via("pmc", pmc)
     if raw_has(lp_content, 'class="ref-list') and raw_has(lp_content, "ref-content"):
-        return silverchair_references(soup)
+        return _via("silverchair", silverchair_references(soup))
     if raw_has(lp_content, "js-article-reference"):
-        return lww_references(soup)
+        return _via("lww", lww_references(soup))
     if raw_has(lp_content, "cit-metadata") and raw_has(lp_content, "cit-list") and (hw := highwire_references(soup)):
-        return hw
+        return _via("highwire", hw)
     if raw_has(lp_content, 'class="referenceText"') and raw_has(lp_content, 'class="referenceContent"'):
-        return hindawi_references(soup)
+        return _via("hindawi", hindawi_references(soup))
     if raw_has(lp_content, 'class="reference-content"') and raw_has(lp_content, 'class="reference-number"'):
-        return jama_references(soup)
+        return _via("jama", jama_references(soup))
     if raw_has(lp_content, 'class="ref-num"') and raw_has(lp_content, 'class="ref-text"'):
-        return scitation_references(soup)
+        return _via("scitation", scitation_references(soup))
     return {}
 
 
