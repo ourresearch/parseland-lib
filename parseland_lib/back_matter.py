@@ -24,7 +24,7 @@ _DOI = re.compile(r"\b(10\.\d{4,9}/\S+)")
 _DOI_STOP = re.compile(r"</?[A-Za-z]|&lt;|%0[aAdD]|%09|[\"“”]|(?:&(?:amp;)?|\?)[A-Za-z_]\w*=")
 # A SICI DOI printed with its brackets escaped twice, so the text reads "&lt;0544:RSFATT&gt;" (AMS, IntechOpen
 # citation tags): the brackets belong to the DOI ("10.1175/1520-0450(1965)004<0544:RSFATT>2.0.CO;2") (#2239 round 8).
-_SICI_ESCAPED = re.compile(r"&lt;(\d+:[\w:.-]*)&gt;")
+_SICI_ESCAPED = re.compile(r"&(?:amp;|#x26;|#38;)?lt;(\d+:[\w:.-]*)&(?:amp;|#x26;|#38;)?gt;")  # Hindawi: "&#x26;lt;"
 _ENCODED_SPACE_END = re.compile(r"(?:%20)+$")
 # a page of the cited work, not part of its DOI: ".../10.1111/j.x/abs/", ".../10.1515/9783110311075-026/html",
 # "...3_17#Sec4" (a "#" alone ends SICI DOIs)
@@ -634,7 +634,11 @@ def _ojs_list_whole(lines, numbered, ojs2, value):
 
 
 # the rest of an entry its typist broke onto a new line: it opens in lower case (a word, a link)
-_CONTINUATION = re.compile(r"^[a-zà-ÿ]")
+_CONTINUATION = re.compile(r"^(?!www\.|https?:)[a-zà-ÿ]")
+# a line opening with a web address is an entry as printed, unless the line before ends on the words that lead into
+# one ("Diakses pada 3 November 2022 dari" / "https://...")
+_OPENS_LINK = re.compile(r"^(?:www\.|https?:)", re.I)
+_LINK_INTRO = re.compile(r"(?:\b(?:dari|from|at|di|pada|tersedia|available|online|url|em|en|unter|sur)|:)$", re.I)
 # ... and signs of a break the mending can't place: a line that opens with a bracket, punctuation or a page range, or
 # one that stops on a hyphen, a colon or an unfinished link ("DO" / "org/10...")
 _LOOSE_PIECE = re.compile(r"^(?:[(\[),;:.]|\d+\s*[-–]\s*\d+)|[-:]$|\bDOI?$")
@@ -650,12 +654,14 @@ _DOI_IN_LINK = re.compile(r"(?:doi\.org/|doi:\s*)10\.\d{4,9}/", re.I)
 
 def _mended_lines(lines):
     """The list with each continuation line joined to the open entry before it (one that stops on a comma, an
-    ampersand or a bare word), and each line holding only a link joined to the entry before it. Sub-heading lines
+    ampersand or a bare word, never with a web address), each line holding only a DOI link joined to the entry before
+    it that has no link, and a web-address line joined after the words that lead into it. Sub-heading lines
     stay: a list printed with them is not called whole."""
     out = []
     for line in lines:
         if out and ((out[-1][-1] in ",&" or out[-1][-1].isalpha()) and not _URL_END.search(out[-1]) and
-                    _CONTINUATION.match(line) or _LINK_LINE.match(line) and _DOI_IN_LINK.search(line) and
+                    _CONTINUATION.match(line) or _OPENS_LINK.match(line) and _LINK_INTRO.search(out[-1]) or
+                    _LINK_LINE.match(line) and _DOI_IN_LINK.search(line) and
                     not re.search(r"https?://|\bdoi:|\bwww\.", out[-1], re.I)):
             out[-1] = out[-1] + " " + line
             continue
