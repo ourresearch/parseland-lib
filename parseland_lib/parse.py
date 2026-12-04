@@ -977,7 +977,7 @@ def _soup_markup(lp_content):
 # template can truncate, lazy-load or nest its list (the gate's long tail of small hosts showed it: 4 such pages in
 # ~40), so the list is kept but not called whole. A host is added here when labelled pages show it safe.
 _CHECKED_WHOLE_HOSTS = {
-    "keyed_citation_tags": ("acs.org", "aip.org", "bmj.com", "emerald.com", "iop.org", "jamanetwork.com", "jhu.edu",
+    "keyed_citation_tags": ("acs.org", "aip.org", "bmj.com", "emerald.com", "iop.org", "jamanetwork.com", "muse.jhu.edu",
                             "oup.com", "redalyc.org", "rsc.org"),
     "literatum:ref__wrapper": ("cell.com",),
     "literatum:references__item": ("auajournals.org", "worldscientific.com"),
@@ -1004,18 +1004,22 @@ _CHECKED_WHOLE_HOSTS = {
 }
 
 
-def _page_host(soup, *urls):
-    for u in (*urls, _canonical_or_og(soup)):
-        if u and u.startswith("http") and not _is_doi_router_url(u):
-            host = _netloc(u).split(":")[0].removeprefix("www.")
+def _page_host(*urls):
+    """The host the page was fetched from (the resolved URL first), lowercased, without "www." or a port."""
+    for u in urls:
+        if u and u.strip().lower().startswith(("http://", "https://")) and not _is_doi_router_url(u):
+            try:
+                host = (urlparse(u.strip()).hostname or "").rstrip(".").removeprefix("www.")
+            except ValueError:
+                continue
             if host:
                 return host
     return None
 
 
-def _whole_call_checked(via, soup, *urls):
+def _whole_call_checked(via, *urls):
     hosts = _CHECKED_WHOLE_HOSTS.get(via, ())
-    host = _page_host(soup, *urls)
+    host = _page_host(*urls)
     return bool(host) and any(host == h or host.endswith("." + h) for h in hosts)
 
 
@@ -1154,9 +1158,25 @@ def parse_page(lp_content, namespace, resolved_url=None):
     if "references" not in back_matter and _has(lp_content, "citation_reference") and not literatum and not (
             _has(lp_content, "cambridge.org") and is_cambridge_core_page(soup)) and not _has(
             lp_content, "single-article purchase is required"):
-        back_matter = {**back_matter, **keyed_citation_tags(soup)}
-        if back_matter.get("references") and "references_via" not in back_matter:
-            back_matter["references_via"] = "keyed_citation_tags"
+        if (keyed := keyed_citation_tags(soup)).get("references"):
+            keyed["references_via"] = "keyed_citation_tags"
+        back_matter = {**back_matter, **keyed}
+    # a #2849 reading path's whole call on a site it wasn't checked on: the list is kept, not called whole, unless what
+    # production read in its place (SciELO's list after OJS's themed path, else the page's plain citation_reference
+    # tags) is whole: then that, as before (reviews of round 2, 4 Dec)
+    if back_matter.get("references_via") and back_matter.get("references_complete") is True and not _whole_call_checked(
+            back_matter["references_via"], resolved_url, given_url):
+        fallback = scielo_back_matter(soup, lp_content) if back_matter["references_via"] == "ojs_themed" and _has(
+            lp_content, "scielo") else {}
+        if fallback.get("references_complete") is not True and _has(lp_content, "citation_reference") and not (
+                _has(lp_content, "cambridge.org") and is_cambridge_core_page(soup)):
+            fallback = plain_citation_tags(soup)
+        if fallback.get("references_complete") is True and fallback.get("references"):
+            back_matter = {**back_matter, "references": fallback["references"], "references_complete": True,
+                           "references_delimited": fallback.get("references_delimited") is True}
+        else:
+            back_matter = {**back_matter, "references_complete": False}
+        back_matter.pop("references_via")
     # then any page's own "Acknowledgments" / "Funding" sections, for the keys still empty
     if not ("acknowledgments" in back_matter and "funding_statement" in back_matter):
         back_matter = {**headed_back_matter(soup, lp_content), **back_matter}
@@ -1809,11 +1829,6 @@ def parse_page(lp_content, namespace, resolved_url=None):
     if not response.get("references") and back_matter.get("references"):
         response["references"] = back_matter["references"]
         response["references_complete"] = back_matter["references_complete"]
-        # a reading path added in #2849 calls its list whole only on the sites it was checked on (the list is kept
-        # either way: only "whole" is withheld)
-        if response["references_complete"] is True and back_matter.get("references_via") and not _whole_call_checked(
-                back_matter["references_via"], soup, given_url, resolved_url):
-            response["references_complete"] = False
         delimited = back_matter.get("references_delimited") is True
     else:
         delimited = False
