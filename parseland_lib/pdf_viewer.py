@@ -3,9 +3,9 @@ text layer is the only text the page has. Each rendered line is a run of absolut
 the text after the first page's "Abstract" heading, up to the next section heading or keyword line."""
 import re
 
-_TOP = re.compile(r"top:\s*(?:([\d.]+)%|calc\(var\(--scale-factor\)\s*\*\s*([\d.]+)px\))")
-_SIZE = re.compile(r"font-size:\s*calc\(var\(--scale-factor\)\s*\*\s*([\d.]+)px\)")
-_PAGE_HEIGHT = re.compile(r"height:\s*(?:round\()?\s*var\(--scale-factor\)\s*\*\s*([\d.]+)px")
+_TOP = re.compile(r"top:\s*(?:(\d+(?:\.\d+)?|\.\d+)%|calc\(var\(--scale-factor\)\s*\*\s*(\d+(?:\.\d+)?|\.\d+)px\))")
+_SIZE = re.compile(r"font-size:\s*calc\(var\(--scale-factor\)\s*\*\s*(\d+(?:\.\d+)?|\.\d+)px\)")
+_PAGE_HEIGHT = re.compile(r"height:\s*(?:round\()?\s*var\(--scale-factor\)\s*\*\s*(\d+(?:\.\d+)?|\.\d+)px")
 
 _HEADING = re.compile(r"^\s*(?:abstract|a\s?b\s?s\s?t\s?r\s?a\s?c\s?t|summary)\b\s*[.:—–-]?\s*(.*)$", re.I | re.S)
 _STOP = re.compile(
@@ -183,7 +183,7 @@ def _parse_byline(text):
                 return None
             authors[-1][1].extend(_marks(lead.group(0)))
             piece = piece[lead.end():].strip()
-        trail = re.search(r"(?:\d{1,2}[a-z]?|[\s*∗†‡§¶#])+$", piece)
+        trail = re.search(r"(?:\d[a-z]?|[\s*∗†‡§¶#])+$", piece)  # one digit a step: \d{1,2} here backtracks exponentially on a digit run
         marks = []
         if trail and trail.group(0).strip():
             marks = _marks(trail.group(0))

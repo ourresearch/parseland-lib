@@ -23,8 +23,7 @@ from parseland_lib.publisher.parsers.parser import _translation_length
 from parseland_lib.psycnet import is_psycnet_record, psycnet_abstract, psycnet_authors
 from parseland_lib.osti_award import osti_award_record
 from parseland_lib.byline_pairs import anchor_pairs, iated_pairs, muse_pairs, pubfactory_pairs, sup_block_pairs
-from parseland_lib.dataset_records import dataset_creators, encode_description, ld_affiliation_spellings, ld_work_authors, \
-    work_microdata_authors
+from parseland_lib.dataset_records import dataset_creators, encode_description, ld_work_authors, work_microdata_authors
 from parseland_lib.digibib import digibib_creator_values, digibib_pdf, is_digibib_record
 from parseland_lib.repository.parsers.zenodo import zenodo_affiliations
 from parseland_lib.not_abstract import clean_abstract, is_not_abstract
@@ -597,6 +596,14 @@ def _ojs_english_description(soup, chosen):
     return None
 
 
+def _netloc(url):
+    """The link's host, lowercased; "" for one urlparse refuses (an unclosed "[" host)."""
+    try:
+        return urlparse(url.strip()).netloc.lower()
+    except ValueError:
+        return ""
+
+
 def _is_doi_router_url(url):
     """True for bare DOI router URLs (doi.org / dx.doi.org)."""
     if not url:
@@ -645,7 +652,7 @@ def _sniff_publisher_url(soup):
             return href
     # a page that names no address of its own still links its own site throughout (menus, issue links): the host
     # most of its absolute links go to, when that is a clear majority
-    hosts = Counter(urlparse(a["href"].strip()).netloc.lower() for a in soup.find_all("a", href=True)
+    hosts = Counter(_netloc(a["href"]) for a in soup.find_all("a", href=True)
                     if re.match(r"https?://[^/\s]+\.[a-z]{2,}(?:[/?#]|$)", a["href"].strip(), re.I))
     hosts.pop("", None)
     total = sum(hosts.values())
@@ -654,25 +661,13 @@ def _sniff_publisher_url(soup):
         if n >= 10 and n >= 0.6 * total and not _is_doi_router_url("https://" + host + "/"):
             return "https://" + host + "/"
     # an Atypon (Literatum) page's own site paths (/toc/, /loi/, /action/) in its absolute links, all on one host
-    own = {urlparse(a["href"].strip()).netloc.lower() for a in soup.find_all("a", href=True)
+    own = {_netloc(a["href"]) for a in soup.find_all("a", href=True)
            if re.match(r"https?://[^/\s]+\.[a-z]{2,}/(?:toc|loi|action)/", a["href"].strip(), re.I)}
     if len(own) == 1 and soup.find("a", href=re.compile(r"^/doi/(?:abs|full|pdf|epdf|reader)/10\.")) is not None:
         host = own.pop()
         if not _is_doi_router_url("https://" + host + "/"):
             return "https://" + host + "/"
     return None
-
-
-def _respace_affiliations(authors, spellings):
-    """An affiliation that is one of the JSON-LD's with spaces lost takes the JSON-LD's spacing."""
-    if not spellings:
-        return
-    for author in authors:
-        for aff in author["affiliations"]:
-            text = aff.get("name") or ""
-            fixed = spellings.get(re.sub(r"\W+", "", text).lower())
-            if fixed and fixed != text and len(fixed.split()) > len(text.split()):
-                aff["name"] = fixed
 
 
 def atypon_envelope_names(soup):
@@ -1061,9 +1056,6 @@ def parse_page(lp_content, namespace, resolved_url=None):
         popup_pairs += muse_pairs(soup)
     if _has(lp_content, 'id="instituciones"'):
         popup_pairs += iated_pairs(soup)
-    # ACS's institution tags lose the spaces its JSON-LD keeps (read before the parsers: they drop the scripts)
-    ld_spellings = ld_affiliation_spellings(soup) if _has(lp_content, "ld+json") and _has(
-        lp_content, '"affiliation"') and _has(lp_content, "citation_author_institution") else {}
     # Research Square draws its abstract, author cards and reference list from the page's Next.js data
     rs_record = research_square_record(lp_content) if namespace == "doi" and _has(lp_content, "__NEXT_DATA__") and _has(
         lp_content, "10.21203/") else {}
@@ -1554,7 +1546,6 @@ def parse_page(lp_content, namespace, resolved_url=None):
             if grouped:
                 authors = _in_tag_order(authors, tag_names)
         authors_and_abstract['authors'] = authors
-        _respace_affiliations(authors, ld_spellings)
         _fill_affiliations_by_name(authors, jci_pairs)
         _fill_affiliations_by_name(authors, zenodo_pairs)
         _fill_affiliations_by_name(authors, scielo_pairs)
@@ -1707,13 +1698,19 @@ def parse_page(lp_content, namespace, resolved_url=None):
                 break
 
     # A PDF file linked only by a PDF icon (no text) is the work's file when it is the one such link and no other PDF
-    # was found; a site's manual, guide, policy or form is not
-    if not response.get("pdf_url") and namespace == "doi" and _has(lp_content, ".pdf"):
+    # was found; a site's manual, guide, policy or form is not, nor a file on another site or in the site's menus
+    own_host = next((_netloc(u).removeprefix("www.") for u in (resolved_url, _canonical_or_og(soup))
+                     if u and u.startswith("http") and not _is_doi_router_url(u)), None) \
+        if not response.get("pdf_url") and namespace == "doi" and _has(lp_content, ".pdf") else None
+    if own_host:
         icon_links = set()
         for link in soup.find_all("a", href=re.compile(r"^https?://[^?#]+\.pdf$", re.I)):
             img = link.find("img")
             if link.get_text(strip=True) or img is None or not re.search(
                     "pdf", (img.get("src") or "") + (img.get("alt") or ""), re.I):
+                continue
+            if _netloc(link["href"]).removeprefix("www.") != own_host or link.find_parent(
+                    ["nav", "header", "footer", "aside"]) is not None:
                 continue
             if re.search(r"manual|guide|polic|template|form|instruction|terms|catalog|brochure",
                          link["href"].rsplit("/", 1)[-1], re.I):
@@ -1722,25 +1719,10 @@ def parse_page(lp_content, namespace, resolved_url=None):
         if len(icon_links) == 1:
             response["pdf_url"] = icon_links.pop()
 
-    # An IRIS record's restricted (padlocked) file button still links the work's PDF (/retrieve/<uuid>/<file>.pdf)
-    if not response.get("pdf_url") and _has(lp_content, "/retrieve/") and _has(lp_content, "fa-lock"):
-        for link in soup.find_all("a", href=re.compile(r"^/retrieve/[0-9a-f-]{36}/[^?#]+\.pdf$", re.I)):
-            base = next((u for u in (_canonical_or_og(soup), resolved_url) if u and u.startswith("http")
-                         and "doi.org" not in u), None)
-            if link.find("span", class_="fa-lock") is not None and base:
-                response["pdf_url"] = urljoin(base, link["href"])
-                break
-
-    # A page whose canonical address is the PDF itself (Nature's archive previews) names its work's file
-    if not response.get("pdf_url") and _has(lp_content, "canonical") and (
-            canonical := soup.find("link", rel="canonical", href=re.compile(r"^https?://[^?#]+\.pdf$", re.I))):
-        response["pdf_url"] = canonical["href"]
-
     # A chapter page's "Download Book PDF" (the whole book's file, named for its ISBN) is not the chapter's PDF
     if re.search(r"/deliver/fulltext/97[89]\d{10}\.pdf$", response.get("pdf_url") or "") and soup.find(
             "meta", attrs={"name": "citation_inbook_title"}) is not None:
         response["pdf_url"] = None
-
     urls = []
     if response.get("pdf_url"):
         urls.append({"url": response["pdf_url"], "content_type": "pdf"})

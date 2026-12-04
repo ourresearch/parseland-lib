@@ -97,7 +97,8 @@ class JSME(PublisherParser):
                 continue
             unnamed += lines
         unnamed = list(dict.fromkeys(unnamed))
-        if unnamed:
+        # one author only: with several, an unnamed entry doesn't say whose institution it is
+        if unnamed and len(authors) == 1:
             for a in authors:
                 a['affiliations'] = list(unnamed)
 

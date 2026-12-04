@@ -140,7 +140,16 @@ def anchor_pairs(soup):
     """Atypon's byline (a.author-name) followed by links to the affiliation list's anchors (<a href="#af1-...">
     <sup>1</sup></a>), the list printed elsewhere as <li><a name="af1-..."></a><sup>1</sup>Department ...</li>."""
     out = []
-    for link in soup.select("a.author-name"):
+    links = soup.select("a.author-name")
+    # the anchors indexed once (a soup.find per mark rescans the page: quadratic on a long byline)
+    named, ids = {}, {}
+    if links:
+        for tag in soup.find_all(True):
+            if tag.name == "a" and tag.get("name"):
+                named.setdefault(tag["name"], tag)
+            if tag.get("id"):
+                ids.setdefault(tag["id"], tag)
+    for link in links:
         name = squash(link.get("title") or link.get_text(" "))
         affs = []
         for sibling in link.find_next_siblings():
@@ -149,7 +158,7 @@ def anchor_pairs(soup):
             href = sibling.get("href") or "" if sibling.name == "a" else ""
             if not href.startswith("#") or len(href) < 2:
                 continue
-            target = soup.find("a", attrs={"name": href[1:]}) or soup.find(id=href[1:])
+            target = named.get(href[1:]) or ids.get(href[1:])
             item = target.find_parent("li") if target is not None else None
             if item is None or item.find_parent(class_=re.compile(r"affiliation")) is None:
                 continue

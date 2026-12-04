@@ -321,7 +321,7 @@ def _scholar_query_doi(entry):
     # 231157719" for 10.1177/24730114231157719, e-locator 24730114231157719)
     prefix, _, suffix = match.group(1).partition("/")
     half = len(suffix) // 2
-    if len(suffix) % 2 == 0 and suffix[:half] == suffix[half:]:
+    if len(suffix) >= 16 and len(suffix) % 2 == 0 and suffix[:half] == suffix[half:] and suffix.isdigit():
         suffix = suffix[:half]
     return _clean_doi(f"{prefix}/{suffix}")
 
@@ -457,7 +457,7 @@ def literatum_back_matter(soup, lp_content):
                                                    _linkout_key_doi(entry))}] \
                 if raw else []
             # a link the access date follows with no space between ("...theory</a><date-in-citation>accessed on"): its
-            # text is printed run together, and transcribed either way
+            # text is printed run together, and transcribed either way (withholding "whole" only costs recall)
             whole = whole and not entry.select("a + date-in-citation")
         if parts is None:
             parts = [{"raw": raw, "doi": _entry_doi(entry, raw)}] if (raw := _entry_text(entry)) else []
@@ -638,7 +638,9 @@ _LOOSE_PIECE = re.compile(r"^(?:[(\[),;:.]|\d+\s*[-–]\s*\d+)|[-:]$|\bDOI?$")
 
 # a line that is only a link (the entry's DOI or web address the typist put on a line of its own); a DOI line joins
 # the entry before it when that entry has no link of its own (gold keeps other link lines as entries on some sites)
-_LINK_LINE = re.compile(r"^(?:(?:https?://|www\.|doi:\s*|DOI:?\s*(?:https?://)?)\S+\s*)+$")
+_LINK_START = r"(?:https?://|www\.|doi:\s*|DOI:?\s*(?:https?://)?)\S+"
+# links one after another, whitespace between them (a nested "(...\S+\s*)+" backtracks exponentially on a long run)
+_LINK_LINE = re.compile(rf"^{_LINK_START}(?:\s+{_LINK_START})*\s*$")
 _DOI_IN_LINK = re.compile(r"(?:doi\.org/|doi:\s*)10\.\d{4,9}/", re.I)
 
 

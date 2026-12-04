@@ -293,7 +293,6 @@ def find_normalized_license(text, is_dataset=False):
         ("pubs.acs.org/page/policy/authorchoice_termsofuse.html", "publisher-specific-oa"),
         # ACS's article header badge: <a href="/page/policy/authorchoice_termsofuse.html">ACS AuthorChoice</a>
         ("/page/policy/authorchoice_termsofuse.html", "publisher-specific-oa"),
-        ("acsauthorchoice", "publisher-specific-oa"),
         ("open.canada.ca/en/opengovernmentlicencecanada", "other-oa"),
 
         ("creativecommons.org/licenses/byncnd", "cc-by-nc-nd"),
@@ -1110,14 +1109,13 @@ def find_pdf_link(resolved_url, soup, page_with_scripts=None) -> DuckLink:
     others = [l for l in rest if not _is_pdf_shaped(l)]
     links = (meta_first + pdf_shaped + others)
     # an Atypon page lists other works' reader links ("Cited by", "Recommended": /doi/epdf/<their DOI>) beside the
-    # work's own /doi/pdf/<DOI>: once the page's own DOI has such a link, other DOIs' ones are not the work's
+    # work's own /doi/pdf/<DOI>: when the page names its DOI, another DOI's reader link is never the work's
     own_dois = _page_dois(soup)
     if own_dois:
         def _doi_pdf(l):
             m = _DOI_PDF_HREF.search(l.href or "")
             return unquote(m.group(1)).lower().rstrip("/") if m else None
-        if any(_doi_pdf(l) in own_dois for l in links):
-            links = [l for l in links if _doi_pdf(l) is None or _doi_pdf(l) in own_dois]
+        links = [l for l in links if _doi_pdf(l) is None or _doi_pdf(l) in own_dois]
     links = links[:50]  # limit to 50 links
 
     for link in links:

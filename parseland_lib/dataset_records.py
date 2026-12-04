@@ -19,7 +19,9 @@ def _ld_items(soup):
             data = json.loads(script.string or script.get_text() or "")
         except (ValueError, TypeError):
             continue
-        items = data if isinstance(data, list) else (data.get("@graph") or [data]) if isinstance(data, dict) else []
+        graph = data.get("@graph") if isinstance(data, dict) else None
+        items = data if isinstance(data, list) else graph if isinstance(graph, list) and graph else [data] if isinstance(
+            data, dict) else []
         for item in items:
             if isinstance(item, dict):
                 yield item
@@ -61,28 +63,6 @@ def encode_description(soup):
     value = row.find("dd") if row is not None else None
     text = squash(value.get_text(" ")) if value is not None else ""
     return text if len(text.split()) >= 4 else None
-
-
-def ld_affiliation_spellings(soup):
-    """{letters-only key: affiliation as the JSON-LD prints it, spaces kept} for the affiliations a schema.org item's
-    authors carry. ACS's citation_author_institution tags drop the spaces between the address parts the page prints in
-    separate elements ("Institute of TechnologyKanpur, 208016Uttar Pradesh"); its JSON-LD keeps them."""
-    out = {}
-    for item in _ld_items(soup):
-        authors = item.get("author")
-        for author in authors if isinstance(authors, list) else [authors] if authors else []:
-            if not isinstance(author, dict):
-                continue
-            affs = author.get("affiliation")
-            for aff in affs if isinstance(affs, list) else [affs] if affs else []:
-                text = aff.get("name") if isinstance(aff, dict) else aff
-                if not isinstance(text, str):
-                    continue
-                text = re.sub(r"\s+([,;.])", r"\1", squash(text))
-                key = re.sub(r"\W+", "", text).lower()
-                if key:
-                    out.setdefault(key, text)
-    return out
 
 
 _WORK_TYPES = {"ScholarlyArticle", "MedicalScholarlyArticle", "Chapter", "Report", "Thesis"}
