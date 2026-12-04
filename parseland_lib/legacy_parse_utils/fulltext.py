@@ -7,9 +7,17 @@ from parseland_lib.legacy_parse_utils.pdf import trust_publisher_license, \
     find_normalized_license, DuckLink, get_link_target, clean_pdf_url, \
     find_repo_version, find_pdf_link, discard_pdf_url, find_doc_download_link, \
     try_pdf_link_as_doc, find_bhl_view_link, has_bad_href_word
-from parseland_lib.legacy_parse_utils.version_and_license import \
-    detect_sd_author_manuscript, detect_bronze, detect_hybrid, license_search_text
-from parseland_lib.legacy_parse_utils.strings import cleanup_soup
+from parseland_lib.legacy_parse_utils.version_and_license import (
+    detect_sd_author_manuscript,
+    detect_bronze,
+    detect_hybrid,
+    license_search_text,
+    license_search_text_from_soup,
+    page_might_have_license_or_hybrid,
+    soup_might_have_license_or_hybrid,
+)
+from parseland_lib.legacy_parse_utils.strings import cleanup_soup, cleanup_soup_with_snapshot
+from parseland_lib.fast_soup import IndexedSoup
 
 
 # Lippincott / Wolters Kluwer (journals.lww.com) embeds the article PDF as a
@@ -189,16 +197,28 @@ def _doi_router_relative_pdf_base(pdf_href, resolved_url):
 # button (7switch). The generic finder took those: 2,111 works under 10.4000 ended up with
 # someone else's PDF as best_oa_location.pdf_url and in the Content API store. Oxjob #786.
 _OPENEDITION_HOST_RE = re.compile(r'^(?:[a-z0-9-]+\.)*openedition\.org$', re.I)
+_OPENEDITION_META_RES = (
+    re.compile(r'<(?:meta|link)[^>]+(?:property="og:url"|rel="canonical")[^>]+(?:content|href)="([^"]+)"', re.I),
+    re.compile(r'<(?:meta|link)[^>]+(?:content|href)="([^"]+)"[^>]+(?:property="og:url"|rel="canonical")', re.I),
+)
+_OJS_GEN_PREFIX_RE = re.compile(r'^Open Journal Systems')
 
 
-def _openedition_host(resolved_host, page_markup):
+def _openedition_host(resolved_host, page_markup, soup=None):
     """The openedition.org host a page belongs to (by resolved host, else og:url / canonical), or None."""
     host = (resolved_host or '').lower()
     if _OPENEDITION_HOST_RE.match(host):
         return host
-    for pat in (r'<(?:meta|link)[^>]+(?:property="og:url"|rel="canonical")[^>]+(?:content|href)="([^"]+)"',
-                r'<(?:meta|link)[^>]+(?:content|href)="([^"]+)"[^>]+(?:property="og:url"|rel="canonical")'):
-        m = re.search(pat, page_markup or '', re.I)
+    if page_markup is None and soup is not None:
+        if type(soup) is IndexedSoup and not soup.raw_might_contain_ci(b"openedition.org"):
+            return None
+        page_markup = str(soup)
+    if not page_markup:
+        return None
+    if 'openedition.org' not in page_markup and 'OPENEDITION.ORG' not in page_markup and 'openedition.org' not in page_markup.lower():
+        return None
+    for pat in _OPENEDITION_META_RES:
+        m = pat.search(page_markup)
         if m:
             h = (urlparse(m.group(1)).hostname or '').lower()
             if _OPENEDITION_HOST_RE.match(h):
@@ -206,13 +226,13 @@ def _openedition_host(resolved_host, page_markup):
     return None
 
 
-def is_openedition_page(resolved_host, page_markup):
-    return _openedition_host(resolved_host, page_markup) is not None
+def is_openedition_page(resolved_host, page_markup, soup=None):
+    return _openedition_host(resolved_host, page_markup, soup=soup) is not None
 
 
-def is_openedition_own_pdf(href, resolved_host, page_markup):
+def is_openedition_own_pdf(href, resolved_host, page_markup, soup=None):
     """True only when the pdf link sits on the same openedition.org host as the page."""
-    page_host = _openedition_host(resolved_host, page_markup)
+    page_host = _openedition_host(resolved_host, page_markup, soup=soup)
     link_host = (urlparse(href or '').hostname or '').lower()
     return bool(page_host) and link_host == page_host
 
@@ -282,81 +302,105 @@ def find_doaj_pdf_link(soup, resolved_url):
 
 def parse_publisher_fulltext_location(soup, resolved_url, ojs_page=False):
     # cleanup_soup() extracts <script> in place, so anything read from `soup` after it has
-    # no JSON payloads. The licence search needs them: Next.js pages (eLife reviewed
-    # preprints) carry the article's licence only in __NEXT_DATA__ once site chrome is
-    # stripped. Snapshot before cleanup, for the licence search only.
-    license_page = str(soup)
-    cleaned_soup = cleanup_soup(soup)
-    detected_resolved_url = get_base_url_from_soup(soup)
+    # no JSON payloads. Run the soup-native licence search BEFORE cleanup_soup so scripts
+    # (e.g. Next.js __NEXT_DATA__, ScienceDirect, IEEE) are intact without serializing `str(soup)`.
     if not resolved_url:
-        resolved_url = detected_resolved_url
+        resolved_url = get_base_url_from_soup(soup)
     resolved_host = urlparse(resolved_url).hostname or ''
-    soup_str = str(soup)
     # ScienceDirect: only the article's own licence statement counts, never the self-archiving or
     # open-research licences in the same page state (oxjob #1794).
-    license_search_substr = license_search_text(license_page, resolved_url, ojs_page, journal_footer=True)
-    version = 'publishedVersion'
-    open_version_source_string, oa_status = None, None
-    # untrusted host -> None, never False: a False licence leaks downstream as the string 'False'
-    license = find_normalized_license(license_search_substr) if trust_publisher_license(resolved_url) else None
+    trust_lic = trust_publisher_license(resolved_url)
+    if trust_lic and soup_might_have_license_or_hybrid(soup, check_hybrid=True):
+        license_search_substr = license_search_text_from_soup(soup, resolved_url, ojs_page, journal_footer=True)
+        license = find_normalized_license(license_search_substr)
+    else:
+        license_search_substr = ''
+        license = None
+
     def is_ojs_full_index(soup):
         ojs_meta = soup.find('meta', {'name': 'generator',
-                                      'content': re.compile(
-                                          r'^Open Journal Systems')})
+                                      'content': _OJS_GEN_PREFIX_RE})
         if ojs_meta is not None:
             main_article_elements = soup.select(
                 'div[role="main"] li a[id^="article-"]')
             return len(main_article_elements) > 1
 
+    ojs_footer_only_license = False
+    if license and ojs_page and is_ojs_full_index(soup):
+        ojs_footer_only_license = (
+            find_normalized_license(license_search_text_from_soup(soup, resolved_url)) is None
+        )
+
+    cleaned_soup = cleanup_soup(soup)
+    version = 'publishedVersion'
+    open_version_source_string, oa_status = None, None
+
     if is_ojs_full_index(cleaned_soup):
         # An issue's table of contents has no PDF and no version of its own, but the journal's footer licence covers
         # it like every page of the journal (gold v1.4; #2239, round 5). Only that statement is read: nothing else
         # on a listing page is its licence, as before.
-        if license and ojs_page and find_normalized_license(license_search_text(license_page, resolved_url)) is None:
+        if license and ojs_page and ojs_footer_only_license:
             return {'license': license}
         return None
 
     pdf_link = None
+    is_indexed = type(soup) is IndexedSoup
 
-    if am_ovs := detect_sd_author_manuscript(soup):
-        open_version_source_string = am_ovs
+    sd_am_ovs = detect_sd_author_manuscript(soup)
+    if sd_am_ovs:
+        open_version_source_string = sd_am_ovs
         version = 'acceptedVersion'
         pdf_link = DuckLink(re.sub(
             r'/article/(?:abs/)?pii/', '/article/am/pii/', resolved_url),
             'download')
 
     pdf_link = find_pdf_link(resolved_url, soup=cleaned_soup,
-                             page_with_scripts=soup_str) if not pdf_link else pdf_link
+                             page_with_scripts=None) if not pdf_link else pdf_link
 
     # *.openedition.org: only a PDF on the page's own host counts. Oxjob #786.
-    if pdf_link is not None and is_openedition_page(resolved_host, soup_str) \
-            and not is_openedition_own_pdf(pdf_link.href, resolved_host, soup_str):
+    if pdf_link is not None and is_openedition_page(resolved_host, None, soup=cleaned_soup) \
+            and not is_openedition_own_pdf(pdf_link.href, resolved_host, None, soup=cleaned_soup):
         pdf_link = None
 
     # a JSTOR book page's "Download" links are its chapters', none of them this page's own (#2239)
-    if pdf_link is not None and is_jstor_contents_pdf(pdf_link.href, soup_str):
+    if pdf_link is not None and '/stable/pdf/' in (pdf_link.href or '') \
+            and is_jstor_contents_pdf(pdf_link.href, str(cleaned_soup)):
         pdf_link = None
 
     if pdf_link is None:
         if resolved_host.endswith('ieeexplore.ieee.org') and (
-        ieee_pdf := re.search(r'"pdfPath":\s*"(/ielx?7/[\d/]*\.pdf)"',
-                              str(soup))):
-            pdf_link = DuckLink(
-                ieee_pdf.group(1).replace('iel7', 'ielx7'), 'download')
+                not is_indexed or soup.raw_might_contain('"pdfPath"')):
+            ieee_pdf = None
+            if is_indexed and soup._str_cache is None:
+                c_by_tag = getattr(soup._get_index(), "_c_by_tag", None)
+                if c_by_tag is not None:
+                    for sc in c_by_tag.get("script", ()):
+                        st = sc.text
+                        if st and '"pdfPath"' in st:
+                            ieee_pdf = re.search(r'"pdfPath":\s*"(/ielx?7/[\d/]*\.pdf)"', st)
+                            if ieee_pdf:
+                                break
+            if ieee_pdf is None:
+                ieee_pdf = re.search(r'"pdfPath":\s*"(/ielx?7/[\d/]*\.pdf)"', str(soup))
+            if ieee_pdf:
+                pdf_link = DuckLink(
+                    ieee_pdf.group(1).replace('iel7', 'ielx7'), 'download')
         elif any(resolved_host.endswith(x) for x in
                  ['osf.io', 'psyarxiv.com']):
             pdf_link = DuckLink(get_link_target('download', resolved_url),
                                 'download')
-        elif am_ovs := detect_sd_author_manuscript(soup):
-            open_version_source_string = am_ovs
+        elif sd_am_ovs:
+            open_version_source_string = sd_am_ovs
             version = 'acceptedVersion'
             pdf_link = DuckLink(resolved_url.replace(
                 '/article/pii/', '/article/am/pii/'), 'download')
         elif resolved_host.endswith('journals.lww.com') and (
-                lww_pdf := find_lww_pdf_link(soup_str)):
+                not is_indexed or cleaned_soup.raw_might_contain_ci(b'downloadpdf.aspx')) and (
+                lww_pdf := find_lww_pdf_link(str(cleaned_soup))):
             pdf_link = DuckLink(lww_pdf, 'download')
         elif resolved_host.endswith('cambridge.org') and (
-                cup_pdf := find_cup_pdf_link(soup_str)):
+                not is_indexed or cleaned_soup.raw_might_contain_ci(b'aop-cambridge-core/content/view/')) and (
+                cup_pdf := find_cup_pdf_link(str(cleaned_soup))):
             pdf_link = DuckLink(cup_pdf, 'download')
         elif resolved_host.endswith(('degruyter.com', 'degruyterbrill.com')) and (
                 de_gruyter_pdf := find_de_gruyter_pdf_link(soup)):
@@ -399,19 +443,35 @@ def parse_publisher_fulltext_location(soup, resolved_url, ojs_page=False):
 
 
 def parse_repo_fulltext_location(soup, resolved_url, ojs_page=False):
-    soup_str = str(soup)
     if not resolved_url:
         resolved_url = get_base_url_from_soup(soup)
 
+    soup_str = None
+    is_indexed = type(soup) is IndexedSoup
+
+    def _get_soup_str():
+        nonlocal soup_str
+        if soup_str is None:
+            soup_str = str(soup)
+        return soup_str
+
     # license (a repository record can resolve to a ScienceDirect page: same rule as the publisher path, #1794)
-    license_search_substr = license_search_text(soup_str, resolved_url, ojs_page, journal_footer=True)
-    license = find_normalized_license(license_search_substr) if trust_publisher_license(resolved_url) else None
+    trust_lic = trust_publisher_license(resolved_url)
+    if trust_lic and soup_might_have_license_or_hybrid(soup, check_hybrid=False):
+        license_search_substr = license_search_text_from_soup(soup, resolved_url, ojs_page, journal_footer=True)
+        license = find_normalized_license(license_search_substr)
+    else:
+        license_search_substr = ''
+        license = None
 
     # version
-    version = find_repo_version(soup_str)
+    if soup_str is None and is_indexed and not soup.raw_might_contain("accepted manuscript"):
+        version = 'submittedVersion'
+    else:
+        version = find_repo_version(_get_soup_str())
     # An OJS article page is the publisher's own copy, not a repository deposit.
     if soup.find('meta', attrs={'name': 'generator',
-                                'content': re.compile(r'^Open Journal Systems')}):
+                                'content': _OJS_GEN_PREFIX_RE}):
         version = 'publishedVersion'
 
     # fulltext url
@@ -419,16 +479,24 @@ def parse_repo_fulltext_location(soup, resolved_url, ojs_page=False):
     doc_url = None
     pdf_download_link = find_pdf_link(resolved_url, soup, page_with_scripts=soup_str)
     # a JSTOR book page's "Download" links are its chapters', none of them this page's own (#2239)
-    if pdf_download_link is not None and is_jstor_contents_pdf(getattr(pdf_download_link, 'href', None), soup_str):
-        pdf_download_link = None
+    if pdf_download_link is not None:
+        dl_href = getattr(pdf_download_link, 'href', None)
+        if dl_href and '/stable/pdf/' in dl_href and is_jstor_contents_pdf(dl_href, _get_soup_str()):
+            pdf_download_link = None
     # a DOAJ record's "Read online" button that goes straight to a PDF (#2239)
-    if pdf_download_link is None and 'doaj.org/article/' in soup_str and (
-            doaj_pdf := find_doaj_pdf_link(soup, resolved_url)):
-        pdf_download_link = DuckLink(doaj_pdf, 'Read online')
+    if pdf_download_link is None:
+        might_be_doaj = (
+            ('doaj.org/article/' in soup_str)
+            if soup_str is not None
+            else (soup.raw_might_contain('doaj.org/article/') if is_indexed else ('doaj.org/article/' in _get_soup_str()))
+        )
+        if might_be_doaj and (
+                doaj_pdf := find_doaj_pdf_link(soup, resolved_url)) and 'doaj.org/article/' in _get_soup_str():
+            pdf_download_link = DuckLink(doaj_pdf, 'Read online')
     if pdf_download_link is not None:
         pdf_url = get_link_target(pdf_download_link.href, resolved_url) if hasattr(pdf_download_link, 'href') else None
 
-    doc_link = find_doc_download_link(soup_str)
+    doc_link = find_doc_download_link(soup_str, soup=soup)
     if doc_link is None and try_pdf_link_as_doc(resolved_url):
         doc_link = pdf_download_link
 

@@ -11,8 +11,9 @@ import unicodedata
 from itertools import islice
 from urllib.parse import unquote
 
-from bs4 import Comment
+from bs4 import Comment, NavigableString, Tag
 
+from parseland_lib.fast_soup import IndexedSoup
 from parseland_lib.publisher.parsers.utils import raw_has, squash
 
 _DOI = re.compile(r"\b(10\.\d{4,9}/\S+)")
@@ -117,7 +118,10 @@ _FUNDING_HEADING = re.compile(r"^(?:funding(?: information| sources?| statement|
 
 def _key_for(title):
     """The back-matter key a section title names: "Acknowledgements" -> acknowledgments, "Funding" -> funding_statement."""
-    title = squash(title).rstrip(":.")
+    s = title.strip()
+    if not s or s[0] not in "aAfFgGsSrR":
+        return None
+    title = squash(s).rstrip(":.")
     return "acknowledgments" if _ACK_HEADING.match(title) else (
         "funding_statement" if _FUNDING_HEADING.match(title) else None)
 
@@ -247,15 +251,104 @@ def _entry_doi(entry, text):
     return _pick_doi(linked, _printed_doi(text))
 
 
+_LITERATUM_NOT_TEXT_CLASSES = frozenset((
+    "xlinks-container", "googleScholar-container", "refLink-block",
+    "external-links", "extra-links", "citation-links", "label", "bullet",
+    "ref-google", "ref-xLink", "ref-SFXLink",
+))
+_BLOCKS_SET = frozenset(_BLOCKS)
+_RE_SPACE_BEFORE_PUNCT = re.compile(r" ([,.;:)\]])")
+_RE_SPACE_AFTER_OPEN = re.compile(r"([(\[]) ")
+
+
+def _find_label_or_bullet(entry):
+    ed = entry.__dict__
+    if "_ch" not in ed and "_c_el" in ed and "contents" not in ed:
+        cel = ed["_c_el"]
+        cs = ed.get("_c_soup")
+        if cel is not None and cs is not None:
+            _str = str
+            cstack = [c for c in reversed(cel) if type(c.tag) is _str]
+            while cstack:
+                el = cstack.pop()
+                cv = el.get("class")
+                if cv:
+                    if cv == "label" or cv == "bullet" or ("label" in cv or "bullet" in cv) and any(
+                        tok == "label" or tok == "bullet" for tok in cv.split()
+                    ):
+                        return cs._wrap_c(el)
+                if len(el) > 0 and el.tag != "template":
+                    for c in reversed(el):
+                        if type(c.tag) is _str:
+                            cstack.append(c)
+            return None
+    _Tag = Tag
+    ech = entry._ch
+    if ech is None:
+        ech = entry.contents
+    stack = [c for c in reversed(ech) if type(c) is _Tag or isinstance(c, _Tag)]
+    while stack:
+        node = stack.pop()
+        classes = node.attrs.get("class")
+        if classes:
+            if type(classes) is list:
+                for c in classes:
+                    if c == "label" or c == "bullet":
+                        return node
+            elif type(classes) is str:
+                for c in classes.split():
+                    if c == "label" or c == "bullet":
+                        return node
+        if node.name != "template":
+            sub = node._ch
+            if sub is None:
+                sub = node.contents
+            if sub:
+                for c in reversed(sub):
+                    if type(c) is _Tag or isinstance(c, _Tag):
+                        stack.append(c)
+    return None
+
+
 def _linked_doi(entry):
     """The cited work's DOI from the entry's own DOI data (data-doi, Wiley's hidden DOI span, T&F's getFTR target), a
     link parameter naming it (refDoi=, doiOfLink=, a Crossref linkout's key=) or a doi.org link.
     Never a link's bare doi= parameter: linkouts and Google Scholar wrappers put the CITING article's DOI there."""
-    for tag in entry.select("[data-doi], span.data-doi, ul.getFTR[data-target]"):
-        if doi := _clean_doi(tag.get("data-doi") or tag.get("data-target") or tag.get_text()):
-            return doi
-    for link in entry.find_all("a", href=True):
-        href = unquote(link["href"])
+    _Tag = Tag
+    links = []
+    ech = entry._ch
+    if ech is None:
+        ech = entry.contents
+    stack = [(c, False) for c in reversed(ech) if type(c) is _Tag or isinstance(c, _Tag)]
+    while stack:
+        node, in_tpl = stack.pop()
+        attrs = node.attrs
+        tname = node.name
+        if not in_tpl and attrs:
+            is_doi_node = "data-doi" in attrs
+            if not is_doi_node and tname == "span":
+                cls = attrs.get("class")
+                if cls and ("data-doi" in cls if type(cls) is list else "data-doi" in cls.split()):
+                    is_doi_node = True
+            elif not is_doi_node and tname == "ul" and "data-target" in attrs:
+                cls = attrs.get("class")
+                if cls and ("getFTR" in cls if type(cls) is list else "getFTR" in cls.split()):
+                    is_doi_node = True
+            if is_doi_node:
+                if doi := _clean_doi(attrs.get("data-doi") or attrs.get("data-target") or node.get_text()):
+                    return doi
+        if tname == "a" and "href" in attrs and attrs["href"] is not None:
+            links.append(attrs["href"])
+        sub = node._ch
+        if sub is None:
+            sub = node.contents
+        if sub:
+            child_tpl = in_tpl or tname == "template"
+            for c in reversed(sub):
+                if type(c) is _Tag or isinstance(c, _Tag):
+                    stack.append((c, child_tpl))
+    for raw_href in links:
+        href = unquote(raw_href)
         if match := _REF_DOI_PARAM.search(href):
             return match.group(1).rstrip(".,;")
         if "linkout" in href.lower():
@@ -267,13 +360,54 @@ def _linked_doi(entry):
 
 
 def _entry_text(entry):
-    entry = copy.copy(entry)  # the parsers still read this soup
-    for tag in entry.select(_LITERATUM_NOT_TEXT):
-        tag.decompose()
-    for block in entry.find_all(_BLOCKS):  # a space between block parts (the core template: author, title, journal
-        block.append(" ")                 # in separate <div>s); inline markup joins as printed ("79-94", "(2016)")
-    text = squash(entry.get_text())
-    return re.sub(r"([(\[]) ", r"\1", re.sub(r" ([,.;:)\]])", r"\1", text))
+    parts = []
+    append = parts.append
+    _Tag = Tag
+    _NavStr = NavigableString
+    _str = str
+    _not_text = _LITERATUM_NOT_TEXT_CLASSES
+    _blocks = _BLOCKS_SET
+    str_types = entry.interesting_string_types
+
+    def _walk(children, in_tpl):
+        for child in children:
+            tc = type(child)
+            if tc is _str or tc is _NavStr:
+                append(child)
+            elif tc is _Tag or isinstance(child, _Tag):
+                tname = child.name
+                if not in_tpl:
+                    classes = child.attrs.get("class")
+                    if classes:
+                        skip = False
+                        if type(classes) is list:
+                            for c in classes:
+                                if c in _not_text or (c == "getFTR" and tname == "ul") or (c == "refnumber" and tname == "td"):
+                                    skip = True
+                                    break
+                        elif type(classes) is str:
+                            for c in classes.split():
+                                if c in _not_text or (c == "getFTR" and tname == "ul") or (c == "refnumber" and tname == "td"):
+                                    skip = True
+                                    break
+                        if skip:
+                            continue
+                sub = child._ch
+                if sub is None:
+                    sub = child.contents
+                if sub:
+                    _walk(sub, in_tpl or tname == "template")
+                if tname in _blocks:
+                    append(" ")
+            elif tc in str_types:
+                append(child)
+
+    ech = entry._ch
+    if ech is None:
+        ech = entry.contents
+    _walk(ech, False)
+    text = squash("".join(parts))
+    return _RE_SPACE_AFTER_OPEN.sub(r"\1", _RE_SPACE_BEFORE_PUNCT.sub(r"\1", text))
 
 
 def plain_citation_tags(soup):
@@ -334,7 +468,7 @@ def literatum_back_matter(soup, lp_content):
         return plain_citation_tags(soup) if raw_has(lp_content, "citation_reference") else {}
     refs, labels, whole = [], [], True
     for entry in entries:
-        label = entry.select_one(".label, .bullet")
+        label = _find_label_or_bullet(entry)
         labels.append(label.get_text(strip=True) if label else None)
         parts = _compound_entries(entry) if marker == "article-section__references" else None
         if parts is None:
@@ -739,7 +873,70 @@ def _section_after(heading, key):
     return statement(paragraphs)
 
 
+_HEADINGS_TUPLE = ("h1", "h2", "h3", "h4", "h5", "h6")
+
+
 def headed_back_matter(soup, lp_content):
+    if type(soup) is IndexedSoup:
+        idx = soup._get_index()
+        c_by_tag = getattr(idx, "_c_by_tag", None)
+        if c_by_tag is not None:
+            from parseland_lib.c_soup import _c_doc_key, _c_el_get_text
+            matched = []
+            n_lists = 0
+            for h in _HEADINGS_TUPLE:
+                lst = c_by_tag.get(h)
+                if not lst:
+                    continue
+                n_lists += 1
+                for cel in lst:
+                    key = _key_for(_c_el_get_text(cel, "", False, soup))
+                    if key is not None:
+                        matched.append((cel, key))
+            if not matched:
+                return {}
+            if not any(raw_has(lp_content, word) for word in _HEADED_WORDS):
+                return {}
+            if len(matched) > 1 and n_lists > 1:
+                matched.sort(key=lambda hk: _c_doc_key(hk[0]))
+            wrap = soup._wrap_c
+            found = {}
+            for cel, key in matched:
+                if key in found:
+                    continue
+                heading = wrap(cel)
+                if _in_navigation(heading):
+                    continue
+                if (text := _section_after(heading, key)) and len(text) >= 20:
+                    found[key] = text
+            return found
+        by_tag = idx.by_tag
+        matched = []
+        n_lists = 0
+        for h in _HEADINGS_TUPLE:
+            lst = by_tag.get(h)
+            if not lst:
+                continue
+            n_lists += 1
+            for heading in lst:
+                key = _key_for(heading.get_text())
+                if key is not None:
+                    matched.append((heading, key))
+        if not matched:
+            return {}
+        if not any(raw_has(lp_content, word) for word in _HEADED_WORDS):
+            return {}
+        if len(matched) > 1 and n_lists > 1:
+            tag_pos = idx.tag_pos
+            matched.sort(key=lambda hk: tag_pos[id(hk[0])])
+        found = {}
+        for heading, key in matched:
+            if key in found or _in_navigation(heading):
+                continue
+            if (text := _section_after(heading, key)) and len(text) >= 20:
+                found[key] = text
+        return found
+
     if not any(raw_has(lp_content, word) for word in _HEADED_WORDS):
         return {}
     found = {}
@@ -932,16 +1129,29 @@ def _funding_sentences(paragraph):
     return " ".join(kept) or None
 
 
+_LABEL_INLINE_TAGS = frozenset(("strong", "b", "em", "i", "span", "label"))
+
+
 def _labelled_paragraphs(tags):
     """Paragraphs anywhere outside navigation that open with a funding label in bold, italics or a label span
     ("<p><strong>Funding:</strong> This work ...", JAMA's "Funding/Support:", BMJ's footnote "Funding: ..."), the text
     after the label; PLOS prints its funding this way in the article information."""
     out = []
+    _Tag = Tag
     for p in tags:
         if p.name not in ("p", "li"):
             continue
-        first = next((c for c in p.children if not (isinstance(c, str) and not c.strip())), None)
-        if first is None or isinstance(first, str) or first.name not in ("strong", "b", "em", "i", "span", "label"):
+        first = None
+        pch = p._ch
+        if pch is None:
+            pch = p.contents
+        for c in pch:
+            if type(c) is _Tag or isinstance(c, _Tag):
+                first = c
+                break
+            if c.strip():
+                break
+        if first is None or first.name not in _LABEL_INLINE_TAGS:
             continue
         if not _FUNDING_LABEL.match(squash(first.get_text()) + ":"):  # the label, with or without its colon
             continue
@@ -977,6 +1187,125 @@ def _label_headed(tags):
     return out
 
 
+def _label_headed_indexed(idx):
+    cands = []
+    seen = set()
+    by_tag = idx.by_tag
+    for bn in ("b", "strong"):
+        btags = by_tag.get(bn)
+        if btags:
+            for btag in btags:
+                btxt = btag.get_text().strip()
+                if not btxt or btxt[0] not in "fFgGsSrR":
+                    continue
+                cur = btag.parent
+                while cur is not None:
+                    cn = cur.name
+                    if cn == "p":
+                        cid = id(cur)
+                        if cid not in seen:
+                            seen.add(cid)
+                            cands.append(cur)
+                    elif cn in ("body", "html", "[document]"):
+                        break
+                    cur = cur.parent
+    by_class = idx.by_class
+    for cls in _TITLE_CLASSES:
+        ctags = by_class.get(cls)
+        if ctags:
+            for tag in ctags:
+                if tag.name in ("div", "span"):
+                    tid = id(tag)
+                    if tid not in seen:
+                        ttxt = tag.get_text().strip()
+                        if ttxt and ttxt[0] in "fFgGsSrR":
+                            seen.add(tid)
+                            cands.append(tag)
+    if not cands:
+        return []
+    if len(cands) > 1:
+        tag_pos = idx.tag_pos
+        cands.sort(key=lambda t: tag_pos[id(t)])
+    return _label_headed(cands)
+
+
+def _labelled_paragraphs_indexed(idx):
+    c_by_tag = getattr(idx, "_c_by_tag", None)
+    if c_by_tag is not None:
+        from parseland_lib.c_soup import _c_el_get_text
+        cands = []
+        wrap = idx._soup._wrap_c
+        _inline = _LABEL_INLINE_TAGS
+        _str = str
+        for tn in ("p", "li"):
+            cels = c_by_tag.get(tn)
+            if not cels:
+                continue
+            for el in cels:
+                if len(el) == 0:
+                    continue
+                t = el.text
+                if t and t.strip():
+                    continue
+                first = None
+                for ch in el:
+                    ct = ch.tag
+                    if type(ct) is _str:
+                        first = ch
+                        break
+                    if (ch.text and ch.text.strip()) or (ch.tail and ch.tail.strip()):
+                        break
+                if first is not None and first.tag in _inline:
+                    ftxt = _c_el_get_text(first, "", True)
+                    if ftxt and ftxt[0] in "fFgGsS" and _FUNDING_LABEL.match(squash(ftxt) + ":"):
+                        cands.append(wrap(el))
+    else:
+        cands = []
+        by_tag = idx.by_tag
+        _Tag = Tag
+        _inline = _LABEL_INLINE_TAGS
+        for tn in ("p", "li"):
+            tags = by_tag.get(tn)
+            if not tags:
+                continue
+            for p in tags:
+                first = None
+                pch = p._ch
+                if pch is None:
+                    pch = p.contents
+                for c in pch:
+                    if type(c) is _Tag or isinstance(c, _Tag):
+                        first = c
+                        break
+                    if c.strip():
+                        break
+                if first is not None and first.name in _inline:
+                    ftxt = first.get_text().strip()
+                    if ftxt and ftxt[0] in "fFgGsS" and _FUNDING_LABEL.match(squash(ftxt) + ":"):
+                        cands.append(p)
+    if not cands:
+        return []
+    if len(cands) > 1:
+        tag_pos = idx.tag_pos
+        cands.sort(key=lambda t: tag_pos[id(t)])
+    out = []
+    for p in cands:
+        text = squash(p.get_text(" "))
+        if (label := _FUNDING_LABEL.match(text)) and (statement := _statement_after_label(text, label)) and not \
+                _in_navigation(p) and not any(_DISCLOSURE_BLOCK.search(" ".join(
+                    [a.get("id") or ""] + (a.get("class") or []))) for a in p.parents):
+            out.append(statement)
+    return out
+
+
+_NOTE_BLOCK_CLASSES = (
+    "Footnotes", "footnotes", "header-note-content", "core-footnotes", "core-author-notes",
+    "core-authors-notes", "fn-group", "fnGroup", "foot-notes", "artice-notes", "article-notes",
+    "ejp-article-authors-info-holder", "footnote", "summation-section",
+    "articleFootnotes", "author-notes", "authorNotes",
+)
+
+
 def funding_notes(soup, lp_content):
     """{"funding_statement": text, "acknowledgments": text} from the page's funding notes or run-in funding labels,
     each key only when found (#2630). A note that thanks someone as well as naming the funding is an acknowledgment
@@ -985,26 +1314,61 @@ def funding_notes(soup, lp_content):
     uses each key only where no other reader found one, and a funding note only when the acknowledgments don't hold
     it."""
     texts, thanks, thanked_funding = [], [], []
-    if any(raw_has(lp_content, w) for w in _LABEL_WORDS):
-        # one name-set scan of the tree for both readers (find_all() with a list of names is ~15x slower)
-        tags = [t for t in soup.descendants if t.name in ("div", "p", "span", "li")]
-        texts = _label_headed(tags) or _labelled_paragraphs(tags)
-    if not texts and any(raw_has(lp_content, w) for w in _NOTE_WORDS) and any(
-            raw_has(lp_content, m) for m in _NOTE_MARKUP):
-        seen = set()  # ids: a Tag hashes by its serialized markup, which re-serializes the page per ancestor
-        # the selectors name article notes, so no navigation check: HighWire nests its footnotes in a "toc" pane
-        for block in soup.select(_NOTE_BLOCKS):
-            if any(id(parent) in seen for parent in block.parents):
-                continue
-            seen.add(id(block))
-            for paragraph in _note_units(block):
-                if not (funding := _funding_sentences(paragraph)):
+    is_indexed = type(soup) is IndexedSoup
+    idx = soup._get_index() if is_indexed else None
+    has_label_word = False
+    if is_indexed and soup._raw is lp_content:
+        rn = soup.raw_norm_bytes_if_safe()
+        if rn is not None:
+            has_label_word = (
+                b"unding" in rn
+                or b"upport" in rn
+                or b"inanc" in rn
+                or b"oundationitem" in rn
+            )
+        else:
+            has_label_word = any(raw_has(lp_content, w) for w in _LABEL_WORDS)
+    else:
+        has_label_word = any(raw_has(lp_content, w) for w in _LABEL_WORDS)
+    if has_label_word:
+        if is_indexed:
+            texts = _label_headed_indexed(idx) or _labelled_paragraphs_indexed(idx)
+        else:
+            # one name-set scan of the tree for both readers (find_all() with a list of names is ~15x slower)
+            tags = [t for t in soup.descendants if t.name in ("div", "p", "span", "li")]
+            texts = _label_headed(tags) or _labelled_paragraphs(tags)
+    if not texts:
+        if is_indexed:
+            by_class = idx.by_class
+            has_note_block = (
+                "additional-information-content" in idx.by_id
+                or any(c in by_class for c in _NOTE_BLOCK_CLASSES)
+            )
+            if has_note_block and any(raw_has(lp_content, w) for w in _NOTE_WORDS):
+                blocks = soup.select(_NOTE_BLOCKS)
+                note_blocks = blocks if (blocks and any(raw_has(lp_content, m) for m in _NOTE_MARKUP)) else ()
+            else:
+                note_blocks = ()
+        elif any(raw_has(lp_content, w) for w in _NOTE_WORDS) and any(
+                raw_has(lp_content, m) for m in _NOTE_MARKUP):
+            note_blocks = soup.select(_NOTE_BLOCKS)
+        else:
+            note_blocks = ()
+        if note_blocks:
+            seen = set()  # ids: a Tag hashes by its serialized markup, which re-serializes the page per ancestor
+            # the selectors name article notes, so no navigation check: HighWire nests its footnotes in a "toc" pane
+            for block in note_blocks:
+                if any(id(parent) in seen for parent in block.parents):
                     continue
-                if _THANKS.search(paragraph) and not _FUNDING_LABEL.match(paragraph):
-                    thanks.append(paragraph)
-                    thanked_funding.append(funding)
-                else:
-                    texts.append(funding)
+                seen.add(id(block))
+                for paragraph in _note_units(block):
+                    if not (funding := _funding_sentences(paragraph)):
+                        continue
+                    if _THANKS.search(paragraph) and not _FUNDING_LABEL.match(paragraph):
+                        thanks.append(paragraph)
+                        thanked_funding.append(funding)
+                    else:
+                        texts.append(funding)
     out = {}
     if texts:
         out["funding_statement"] = "\n".join(dict.fromkeys(texts))

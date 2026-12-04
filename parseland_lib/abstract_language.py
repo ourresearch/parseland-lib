@@ -27,12 +27,21 @@ _OTHER = frozenset(
     "ve bir bu ile için olarak els amb de".split())
 
 
+_FOREIGN_SCRIPT_RE = re.compile(
+    r"[\u0400-\u052f\u0590-\u0eff\u1100-\u11ff\u3040-\u30ff"
+    r"\u3400-\u9fff\uac00-\ud7af\uf900-\ufaff\ufb50-\ufdff\ufe70-\ufeff]"
+)
+
+
 def _foreign_script(ch: str) -> bool:
     """A letter of a script English is never written in. Greek is left out: α, β and μ are science's own."""
     o = ord(ch)
     return (0x0400 <= o <= 0x052F or 0x0590 <= o <= 0x0EFF or 0x1100 <= o <= 0x11FF or 0x3040 <= o <= 0x30FF
             or 0x3400 <= o <= 0x9FFF or 0xAC00 <= o <= 0xD7AF or 0xF900 <= o <= 0xFAFF or 0xFB50 <= o <= 0xFDFF
             or 0xFE70 <= o <= 0xFEFF)
+
+
+_ASCII_ALPHA_TBL = str.maketrans({c: None for c in range(128) if not chr(c).isalpha()})
 
 
 def _mark(word: str) -> int:
@@ -43,13 +52,25 @@ def _mark(word: str) -> int:
 
 def _shares(text: str):
     """(share of English function words, share of other languages' marks, word count)."""
-    marks = [_mark(w) for w in _WORD.findall(text.lower())]
-    if not marks:
+    words = _WORD.findall(text.lower())
+    n = len(words)
+    if not n:
         return 0.0, 0.0, 0
-    return marks.count(1) / len(marks), marks.count(-1) / len(marks), len(marks)
+    en = _EN
+    other = _OTHER
+    pos = 0
+    neg = 0
+    for w in words:
+        if w in en:
+            pos += 1
+        elif w in other or not w.isascii():
+            neg += 1
+    return pos / n, neg / n, n
 
 
 def foreign_share(text: str) -> float:
+    if not text or text.isascii() or not _FOREIGN_SCRIPT_RE.search(text):
+        return 0.0
     letters = [c for c in text if c.isalpha()]
     return sum(map(_foreign_script, letters)) / len(letters) if letters else 0.0
 
@@ -86,6 +107,8 @@ _MIN_LABELLED_PART = 40  # ... unless the page labels it as a version: then a se
 
 def _labelled_english(text: str):
     for label_re, english in ((_CODE_LABEL, ("EN", "ENG")), (_NAMED_LABEL, ("English",))):
+        if label_re.match(text) is None:
+            continue
         labels = list(label_re.finditer(text))
         if len(labels) < 2 or labels[0].start() != 0:
             continue
@@ -113,11 +136,9 @@ def _best_split(tags):
 
 def _script_split(text: str):
     """[other script][English] or [English][other script]: the English part, else None."""
-    if text.isascii():
+    if text.isascii() or len(_FOREIGN_SCRIPT_RE.findall(text)) < 60:
         return None
     tags = [(-1 if _foreign_script(c) else 1 if c.isascii() and c.isalpha() else 0) for c in text]
-    if tags.count(-1) < 60:
-        return None
     k, _, english_first = _best_split(tags)
     if english_first:
         # the split sits after the last Latin letter: the sentence's closing punctuation belongs to it
@@ -157,13 +178,52 @@ _TOKEN = re.compile(r"\S+")
 _OPENING_QUOTES = "„“\"«‹"
 
 
-def _word_split(text: str):
-    """[another Latin-script language][English] or the reverse, told apart by function words: the English part."""
-    tokens = list(_TOKEN.finditer(text))
-    if len(tokens) < 60:
+def _prepare_word_tags(text: str, min_tokens: int = 60):
+    """Compute `(tokens, tags)` once if `text` has >= `min_tokens` tokens and >= 8 both +1 and -1 marks, else None."""
+    raw_tokens = text.lower().split()
+    if len(raw_tokens) < min_tokens:
         return None
-    tags = [_mark("".join(c for c in m.group(0).lower() if c.isalpha())) for m in tokens]
-    if tags.count(1) < 8 or tags.count(-1) < 8:
+    en = _EN
+    other = _OTHER
+    tbl = _ASCII_ALPHA_TBL
+    pos = 0
+    neg = 0
+    tags = []
+    append = tags.append
+    for w in raw_tokens:
+        if w.isascii():
+            clean = w if w.isalpha() else w.translate(tbl)
+            if clean in en:
+                pos += 1
+                append(1)
+            elif clean in other:
+                neg += 1
+                append(-1)
+            else:
+                append(0)
+        else:
+            clean = "".join(c for c in w if c.isalpha())
+            if clean in en:
+                pos += 1
+                append(1)
+            elif clean in other or not clean.isascii():
+                neg += 1
+                append(-1)
+            else:
+                append(0)
+    if pos < 8 or neg < 8:
+        return None
+    return list(_TOKEN.finditer(text)), tags
+
+
+def _word_split(text: str, prepared=None):
+    """[another Latin-script language][English] or the reverse, told apart by function words: the English part."""
+    if prepared is None:
+        prepared = _prepare_word_tags(text, 60)
+        if prepared is None:
+            return None
+    tokens, tags = prepared
+    if len(tokens) < 60:
         return None
     k, _, english_first = _best_split(tags)
     if not 0 < k < len(tokens):
@@ -194,7 +254,7 @@ def _word_split(text: str):
 _GLUED_SENTENCE_END = re.compile(r"[.!?](?=[^\W\d_])")  # "... of the Constitution.RiassuntoIn questo lavoro"
 
 
-def _middle_english(text: str):
+def _middle_english(text: str, prepared=None):
     """[another language][English][another language ...]: three or more versions run together with the English
     one inside (a DOAJ record: Turkish, English, French, Arabic; an old journal's Zusammenfassung, Abstract and
     Résumé). The English version is found by the run of words where English function words most outnumber the
@@ -202,11 +262,12 @@ def _middle_english(text: str):
     sentence end before the next one. It counts only when it reads as English, the text before it and the text
     after it each clearly do not, and it is not far shorter than they are (an English quotation inside a German
     text is not a version of it) (round 3)."""
-    tokens = list(_TOKEN.finditer(text))
+    if prepared is None:
+        prepared = _prepare_word_tags(text, 90)
+        if prepared is None:
+            return None
+    tokens, tags = prepared
     if len(tokens) < 90:
-        return None
-    tags = [_mark("".join(c for c in m.group(0).lower() if c.isalpha())) for m in tokens]
-    if tags.count(1) < 8 or tags.count(-1) < 8:
         return None
     best, run, first = (0, 0, 0), 0, 0  # (score, first token, one past the last): the maximum-sum run
     for i, t in enumerate(tags):
@@ -265,7 +326,11 @@ def english_part(text):
     if part is not None and _MIN_LABELLED_PART <= len(part) < _MIN_PART and foreign_share(part) <= 0.05:
         return part
     if part is None or len(part) < _MIN_PART:
-        part = _script_split(text) or _word_split(text) or _middle_english(text)
+        part = _script_split(text)
+        if not part:
+            prepared = _prepare_word_tags(text, 60)
+            if prepared is not None:
+                part = _word_split(text, prepared) or _middle_english(text, prepared)
     if not part:
         return text
     part = part.strip()

@@ -1,5 +1,6 @@
 import re
 
+from parseland_lib.fast_soup import IndexedSoup
 from parseland_lib.publisher.parsers.generic import GenericPublisherParser
 from parseland_lib.publisher.parsers.parser import PublisherParser
 
@@ -14,6 +15,26 @@ def is_eprints_page(soup):
 
     Every parser's claim runs on every DOI page (oxjob #2239's per-page CPU budget), so the generator tag is looked for
     in the small <head> only, where EPrints prints it; a page with no <head> is searched whole, as before."""
+    if type(soup) is IndexedSoup:
+        idx = soup._get_index()
+        metas = idx.by_tag.get("meta")
+        if not metas:
+            return False
+        heads = idx.by_tag.get("head")
+        head = heads[0] if heads else None
+        for meta in metas:
+            mn = meta.attrs.get("name")
+            if type(mn) is str and mn.lower() == "generator":
+                content = meta.attrs.get("content")
+                if content and _EPRINTS_GENERATOR.match(content):
+                    if head is None:
+                        return True
+                    p = meta.parent
+                    while p is not None:
+                        if p is head:
+                            return True
+                        p = p.parent
+        return False
     scope = soup.head or soup
     return any(_EPRINTS_GENERATOR.match(meta.get("content") or "")
                for meta in scope.find_all("meta", attrs={"name": _GENERATOR_NAME}))

@@ -4,6 +4,7 @@ import unicodedata
 
 from parseland_lib.exceptions import UnusualTrafficError
 from parseland_lib.elements import AuthorAffiliations
+from parseland_lib.fast_soup import IndexedSoup
 from parseland_lib.publisher.parsers.parser import PublisherParser
 from parseland_lib.publisher.parsers.utils import EMAIL_RE, same_person
 
@@ -15,7 +16,8 @@ class ACS(PublisherParser):
     parser_name = "acs"
 
     def is_publisher_specific_parser(self):
-        if "Request forbidden by administrative rules" in str(self.soup):
+        if (type(self.soup) is not IndexedSoup or self.soup.raw_might_contain("Request forbidden by administrative rules")) \
+                and "Request forbidden by administrative rules" in str(self.soup):
             raise UnusualTrafficError(f"Page blocked within parser {self.parser_name}")
         return self.domain_in_meta_og_url(".acs.org")
 

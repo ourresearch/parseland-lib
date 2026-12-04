@@ -3,6 +3,7 @@ import re
 from bs4 import Tag
 
 from parseland_lib.exceptions import UnusualTrafficError
+from parseland_lib.fast_soup import IndexedSoup
 from parseland_lib.publisher.parsers.parser import PublisherParser
 
 from parseland_lib.publisher.parsers.utils import email_matches_name
@@ -20,23 +21,55 @@ class IOP(PublisherParser):
     parser_name = "IOP"
 
     def is_publisher_specific_parser(self):
-        if "iopscience.iop.org" in str(
-            self.soup
-        ) and "your activity and behavior on this site made us think that you are a bot" in str(
-            self.soup
+        is_indexed = type(self.soup) is IndexedSoup
+        if is_indexed:
+            cached = self.soup._cache.get("_iop_spec")
+            if cached is not None:
+                if cached == "BLOCKED":
+                    raise UnusualTrafficError(f"Page blocked within parser {self.parser_name}")
+                return cached
+        if (
+            (
+                not is_indexed
+                or (
+                    self.soup.raw_might_contain("iopscience.iop.org")
+                    and self.soup.raw_might_contain("your activity and behavior on this site made us think that you are a bot")
+                )
+            )
+            and "iopscience.iop.org" in str(self.soup)
+            and "your activity and behavior on this site made us think that you are a bot" in str(self.soup)
         ):
+            if is_indexed:
+                self.soup._cache["_iop_spec"] = "BLOCKED"
             raise UnusualTrafficError(f"Page blocked within parser {self.parser_name}")
+        res = False
         if (
             self.domain_in_canonical_link("iopscience.iop.org")
             or self.domain_in_meta_og_url("iopscience.iop.org")
         ):
-            return True
-        for stylesheet in self.soup.find_all("link", {"rel": "stylesheet"}):
-            if "static.iopscience.com" in stylesheet.get("href", ""):
-                return True
-        if tag := self.soup.find("meta", {"name": "citation_pdf_url"}):
-            return "iopscience.iop.org" in tag.get("content", "")
-        return False
+            res = True
+        else:
+            if is_indexed:
+                bav = self.soup._get_index().by_attr_val
+                for stylesheet in bav.get(("rel", "stylesheet"), ()):
+                    if stylesheet.name == "link" and "static.iopscience.com" in (stylesheet.attrs.get("href") or ""):
+                        res = True
+                        break
+                if not res:
+                    for tag in bav.get(("name", "citation_pdf_url"), ()):
+                        if tag.name == "meta":
+                            res = "iopscience.iop.org" in (tag.attrs.get("content") or "")
+                            break
+            else:
+                for stylesheet in self.soup.find_all("link", {"rel": "stylesheet"}):
+                    if "static.iopscience.com" in stylesheet.get("href", ""):
+                        res = True
+                        break
+                if not res and (tag := self.soup.find("meta", {"name": "citation_pdf_url"})):
+                    res = "iopscience.iop.org" in tag.get("content", "")
+        if is_indexed:
+            self.soup._cache["_iop_spec"] = res
+        return res
 
     def authors_found(self):
         return (

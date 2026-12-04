@@ -37,8 +37,10 @@ def is_scielo_br_page(soup, resolved_url):
         yield canonical.get("href") if canonical is not None else None
 
     for url in lookups():
+        if not url or "scielo.br" not in url.lower():
+            continue
         try:
-            host = urlparse((url or "").strip()).netloc.lower()
+            host = urlparse(url.strip()).netloc.lower()
         except ValueError:
             continue
         if host == "scielo.br" or host.endswith(".scielo.br"):

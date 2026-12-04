@@ -3,9 +3,10 @@ import copy
 import re
 from abc import ABC, abstractmethod
 
-from bs4 import Comment
+from bs4 import Comment, NavigableString, Tag
 
 from parseland_lib.elements import AuthorAffiliations, Author
+from parseland_lib.fast_soup import IndexedSoup
 from parseland_lib.legacy_parse_utils.fulltext import \
     parse_publisher_fulltext_location
 from parseland_lib.legacy_parse_utils.strings import cleanup_soup
@@ -341,9 +342,24 @@ def _text_after(anchor):
     return re.sub(r"\s+", " ", " ".join(parts)).strip()
 
 
+_TAG_STRIP_RE = re.compile(r"<[^<>]*>")
+_NON_ALNUM_RE = re.compile(r"[\W_]+")
+_BODY_SKIP_PARENTS = frozenset(("script", "style", "noscript", "template"))
+_BODY_SKIP_LEAF = frozenset(("script", "style"))
+_ASCII_ALNUM_TABLE = {i: (chr(i).lower() if chr(i).isalnum() else None) for i in range(128)}
+
+
 def _alnum(text):
     """Letters and digits only, lower case: a key that ignores markup, spacing, punctuation and entities."""
-    return re.sub(r"[\W_]+", "", re.sub(r"<[^<>]*>", " ", text or "")).lower()
+    if not text or text == "\n" or text == " ":
+        return ""
+    if "<" in text:
+        text = _TAG_STRIP_RE.sub(" ", text)
+    if text.isascii():
+        return text.translate(_ASCII_ALNUM_TABLE)
+    if text.isspace():
+        return ""
+    return _NON_ALNUM_RE.sub("", text).lower()
 
 
 _PROSE_WORD = re.compile(r"(?<![^\W\d_])[a-zà-ÿ][^\W\d_]{3,}")  # a lower-case word of four letters or more
@@ -382,9 +398,16 @@ _COMMON_WORDS = frozenset(
     "avec sobre entre como para with über eine einer dans des".split())
 
 
+_CONTENT_WORD_RE = re.compile(r"[^\W\d_]{4,}")
+_BLOOMSBURY_HREF_RE = re.compile("bloomsbury_assets/")
+_MP_FORMULA_RE = re.compile(r"mp-\d+:")
+_SITE_META_NAMES = ("og:site_name", "citation_journal_title", "dc.publisher", "citation_publisher")
+_DESC_META_NAMES = ("og:description", "description")
+
+
 def _content_words(text):
     """Words of four or more letters, lower case, without the most common ones (a 'what is it about' set)."""
-    return {w for w in re.findall(r"[^\W\d_]{4,}", (text or "").lower()) if w not in _COMMON_WORDS}
+    return {w for w in _CONTENT_WORD_RE.findall((text or "").lower()) if w not in _COMMON_WORDS}
 
 
 class Parser(ABC):
@@ -617,40 +640,73 @@ class PublisherParser(Parser, ABC):
         return {"authors": [], "abstract": None, "published_date": None,
                 "genre": None}
 
+    def _first_indexed_tag(self, tag_name, attr, val, skip_template=False):
+        idx = self.soup._get_index()
+        tags = idx.by_attr_val.get((attr, val))
+        if not tags:
+            return None
+        in_tpl = idx.in_template if skip_template else None
+        for t in tags:
+            if t.name == tag_name and (not in_tpl or id(t) not in in_tpl):
+                return t
+        return None
+
     def domain_in_canonical_link(self, domain):
-        canonical_link = self.soup.find("link", {"rel": "canonical"})
+        if type(self.soup) is IndexedSoup:
+            canonical_link = self._first_indexed_tag("link", "rel", "canonical")
+        else:
+            canonical_link = self.soup.find("link", {"rel": "canonical"})
         return (
                 canonical_link
                 and canonical_link.get("href")
                 and domain in canonical_link.get("href")
         )
 
-
     def domain_in_meta_og_url(self, domain):
-        meta_og_url = self.soup.find("meta",
-                                     property="og:url") or self.soup.select_one(
-            'meta[name="og:url"]')
+        if type(self.soup) is IndexedSoup:
+            meta_og_url = (
+                self._first_indexed_tag("meta", "property", "og:url")
+                or self._first_indexed_tag("meta", "name", "og:url", skip_template=True)
+            )
+        else:
+            meta_og_url = self.soup.find("meta",
+                                         property="og:url") or self.soup.select_one(
+                'meta[name="og:url"]')
         return (meta_og_url
                 and meta_og_url.get("content")
                 and domain in meta_og_url.get("content")
                 )
 
     def substr_in_citation_journal_title(self, substr):
-        if tag := self.soup.select_one('meta[name="citation_journal_title"]'):
+        if type(self.soup) is IndexedSoup:
+            tag = self._first_indexed_tag("meta", "name", "citation_journal_title", skip_template=True)
+        else:
+            tag = self.soup.select_one('meta[name="citation_journal_title"]')
+        if tag:
             content = tag.get('content')
             return substr.lower() in content.lower()
         return False
 
     def substr_in_citation_publisher(self, substr):
-        if tag := self.soup.select_one('meta[name="citation_publisher"]'):
+        if type(self.soup) is IndexedSoup:
+            tag = self._first_indexed_tag("meta", "name", "citation_publisher", skip_template=True)
+        else:
+            tag = self.soup.select_one('meta[name="citation_publisher"]')
+        if tag:
             content = tag.get('content')
             return substr.lower() in content.lower()
         return False
 
     def text_in_meta_og_site_name(self, txt):
-        meta_og_site_name = self.soup.find('meta',
-                                           property='og:site_name') or self.soup.select_one(
-            'meta[name="og:site_name"]')
+        if type(self.soup) is IndexedSoup:
+            meta_og_site_name = (
+                self._first_indexed_tag("meta", "property", "og:site_name")
+                or self._first_indexed_tag("meta", "name", "og:site_name", skip_template=True)
+            )
+        else:
+            meta_og_site_name = self.soup.find('meta',
+                                               property='og:site_name') or self.soup.select_one(
+                'meta[name="og:site_name"]')
         return (meta_og_site_name
                 and meta_og_site_name.get("content")
                 and txt in meta_og_site_name.get("content")
@@ -658,8 +714,31 @@ class PublisherParser(Parser, ABC):
 
     def parse_author_meta_tags(self, corresponding_tag=None,
                                corresponding_class=None):
+        is_indexed = type(self.soup) is IndexedSoup
+        use_cache = is_indexed and not corresponding_tag and not corresponding_class
+        if use_cache:
+            cached = self.soup._cache.get("_author_meta_tags")
+            if cached is not None:
+                return [
+                    {
+                        "name": a["name"],
+                        "affiliations": list(a["affiliations"]),
+                        "is_corresponding": a["is_corresponding"],
+                    }
+                    for a in cached
+                ]
+
         results = []
-        metas = self.soup.findAll("meta")
+        c_metas = None
+        if is_indexed:
+            idx = self.soup._get_index()
+            c_by_tag = getattr(idx, "_c_by_tag", None)
+            if c_by_tag is not None:
+                c_metas = c_by_tag.get("meta", ())
+            else:
+                metas = idx.by_tag.get("meta", ())
+        else:
+            metas = self.soup.findAll("meta")
 
         corresponding_text = None
         if corresponding_tag and corresponding_class:
@@ -668,41 +747,102 @@ class PublisherParser(Parser, ABC):
             )
 
         author_meta_keys = {'citation_author', 'dc.Creator', 'bepress_citation_author'}
+        inst_meta_keys = ("citation_author_institution", "bepress_citation_author_institution")
 
         result = None
-        for meta in metas:
-            if 'name' in meta.attrs and meta['name'] in author_meta_keys or 'property' in meta.attrs and meta['property'] in author_meta_keys:
-                if result:
-                    # reset for next author
-                    results.append(result)
-                    result = None
-                if not (name := meta.get('content')):
-                    continue
-                if corresponding_text and name.lower() in corresponding_text:
-                    is_corresponding = True
-                elif corresponding_text and name.lower() not in corresponding_text:
-                    is_corresponding = False
-                else:
-                    is_corresponding = None
-                result = {
-                    "name": name.strip(),
-                    "affiliations": [],
-                    "is_corresponding": is_corresponding,
-                }
-            if meta.get("name", None) and meta[
-                "name"] in ("citation_author_institution", "bepress_citation_author_institution"):
-                # An institution with no named author open has no one to attach to: an empty
-                # citation_author (OJS sites with blank author names, e.g. in-academy.uz) or a
-                # tag before the first author. Drop it rather than crash the whole page
-                # (Sentry PARSELAND-2, ~590 pages/day; oxjob #1794).
-                if result is not None and meta.get("content") and meta["content"].strip():
-                    result["affiliations"].append(meta["content"].strip())
+        if c_metas is not None:
+            for cel in c_metas:
+                mname = cel.get('name')
+                mprop = cel.get('property')
+                if (mname is not None and mname in author_meta_keys) or (mprop is not None and mprop in author_meta_keys):
+                    if result:
+                        results.append(result)
+                        result = None
+                    if not (name := cel.get('content')):
+                        continue
+                    if corresponding_text:
+                        is_corresponding = name.lower() in corresponding_text
+                    else:
+                        is_corresponding = None
+                    result = {
+                        "name": name.strip(),
+                        "affiliations": [],
+                        "is_corresponding": is_corresponding,
+                    }
+                if mname and mname in inst_meta_keys:
+                    if result is not None:
+                        inst = cel.get("content")
+                        if inst and inst.strip():
+                            result["affiliations"].append(inst.strip())
+        else:
+            for meta in metas:
+                attrs = meta.attrs
+                mname = attrs.get('name')
+                mprop = attrs.get('property')
+                if (mname is not None and mname in author_meta_keys) or (mprop is not None and mprop in author_meta_keys):
+                    if result:
+                        # reset for next author
+                        results.append(result)
+                        result = None
+                    if not (name := attrs.get('content')):
+                        continue
+                    if corresponding_text:
+                        is_corresponding = name.lower() in corresponding_text
+                    else:
+                        is_corresponding = None
+                    result = {
+                        "name": name.strip(),
+                        "affiliations": [],
+                        "is_corresponding": is_corresponding,
+                    }
+                if mname and mname in inst_meta_keys:
+                    # An institution with no named author open has no one to attach to: an empty
+                    # citation_author (OJS sites with blank author names, e.g. in-academy.uz) or a
+                    # tag before the first author. Drop it rather than crash the whole page
+                    # (Sentry PARSELAND-2, ~590 pages/day; oxjob #1794).
+                    if result is not None:
+                        inst = attrs.get("content")
+                        if inst and inst.strip():
+                            result["affiliations"].append(inst.strip())
 
         # append name from last loop
         if result:
             results.append(result)
 
+        if use_cache:
+            self.soup._cache["_author_meta_tags"] = [
+                {
+                    "name": a["name"],
+                    "affiliations": list(a["affiliations"]),
+                    "is_corresponding": a["is_corresponding"],
+                }
+                for a in results
+            ]
+
         return results
+
+    _ABSTRACT_META_NO_SEO = tuple(
+        (n, re.compile(f"^{n}$", re.I))
+        for n in ("citation_abstract", "dcterms.abstract", "dc.description.abstract", "dc.description", "eprints.abstract")
+    )
+    _ABSTRACT_META_WITH_SEO = tuple(
+        (n, re.compile(f"^{n}$", re.I))
+        for n in ("citation_abstract", "og:description", "dc.description", "description")
+    )
+    _ABSTRACT_META_NO_SEO_BY_LEN = {}
+    for _n, _p in _ABSTRACT_META_NO_SEO:
+        _ABSTRACT_META_NO_SEO_BY_LEN.setdefault(len(_n), []).append((_n, _p))
+    _ABSTRACT_META_NO_SEO_BY_LEN = {k: tuple(v) for k, v in _ABSTRACT_META_NO_SEO_BY_LEN.items()}
+    _ABSTRACT_META_WITH_SEO_BY_LEN = {}
+    for _n, _p in _ABSTRACT_META_WITH_SEO:
+        _ABSTRACT_META_WITH_SEO_BY_LEN.setdefault(len(_n), []).append((_n, _p))
+    _ABSTRACT_META_WITH_SEO_BY_LEN = {k: tuple(v) for k, v in _ABSTRACT_META_WITH_SEO_BY_LEN.items()}
+    del _n, _p
+    _PRINTED_SEO_META = tuple(
+        (n, re.compile(f"^{n}$", re.I))
+        for n in ("og:description", "description", "twitter:description")
+    )
+    _ABSTRACT_PREFIX_RE = re.compile(r"^abstract[:.]?\s*", re.I)
 
     def parse_abstract_meta_tags(self, include_seo_tags: bool = True):
         # citation_abstract / dc.description are article-level metadata.
@@ -716,48 +856,139 @@ class PublisherParser(Parser, ABC):
         # DSpace and EPrints repositories hold the record's abstract in dcterms.abstract / dc.description.abstract,
         # with dc.description often a note ("Thesis (M.A.)...") (#2239)
         # eprints.abstract last: EPrints repeats it in DC.description; cyberleninka.ru has no other abstract tag
-        meta_tag_names = ["citation_abstract", "dcterms.abstract", "dc.description.abstract", "dc.description",
-                          "eprints.abstract"]
-        if include_seo_tags:
-            meta_tag_names = [
-                "citation_abstract",
-                "og:description",
-                "dc.description",
-                "description",
-            ]
-        meta_property_names = ["property", "name"]
+        is_indexed = type(self.soup) is IndexedSoup
+        cache_key = ("parse_abstract_meta_tags", bool(include_seo_tags))
+        c_metas = None
+        if is_indexed:
+            cache = self.soup._cache
+            if cache_key in cache:
+                return cache[cache_key]
+            idx = self.soup._get_index()
+            c_by_tag = getattr(idx, "_c_by_tag", None)
+            if c_by_tag is not None:
+                c_metas = c_by_tag.get("meta", ())
+            else:
+                metas = idx.by_tag.get("meta", ())
+        else:
+            metas = self.soup.find_all("meta")
+
+        meta_specs = self._ABSTRACT_META_WITH_SEO if include_seo_tags else self._ABSTRACT_META_NO_SEO
 
         # The first matching tag decides, as before, with two exceptions. A page can carry a journal blurb in its
         # first DC.Description and the article's abstract in the next one, so a candidate that is not an abstract
         # hands over to the next tag of the same name (oxjob #1800). And when the first is in another language,
         # an English version in a later tag wins (#2239: the rubric gives the English version; see _english_tag).
+        result = None
         first = None  # (the first abstract found, its tag, its tag name)
-        for meta_tag_name in meta_tag_names:
-            for meta_property_name in meta_property_names:
-                for meta_tag in self.soup.find_all(
-                        "meta", {
-                            meta_property_name: re.compile(f"^{meta_tag_name}$",
-                                                           re.I)}
-                ):
-                    description = meta_tag.get("content", '').strip()
-                    if not (
-                            len(description) > 200
-                            and not description.endswith(_CUT_ENDS)
-                            and not description.startswith("http")
-                    ):
+        if c_metas is not None:
+            if c_metas:
+                # Single pass over C <meta> elements: length-filtered regex bucket
+                # (exact equivalent of pat.search(val), including unescaped '.' in e.g. dcterms.abstract)
+                len_map = (
+                    self._ABSTRACT_META_WITH_SEO_BY_LEN
+                    if include_seo_tags
+                    else self._ABSTRACT_META_NO_SEO_BY_LEN
+                )
+                lm_get = len_map.get
+                by_prop = {}
+                by_name = {}
+                for cel in c_metas:
+                    pv = cel.get("property")
+                    if pv:
+                        specs = lm_get(len(pv) - 1 if pv[-1] == "\n" else len(pv))
+                        if specs is not None:
+                            for mname, pat in specs:
+                                if pat.search(pv):
+                                    lst = by_prop.get(mname)
+                                    if lst is None:
+                                        by_prop[mname] = [cel]
+                                    else:
+                                        lst.append(cel)
+                    nv = cel.get("name")
+                    if nv:
+                        specs = lm_get(len(nv) - 1 if nv[-1] == "\n" else len(nv))
+                        if specs is not None:
+                            for mname, pat in specs:
+                                if pat.search(nv):
+                                    lst = by_name.get(mname)
+                                    if lst is None:
+                                        by_name[mname] = [cel]
+                                    else:
+                                        lst.append(cel)
+                if by_prop or by_name:
+                    wrap = self.soup._wrap_c
+                    for meta_tag_name, _ in meta_specs:
+                        for bucket in (by_prop, by_name):
+                            cels = bucket.get(meta_tag_name)
+                            if not cels:
+                                continue
+                            for cel in cels:
+                                description = (cel.get("content") or '').strip()
+                                if not (
+                                        len(description) > 200
+                                        and not description.endswith(_CUT_ENDS)
+                                        and not description.startswith("http")
+                                ):
+                                    if first is None:
+                                        break
+                                    continue
+                                if is_not_abstract(description):
+                                    continue
+                                if first is None:
+                                    if not is_other_language(description):
+                                        result = _LEADING_LABEL.sub("", description)
+                                        cache[cache_key] = result
+                                        return result
+                                    first = (description, wrap(cel), meta_tag_name)
+                                elif self._english_tag(description, wrap(cel), meta_tag_name, *first):
+                                    result = _LEADING_LABEL.sub("", description)
+                                    cache[cache_key] = result
+                                    return result
+        elif metas:
+            for meta_tag_name, pat in meta_specs:
+                nlen = len(meta_tag_name)
+                nlen1 = nlen + 1
+                for meta_property_name in ("property", "name"):
+                    for meta_tag in metas:
+                        val = meta_tag.attrs.get(meta_property_name)
+                        if not val:
+                            continue
+                        if type(val) is str:
+                            vl = len(val)
+                            if vl != nlen and vl != nlen1:
+                                continue
+                            if val.lower() != meta_tag_name and not pat.search(val):
+                                continue
+                        elif not any(isinstance(v, str) and pat.search(v) for v in val):
+                            continue
+                        description = meta_tag.get("content", '').strip()
+                        if not (
+                                len(description) > 200
+                                and not description.endswith(_CUT_ENDS)
+                                and not description.startswith("http")
+                        ):
+                            if first is None:
+                                break
+                            continue  # looking for an English version: a note in an earlier DC.description is skipped
+                        if is_not_abstract(description):
+                            continue
                         if first is None:
-                            break
-                        continue  # looking for an English version: a note in an earlier DC.description is skipped
-                    if is_not_abstract(description):
-                        continue
-                    if first is None:
-                        if not is_other_language(description):
-                            return _LEADING_LABEL.sub("", description)
-                        first = (description, meta_tag, meta_tag_name)
-                    elif self._english_tag(description, meta_tag, meta_tag_name, *first):
-                        return _LEADING_LABEL.sub("", description)
+                            if not is_other_language(description):
+                                result = _LEADING_LABEL.sub("", description)
+                                if is_indexed:
+                                    cache[cache_key] = result
+                                return result
+                            first = (description, meta_tag, meta_tag_name)
+                        elif self._english_tag(description, meta_tag, meta_tag_name, *first):
+                            result = _LEADING_LABEL.sub("", description)
+                            if is_indexed:
+                                cache[cache_key] = result
+                            return result
 
-        return _LEADING_LABEL.sub("", first[0]) if first else None
+        result = _LEADING_LABEL.sub("", first[0]) if first else None
+        if is_indexed:
+            cache[cache_key] = result
+        return result
 
     @staticmethod
     def _english_tag(text, tag, name, first_text, first_tag, first_name):
@@ -798,9 +1029,21 @@ class PublisherParser(Parser, ABC):
         paragraph (JAMA case reports, Cell Press commentaries, news and blog posts), and the gold says such pages
         have no abstract.
         """
-        for name in ("og:description", "description", "twitter:description"):
+        is_indexed = type(self.soup) is IndexedSoup
+        metas = self.soup._get_index().by_tag.get("meta", ()) if is_indexed else self.soup.find_all("meta")
+        if not metas:
+            return None
+        for _, pat in self._PRINTED_SEO_META:
             for attr in ("property", "name"):
-                for tag in self.soup.find_all("meta", {attr: re.compile(f"^{name}$", re.I)}):
+                for tag in metas:
+                    val = tag.attrs.get(attr)
+                    if not val:
+                        continue
+                    if isinstance(val, str):
+                        if not pat.search(val):
+                            continue
+                    elif not any(isinstance(v, str) and pat.search(v) for v in val):
+                        continue
                     text = (tag.get("content") or "").strip()
                     # over 10,000 characters it is the work's text, not its abstract (a short story's whole text)
                     if (len(text) <= 200 or len(text) > 10_000 or text.endswith(("...", "…"))
@@ -809,7 +1052,7 @@ class PublisherParser(Parser, ABC):
                     key = _alnum(text)[20:160]
                     at = self._body_text()[0].find(key) if len(key) >= 60 else -1
                     if at >= 0 and not self._inside_full_text(at):
-                        return re.sub(r"^abstract[:.]?\s*", "", text, flags=re.I)
+                        return self._ABSTRACT_PREFIX_RE.sub("", text)
         return None
 
     def parse_titled_seo_description(self):
@@ -821,44 +1064,50 @@ class PublisherParser(Parser, ABC):
         least two content words with the item's title, and is not a citation line (one that carries the whole title:
         "Walbank, Greek Inscriptions from the Athenian Agora, Hesperia ...", PANGAEA's "(2010): <title> [dataset]").
         """
-        if self.soup.find("link", href=re.compile("bloomsbury_assets/")):
+        if self.soup.find("link", href=_BLOOMSBURY_HREF_RE):
             return None  # Bloomsbury's encyclopedias and books describe an entry with its opening (the gold: none)
         title = self._item_title()
         # the site's and journal's own names say nothing about the item ("Kalliope-Verbund", a journal in og:title)
+        metas = self.soup._get_index().by_tag.get("meta", ()) if type(self.soup) is IndexedSoup else self.soup.find_all("meta")
         site_words, site_words_source = set(), []
-        for name in ("og:site_name", "citation_journal_title", "dc.publisher", "citation_publisher"):
+        for name in _SITE_META_NAMES:
             for attr in ("property", "name"):
-                for tag in self.soup.find_all("meta", {attr: re.compile(f"^{re.escape(name)}$", re.I)}):
-                    site_words |= _content_words(tag.get("content"))
-                    site_words_source.append((tag.get("content") or "").strip())
+                for tag in metas:
+                    val = tag.attrs.get(attr)
+                    if type(val) is str and val.lower() == name:
+                        c = tag.attrs.get("content")
+                        site_words |= _content_words(c)
+                        site_words_source.append((c or "").strip())
         title_words = _content_words(title) - site_words
         # Materials Project record pages are an unrendered app shell whose og:description is the record's own
         # description; their title is a formula ("mp-732041: Mo3Br6O (Tetragonal, I4/m, 87)"), which shares no
         # words with it (#2239 phase 2, round 3: gold keeps it on 4 of 4 pages)
-        formula_title = "Materials Project" in site_words_source and re.match(r"mp-\d+:", title) is not None
+        formula_title = "Materials Project" in site_words_source and _MP_FORMULA_RE.match(title) is not None
         if len(title_words) < 2 and not formula_title:
             return None
         title_start = _alnum(title)[:40]
-        for name in ("og:description", "description"):
+        for name in _DESC_META_NAMES:
             for attr in ("property", "name"):
-                for tag in self.soup.find_all("meta", {attr: re.compile(f"^{name}$", re.I)}):
-                    text = (tag.get("content") or "").strip()
-                    if (len(text) <= 200 or len(text) > 10_000 or text.endswith(("...", "…"))
-                            or text.startswith("http") or is_not_abstract(text)):
-                        continue
-                    if len(title_words & _content_words(text)) < 2 and not formula_title:
-                        continue  # not about this item: a site blurb
-                    key = _alnum(text)[20:160]
-                    if len(key) < 60 or key in self._body_text()[0]:
-                        continue  # printed: parse_printed_seo_description decided (an opening paragraph, JAMA, Science)
-                    # a citation line names the authors, then the title ("Walbank, Greek Inscriptions ..., Hesperia",
-                    # "Galgani, Luisa; ... (2019): <title> [dataset]"); an abstract may use the title's words later
-                    head = _alnum(text)[:150 + len(title_start)]
-                    cited = len(title_start) >= 20 and (at := head.find(title_start)) >= 0 and not (
-                        _prose_before(text, at) and _goes_on_after(_alnum(text), at, _alnum(title)))
-                    if cited or re.search(r"doi[:.]\s?(?:org/)?10\.", text[:400], re.I):
-                        continue  # ... or a bibliographic line ("Review Article | doi:10.5530/...")
-                    return re.sub(r"^abstract[:.]?\s*", "", text, flags=re.I)
+                for tag in metas:
+                    val = tag.attrs.get(attr)
+                    if type(val) is str and val.lower() == name:
+                        text = (tag.attrs.get("content") or "").strip()
+                        if (len(text) <= 200 or len(text) > 10_000 or text.endswith(("...", "…"))
+                                or text.startswith("http") or is_not_abstract(text)):
+                            continue
+                        if len(title_words & _content_words(text)) < 2 and not formula_title:
+                            continue  # not about this item: a site blurb
+                        key = _alnum(text)[20:160]
+                        if len(key) < 60 or key in self._body_text()[0]:
+                            continue  # printed: parse_printed_seo_description decided (an opening paragraph, JAMA, Science)
+                        # a citation line names the authors, then the title ("Walbank, Greek Inscriptions ..., Hesperia",
+                        # "Galgani, Luisa; ... (2019): <title> [dataset]"); an abstract may use the title's words later
+                        head = _alnum(text)[:150 + len(title_start)]
+                        cited = len(title_start) >= 20 and (at := head.find(title_start)) >= 0 and not (
+                            _prose_before(text, at) and _goes_on_after(_alnum(text), at, _alnum(title)))
+                        if cited or re.search(r"doi[:.]\s?(?:org/)?10\.", text[:400], re.I):
+                            continue  # ... or a bibliographic line ("Review Article | doi:10.5530/...")
+                        return re.sub(r"^abstract[:.]?\s*", "", text, flags=re.I)
         return None
 
     def _printed_at(self, text):
@@ -866,9 +1115,14 @@ class PublisherParser(Parser, ABC):
         probe = _alnum(text)[20:160]
         if len(probe) < 60:
             return None
-        body, starts, nodes = self._body_text()
+        body, starts, parents = self._body_text()
         at = body.find(probe)
-        return nodes[max(bisect.bisect_right(starts, at) - 1, 0)].parent if at >= 0 else None
+        if at < 0:
+            return None
+        node = parents[max(bisect.bisect_right(starts, at) - 1, 0)]
+        if not isinstance(node, Tag) and type(self.soup) is IndexedSoup:
+            node = self.soup._wrap_c(node)
+        return node
 
     def whole_printed_abstract(self, chosen):
         """The whole abstract, when `chosen` is a meta tag's text and only a part of the abstract the page prints in a
@@ -884,10 +1138,54 @@ class PublisherParser(Parser, ABC):
         Tech Science's <div id="section_abstract"> with "Keywords" and "Cite This Article" in it).
         """
         key = _alnum(chosen)
-        if len(key) < 80 or not any(
-                _alnum(m.get("content")).endswith(key) for m in self.soup.find_all("meta")
+        if len(key) < 80:
+            return None
+        is_indexed = type(self.soup) is IndexedSoup
+        abs_cands = None
+        if is_indexed:
+            idx = self.soup._get_index()
+            abs_cands = []
+            seen_ids = set()
+            if idx.by_class and "abstract" in idx.class_names_lower:
+                by_class = idx.by_class
+                for cls_name in by_class:
+                    if "abstract" in cls_name.lower():
+                        for t in by_class[cls_name]:
+                            tid = id(t)
+                            if tid not in seen_ids:
+                                seen_ids.add(tid)
+                                abs_cands.append(t)
+            if idx.by_id and "abstract" in idx.id_names_lower:
+                by_id = idx.by_id
+                for id_name in by_id:
+                    if "abstract" in id_name.lower():
+                        for t in by_id[id_name]:
+                            tid = id(t)
+                            if tid not in seen_ids:
+                                seen_ids.add(tid)
+                                abs_cands.append(t)
+            if not abs_cands:
+                return None
+            metas = idx.by_tag.get("meta", ())
+        else:
+            metas = self.soup.find_all("meta")
+        if not any(
+                _alnum(m.get("content")).endswith(key) for m in metas
                 if _PART_SOURCE_TAGS.match(m.get("name") or m.get("property") or "")):
             return None
+        if abs_cands is not None:
+            probe = key[20:160]
+            if len(probe) < 60:
+                return None
+            min_len = int(1.15 * len(chosen))
+            has_candidate = False
+            for el in abs_cands:
+                el_txt = el.get_text(" ")
+                if len(el_txt) >= min_len and ("<" in el_txt or probe in _alnum(el_txt)):
+                    has_candidate = True
+                    break
+            if not has_candidate:
+                return None
         para = self._printed_at(chosen)
         while para is not None and para.name in _INLINE_RUN:
             para = para.parent
@@ -1003,27 +1301,227 @@ class PublisherParser(Parser, ABC):
 
     def _body_text(self):
         """(the body's visible text as one letters-and-digits key, where each text node starts in it, the nodes)."""
-        if getattr(self, "_body_text_cache", None) is None:
-            body = self.soup.body or self.soup
-            starts, nodes, parts, n = [], [], [], 0
-            for s in body.find_all(string=True):
-                if s.parent is None or s.parent.name in ("script", "style", "noscript", "template"):
-                    continue
-                if k := _alnum(s):
-                    starts.append(n)
-                    nodes.append(s)
-                    parts.append(k)
+        is_indexed = type(self.soup) is IndexedSoup
+        if is_indexed:
+            cached = self.soup._cache.get("_body_text")
+            if cached is not None:
+                return cached
+        elif getattr(self, "_body_text_cache", None) is not None:
+            return self._body_text_cache
+
+        starts, parents, parts, n = [], [], [], 0
+        _Tag = Tag
+        _NavStr = NavigableString
+        _str = str
+        _skip = _BODY_SKIP_PARENTS
+        _skip_leaf = _BODY_SKIP_LEAF
+        _tbl = _ASCII_ALNUM_TABLE
+        _tag_re = _TAG_STRIP_RE
+        _non_alnum = _NON_ALNUM_RE
+        s_append = starts.append
+        n_append = parents.append
+        p_append = parts.append
+
+        if is_indexed and self.soup._c_mode and self.soup._c_root is not None:
+            from lxml import etree as _etree
+            _c_Comment = _etree.Comment
+            _c_PI = _etree.ProcessingInstruction
+            idx_c = self.soup._get_index()
+            c_bodies = idx_c._c_by_tag.get("body")
+            c_body = c_bodies[0] if c_bodies else self.soup._c_root
+
+            def _emit_c(text, parent_el):
+                nonlocal n
+                if text[0] <= " " and text.isspace():
+                    return
+                s = text
+                if "<" in s:
+                    s = _tag_re.sub(" ", s)
+                if s.isascii():
+                    k = s.translate(_tbl)
+                else:
+                    k = _non_alnum.sub("", s).lower()
+                if k:
+                    s_append(n)
+                    n_append(parent_el)
+                    p_append(k)
                     n += len(k)
-            self._body_text_cache = ("".join(parts), starts, nodes)
-        return self._body_text_cache
+
+            def _c_walk(el, parent_ok):
+                nonlocal n
+                if parent_ok:
+                    t = el.text
+                    if t and (t[0] > " " or not t.isspace()):
+                        if "<" in t:
+                            s = _tag_re.sub(" ", t)
+                            k = s.translate(_tbl) if s.isascii() else _non_alnum.sub("", s).lower()
+                        elif t.isascii():
+                            k = t.translate(_tbl)
+                        else:
+                            k = _non_alnum.sub("", t).lower()
+                        if k:
+                            s_append(n)
+                            n_append(el)
+                            p_append(k)
+                            n += len(k)
+                for ch in el:
+                    ct = ch.tag
+                    if type(ct) is _str:
+                        if ct not in _skip_leaf:
+                            _c_walk(ch, ct not in _skip)
+                    elif parent_ok:
+                        if ct is _c_Comment:
+                            t = ch.text
+                            if t:
+                                _emit_c(t, el)
+                        elif ct is _c_PI:
+                            _emit_c((ch.target or "") + " " + (ch.text or ""), el)
+                    if parent_ok:
+                        tl = ch.tail
+                        if tl and (tl[0] > " " or not tl.isspace()):
+                            if "<" in tl:
+                                s = _tag_re.sub(" ", tl)
+                                k = s.translate(_tbl) if s.isascii() else _non_alnum.sub("", s).lower()
+                            elif tl.isascii():
+                                k = tl.translate(_tbl)
+                            else:
+                                k = _non_alnum.sub("", tl).lower()
+                            if k:
+                                s_append(n)
+                                n_append(el)
+                                p_append(k)
+                                n += len(k)
+
+            try:
+                _c_walk(c_body, c_body.tag not in _skip)
+            except RecursionError:
+                starts, parents, parts, n = [], [], [], 0
+                stack = [(c_body, c_body.tag not in _skip, 0)]
+                while stack:
+                    el, pok, idx_i = stack[-1]
+                    if idx_i == 0:
+                        if pok and el.text:
+                            _emit_c(el.text, el)
+                    nch = len(el)
+                    if idx_i < nch:
+                        ch = el[idx_i]
+                        stack[-1] = (el, pok, idx_i + 1)
+                        ct = ch.tag
+                        if type(ct) is _str:
+                            if ct not in _skip_leaf:
+                                stack.append((ch, ct not in _skip, 0))
+                        elif pok:
+                            if ct is _c_Comment and ch.text:
+                                _emit_c(ch.text, el)
+                            elif ct is _c_PI:
+                                _emit_c((ch.target or "") + " " + (ch.text or ""), el)
+                        if pok and ch.tail:
+                            # Emit tail after child subtree: handled by pushing tail marker if Tag
+                            if type(ct) is _str and ct not in _skip_leaf:
+                                stack.insert(-1, (None, el, ch.tail))
+                            else:
+                                _emit_c(ch.tail, el)
+                    else:
+                        stack.pop()
+                        while stack and stack[-1][0] is None:
+                            _, tel, tval = stack.pop()
+                            _emit_c(tval, tel)
+
+            res = ("".join(parts), starts, parents)
+            self.soup._cache["_body_text"] = res
+            return res
+
+        body = self.soup.body or self.soup
+        bch = body._ch
+        if bch is None:
+            bch = body.contents
+
+        def _walk(parent, ch, parent_ok):
+            nonlocal n
+            for node in ch:
+                tn = type(node)
+                if tn is _str or tn is _NavStr or isinstance(node, _NavStr):
+                    if not parent_ok or node == "\n" or node == " " or not node:
+                        continue
+                    s = node
+                    if "<" in s:
+                        s = _tag_re.sub(" ", s)
+                    if s.isascii():
+                        k = s.translate(_tbl)
+                    elif s.isspace():
+                        continue
+                    else:
+                        k = _non_alnum.sub("", s).lower()
+                    if k:
+                        s_append(n)
+                        n_append(parent)
+                        p_append(k)
+                        n += len(k)
+                elif tn is _Tag or isinstance(node, _Tag):
+                    tname = node.name
+                    if tname in _skip_leaf:
+                        continue
+                    sub = node._ch
+                    if sub is None:
+                        sub = node.contents
+                    if sub:
+                        _walk(node, sub, tname not in _skip)
+
+        try:
+            _walk(body, bch, body.name not in _skip)
+        except RecursionError:
+            starts, parents, parts, n = [], [], [], 0
+            stack = [(body, body.name not in _skip, bch, 0)]
+            while stack:
+                parent, pok, ch, i = stack[-1]
+                if i < len(ch):
+                    node = ch[i]
+                    stack[-1] = (parent, pok, ch, i + 1)
+                    tn = type(node)
+                    if tn is _str or tn is _NavStr or isinstance(node, _NavStr):
+                        if not pok or node == "\n" or node == " " or not node:
+                            continue
+                        s = node
+                        if "<" in s:
+                            s = _tag_re.sub(" ", s)
+                        if s.isascii():
+                            k = s.translate(_tbl)
+                        elif s.isspace():
+                            continue
+                        else:
+                            k = _non_alnum.sub("", s).lower()
+                        if k:
+                            s_append(n)
+                            n_append(parent)
+                            p_append(k)
+                            n += len(k)
+                    elif tn is _Tag or isinstance(node, _Tag):
+                        tname = node.name
+                        if tname in _skip_leaf:
+                            continue
+                        sub = node._ch
+                        if sub is None:
+                            sub = node.contents
+                        if sub:
+                            stack.append((node, tname not in _skip, sub, 0))
+                else:
+                    stack.pop()
+        res = ("".join(parts), starts, parents)
+        if is_indexed:
+            self.soup._cache["_body_text"] = res
+        else:
+            self._body_text_cache = res
+        return res
 
     def _inside_full_text(self, at):
         """True when the text at offset `at` of _body_text() sits in the work's full text or a post body rather
         than an abstract block: the nearest container that names itself an abstract wins; otherwise one named
         full text / body matter / article body / entry content, or an <article class="post">, means the text is
         the work's opening."""
-        _, starts, nodes = self._body_text()
-        node = nodes[max(bisect.bisect_right(starts, at) - 1, 0)].parent
+        _, starts, parents = self._body_text()
+        node = parents[max(bisect.bisect_right(starts, at) - 1, 0)]
+        if not isinstance(node, Tag) and type(self.soup) is IndexedSoup:
+            node = self.soup._wrap_c(node)
         while node is not None and node.name not in ("body", "html", "[document]"):
             ident = _ident(node)
             if "abstract" in ident.lower():
@@ -1188,7 +1686,7 @@ class PublisherParser(Parser, ABC):
         for tag in self.soup.find_all():
             for attr, value in tag.attrs.items():
                 if 'abstract' in str(value).lower() or (
-                        tag.text.lower() == 'abstract' and is_h_tag(tag)):
+                        is_h_tag(tag) and tag.text.lower() == 'abstract'):
                     for desc in tag.descendants:
                         abs_txt = strip_seq(r'\s',
                                             strip_prefix('abstract', desc.text,

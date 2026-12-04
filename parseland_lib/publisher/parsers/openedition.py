@@ -2,6 +2,7 @@ import re
 
 from bs4 import Comment, NavigableString, Tag
 
+from parseland_lib.fast_soup import IndexedSoup
 from parseland_lib.publisher.parsers.parser import PublisherParser
 from parseland_lib.publisher.parsers.utils import squash
 
@@ -105,6 +106,22 @@ class OpenEdition(PublisherParser):
         (oxjob #2268, #2239's CPU rule), and bs4's find(id=...) and the og:url lookups each walked the whole page; this
         pass costs a fraction of one and stops once it has the section and the og:url tag."""
         if self._marks is None:
+            if type(self.soup) is IndexedSoup:
+                idx = self.soup._get_index()
+                section = bool(idx.by_id.get("authors") or idx.by_id.get("anchor-persons"))
+                og_tag = next(
+                    (el for el in idx.by_attr_val.get(("property", "og:url"), ()) if el.name == "meta"),
+                    None,
+                )
+                if og_tag is not None:
+                    og_named = False
+                else:
+                    og_named = any(
+                        any(isinstance(v, str) and "og:url" in v for v in el.attrs.values())
+                        for el in idx.by_tag_lower.get("meta", ())
+                    )
+                self._marks = (section, og_tag, og_named)
+                return self._marks
             section, og_tag, og_named = False, None, False
             for el in self.soup.descendants:
                 if not isinstance(el, Tag):

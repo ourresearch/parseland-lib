@@ -15,6 +15,7 @@ _TAGS = {
     "first_page": ("citation_firstpage", "prism.startingpage"),
     "last_page": ("citation_lastpage", "prism.endingpage"),
 }
+_ALL_TAG_NAMES = frozenset(n for names in _TAGS.values() for n in names)
 _MAX_LEN = 50  # longer is a sentence or a whole citation, not a volume, issue or page
 
 
@@ -33,17 +34,56 @@ def meta_biblio(soup):
     The first usable value of the most preferred tag wins for each key. Only <meta> attributes are read; the soup is
     not changed.
     """
+    from parseland_lib.fast_soup import IndexedSoup
+
     seen = {}
-    for meta in soup.find_all("meta"):
-        name = meta.get("name") or meta.get("property")
-        if not isinstance(name, str):
+    all_names = _ALL_TAG_NAMES
+    if type(soup) is IndexedSoup:
+        idx = soup._get_index()
+        c_by_tag = getattr(idx, "_c_by_tag", None)
+        if c_by_tag is not None:
+            for meta in c_by_tag.get("meta", ()):
+                name = meta.get("name") or meta.get("property")
+                if not name:
+                    continue
+                if name not in all_names:
+                    name = name.strip().lower().replace("prism:", "prism.")
+                    if name not in all_names:
+                        continue
+                if name in seen:
+                    continue
+                content = meta.get("content")
+                if content is None:
+                    continue
+                value = _usable(content)
+                if value is not None:
+                    seen[name] = value
+            if not seen:
+                return None
+            biblio = {key: next((seen[n] for n in names if n in seen), None) for key, names in _TAGS.items()}
+            return biblio if any(biblio.values()) else None
+        metas = idx.by_tag.get("meta", ())
+    else:
+        metas = soup.find_all("meta")
+    for meta in metas:
+        attrs = meta.attrs
+        name = attrs.get("name") or attrs.get("property")
+        if type(name) is not str:
+            if not isinstance(name, str):
+                continue
+        if name not in all_names:
+            name = name.strip().lower().replace("prism:", "prism.")
+            if name not in all_names:
+                continue
+        if name in seen:
             continue
-        name = name.strip().lower().replace("prism:", "prism.")
-        content = meta.get("content")
+        content = attrs.get("content")
         if not isinstance(content, str):
             continue
         value = _usable(content)
-        if value is not None and name not in seen:
+        if value is not None:
             seen[name] = value
+    if not seen:
+        return None
     biblio = {key: next((seen[n] for n in names if n in seen), None) for key, names in _TAGS.items()}
     return biblio if any(biblio.values()) else None

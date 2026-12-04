@@ -253,34 +253,38 @@ class Oxford(PublisherParser):
             return None
         return self._clean_affiliation_text(card_text)
 
+    _WS_RE = re.compile(r"\s+")
+    _TRAILING_STARS_RE = re.compile(r"\s*\*+\s*$")
+    _LEAD_DIGITS_STARS_RE = re.compile(r"^[\d\*\s]+")
+    _CORR_PREFIX_RE = re.compile(r"^(?:to whom correspondence should be addressed\.)\s*", flags=re.I)
+    _CONTACT_TAIL_RE = re.compile(r"\b(?:Tel|Fax|Phone|Email|E-mail)\s*:.*$", flags=re.I)
+    _EMAIL_STRIP_RE = re.compile(r"[\w.+-]+@[\w.-]+\.\w+")
+    _TRAILING_SEMI_RE = re.compile(r"\s*;\s*$")
+    _SPACE_BEFORE_PUNCT_RE = re.compile(r"\s+([,;:])")
+
     @classmethod
     def _clean_author_name(cls, name):
-        name = re.sub(r"\s+", " ", name or "").strip()
-        name = re.sub(r"\s*\*+\s*$", "", name).strip()
+        name = cls._WS_RE.sub(" ", name or "").strip()
+        name = cls._TRAILING_STARS_RE.sub("", name).strip()
         return name
 
     @classmethod
     def _clean_affiliation_text(cls, text, strip_titles=False, require_signal=True):
-        text = re.sub(r"\s+", " ", text or "").strip()
+        text = cls._WS_RE.sub(" ", text or "").strip()
         if not text:
             return None
-        text = re.sub(r"^[\d\*\s]+", "", text).strip()
-        text = re.sub(
-            r"^(?:to whom correspondence should be addressed\.)\s*",
-            "",
-            text,
-            flags=re.I,
-        ).strip()
-        text = re.sub(r"\b(?:Tel|Fax|Phone|Email|E-mail)\s*:.*$", "", text, flags=re.I)
-        text = re.sub(r"[\w.+-]+@[\w.-]+\.\w+", "", text)
-        text = re.sub(r"\s*;\s*$", "", text).strip(" .;")
+        text = cls._LEAD_DIGITS_STARS_RE.sub("", text).strip()
+        text = cls._CORR_PREFIX_RE.sub("", text).strip()
+        text = cls._CONTACT_TAIL_RE.sub("", text)
+        text = cls._EMAIL_STRIP_RE.sub("", text)
+        text = cls._TRAILING_SEMI_RE.sub("", text).strip(" .;")
         if strip_titles:
             previous = None
             while previous != text:
                 previous = text
                 text = cls._TITLE_AFFILIATION_PREFIX.sub("", text).strip()
-        text = re.sub(r"\s+([,;:])", r"\1", text)
-        text = re.sub(r"\s+", " ", text).strip(" .;")
+        text = cls._SPACE_BEFORE_PUNCT_RE.sub(r"\1", text)
+        text = cls._WS_RE.sub(" ", text).strip(" .;")
         if not text or len(text) < 6:
             return None
         if require_signal and not cls._AFFILIATION_SIGNAL.search(text):

@@ -11,7 +11,7 @@ EMAIL_RE = re.compile(r'\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b',
 
 def squash(text):
     """Whitespace runs to one space, ends trimmed."""
-    return re.sub(r"\s+", " ", text or "").strip()
+    return " ".join((text or "").split())
 
 
 def cross_ref_footnotes(author):
@@ -23,8 +23,41 @@ def cross_ref_footnotes(author):
             for x in ref.get("$$") or [] if isinstance(x, dict) and x.get("#name") == "footnote"]
 
 
+_RAW_MARKER_BYTES = {}
+_LAST_RAW_OBJ = None
+_LAST_RAW_CACHE = {}
+
+
 def raw_has(content, marker):
     """Cheap raw-bytes check before a whole-tree search (content may be bytes or str)."""
+    global _LAST_RAW_OBJ, _LAST_RAW_CACHE
+    tc = type(content)
+    if tc is bytes:
+        if content is _LAST_RAW_OBJ:
+            res = _LAST_RAW_CACHE.get(marker)
+            if res is not None:
+                return res
+        else:
+            _LAST_RAW_OBJ = content
+            _LAST_RAW_CACHE = {}
+        b = _RAW_MARKER_BYTES.get(marker)
+        if b is None:
+            b = marker.encode()
+            _RAW_MARKER_BYTES[marker] = b
+        res = b in content
+        _LAST_RAW_CACHE[marker] = res
+        return res
+    if tc is str:
+        if content is _LAST_RAW_OBJ:
+            res = _LAST_RAW_CACHE.get(marker)
+            if res is not None:
+                return res
+        else:
+            _LAST_RAW_OBJ = content
+            _LAST_RAW_CACHE = {}
+        res = marker in content
+        _LAST_RAW_CACHE[marker] = res
+        return res
     return (marker.encode() if isinstance(content, (bytes, bytearray)) else marker) in content
 
 
@@ -64,8 +97,17 @@ def cleanup_raw_name(raw_name):
     return strip_prefix('and', raw_name.strip(' .,')).strip(' .,')
 
 
+_H_TAGS = frozenset(("h1", "h2", "h3", "h4", "h5", "h6"))
+_H_TAG_RE = re.compile(r"^h[1-6]$")
+_APOS_RE = re.compile(r"[‘’ʼ`´]")
+_NAME_SPLIT_RE = re.compile(r"[^\w']+")
+
+
 def is_h_tag(tag):
-    return re.match('^h[1-6]$', tag.name)
+    name = tag.name
+    if type(name) is str:
+        return name in _H_TAGS
+    return _H_TAG_RE.match(name)
 
 
 def remove_parents(tags):
@@ -156,13 +198,18 @@ class NuxtPayload:
 def _name_tokens(name):
     """Accent-free lower-case name tokens; 'Family, Given' reads as 'Given Family'; any dash splits; curly
     apostrophes read straight. Kept close to gate/fields.py name_tokens (minus its title list), which scores us."""
-    n = unicodedata.normalize("NFKD", name)
-    n = "".join(c for c in n if not unicodedata.combining(c)).casefold()
-    n = re.sub(r"[‘’ʼ`´]", "'", n)
+    if name.isascii():
+        n = name.lower()
+    else:
+        n = unicodedata.normalize("NFKD", name)
+        n = "".join(c for c in n if not unicodedata.combining(c)).casefold()
+        n = _APOS_RE.sub("'", n)
+    if "`" in n:
+        n = n.replace("`", "'")
     if "," in n:
         family, _, given = n.partition(",")
         n = f"{given} {family}"
-    return sorted(t for t in re.split(r"[^\w']+", n.replace("-", " ")) if t)
+    return sorted(t for t in _NAME_SPLIT_RE.split(n.replace("-", " ")) if t)
 
 
 def same_person(name1, name2):

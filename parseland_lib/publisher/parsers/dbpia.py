@@ -18,6 +18,7 @@ import re
 
 from bs4 import Comment
 
+from parseland_lib.fast_soup import IndexedSoup
 from parseland_lib.publisher.parsers.generic import GenericPublisherParser
 from parseland_lib.publisher.parsers.parser import PublisherParser
 
@@ -107,6 +108,15 @@ class DBpia(PublisherParser):
 
     def is_publisher_specific_parser(self):
         if getattr(self, "_claimed", None) is None:
+            if type(self.soup) is IndexedSoup:
+                bc = self.soup._get_index().by_class
+                if (
+                    "thesisDetail__author" not in bc
+                    and "thesisDetail__authorList" not in bc
+                    and "thesisInfoArea" not in bc
+                ):
+                    self._claimed = False
+                    return False
             self._claimed = (not _head_points_elsewhere(self.soup, "dbpia")
                              and bool(self.soup.select_one(f"{DBPIA_LIST}, {DBPIA_WRAP}, {DBPIA_LINKS}")))
         return self._claimed
@@ -160,6 +170,11 @@ class Earticle(PublisherParser):
 
     def _author_section(self):
         if getattr(self, "_section", _UNSET) is _UNSET:
+            if type(self.soup) is IndexedSoup:
+                bc = self.soup._get_index().by_class
+                if "art-detail" not in bc or "otherInfo" not in bc or "detail-info" not in bc:
+                    self._section = None
+                    return None
             self._section = None if _head_points_elsewhere(self.soup, "earticle") else self._find_author_section()
         return self._section
 

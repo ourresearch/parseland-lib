@@ -4,6 +4,8 @@ from urllib.parse import urlparse
 
 from bs4 import BeautifulSoup
 
+from parseland_lib.fast_soup import IndexedSoup
+
 from parseland_lib.back_matter import _YEAR, _numbering_whole, headed_back_matter, literatum_back_matter, \
     ojs_back_matter, plain_citation_tags, scielo_back_matter, springer_nature_back_matter, without_coi, \
     before_other_section, tex_letters, funding_notes
@@ -91,9 +93,19 @@ def _has_no_abstract_of_its_own(soup, lp_content, *urls):
     if any(url and (_REPORT_PAGE.search(url) or _PART_PAGE_URL.search(url) or _PUBLONS_PAGE.search(url))
            for url in urls):
         return True
-    if _has(lp_content, 'class="article-id"') and _has(lp_content, "10.1371/journal.") and _PLOS_PART_DOI.search(
+    idx = soup._get_index() if type(soup) is IndexedSoup else None
+    if (idx is None or "article-id" in idx.by_class) and _has(lp_content, 'class="article-id"') and _has(
+            lp_content, "10.1371/journal.") and _PLOS_PART_DOI.search(
             lp_content if isinstance(lp_content, str) else lp_content.decode("utf-8", "replace")):
         return True
+    if idx is not None:
+        if ("property", "og:url") in idx.by_attr_val and _is_springer_entry_without_abstract(soup) and _has(
+                lp_content, "link.springer.com/"):
+            return True
+        if ("property", "og:type") in idx.by_attr_val:
+            kind = soup.find("meta", attrs={"property": "og:type"})
+            return kind is not None and (kind.get("content") or "").strip().lower() == "profile"
+        return False
     if _has(lp_content, "link.springer.com/") and _is_springer_entry_without_abstract(soup):
         return True
     if _has(lp_content, "og:type"):
@@ -648,7 +660,7 @@ def _entries_look_whole(texts):
 
 
 def parse_page(lp_content, namespace, resolved_url=None):
-    soup = BeautifulSoup(lp_content, parser='lxml', features='lxml')
+    soup = IndexedSoup(lp_content, parser='lxml', features='lxml')
     given_url = resolved_url  # before the doi.org sniff below: a review report's DOI is only in this one
     # volume, issue and pages as the page's citation meta tags state them (oxjob #1098); read before any parser runs
     biblio = meta_biblio(soup)
@@ -662,25 +674,43 @@ def parse_page(lp_content, namespace, resolved_url=None):
         if sniffed:
             resolved_url = sniffed
 
+    idx = soup._get_index()
+    by_class = idx.by_class
+    by_id = idx.by_id
+    by_attr_val = idx.by_attr_val
+
     # read before the parsers run: Lippincott.get_authors removes the byline's <sup> marks from this soup (#2128)
-    lww_names = lww_corresponding_names(soup) if namespace == "doi" and _has(
-        lp_content, "ejp-article-authors-info-holder") else []
+    lww_names = lww_corresponding_names(soup) if namespace == "doi" and "ejp-article-authors-info-holder" in by_class and "ejp-article-authors" in by_id else []
     # read before the parsers run: APS.parse_affs_2 removes <sup> marks from this soup (#2146)
-    aps_names = aps_corresponding_names(soup) if namespace == "doi" and _has(lp_content, "contrib-notes") else []
-    aps_abs = aps_abstract(soup) if namespace == "doi" and _has(lp_content, "journals.aps.org") else None
+    aps_names = aps_corresponding_names(soup) if namespace == "doi" and "contrib-notes" in by_class else []
+    get_c_bav = getattr(idx, "_get_c_by_attr_val", None)
+    if namespace == "doi":
+        if get_c_bav is not None:
+            _og_url_cels = get_c_bav("property").get("og:url", ())
+            aps_abs = aps_abstract(soup) if any(
+                "journals.aps.org" in (m.get("content") or "") for m in _og_url_cels
+            ) else None
+        else:
+            aps_abs = aps_abstract(soup) if any(
+                "journals.aps.org" in (m.get("content") or "") for m in by_attr_val.get(("property", "og:url"), ())
+            ) else None
+    else:
+        aps_abs = None
     # scielo.br marks the corresponding author in the byline dropdown, a footnote or a correspondence note (#2149)
-    scielo_marks = scielo_corresponding_marks(soup) if namespace == "doi" and _has(lp_content, "scielo.br") \
-        and is_scielo_br_page(soup, resolved_url) else None
+    scielo_marks = scielo_corresponding_marks(soup) if namespace == "doi" and is_scielo_br_page(soup, resolved_url) \
+        and _has(lp_content, "scielo.br") else None
     # World Scientific marks it "Corresponding author." in the author's info card (#2211); read before the parsers
     # run (the World Scientific parser removes parts of the cards from this soup)
-    ws_names = world_scientific_corresponding_names(soup) if namespace == "doi" and _has(
-        lp_content, "loa-wrapper") and _has(lp_content, "wspc-site") else []
+    ws_names = world_scientific_corresponding_names(soup) if namespace == "doi" and "loa-wrapper" in by_class and (
+        "name", "pbContext") in by_attr_val and _has(lp_content, "wspc-site") else []
     # Copernicus marks it "CORRESPONDING AUTHOR" in the author's pop-up, or in a "Correspondence:" statement (#2218);
     # the current template's pages go to the meta-tag parser, which marks no one. A referee or author comment's DOI
     # resolves to the discussed preprint's page (".../egusphere-2025-3710/#AC1"): those marks are the preprint's.
     copernicus_comment = bool(namespace == "doi" and resolved_url and re.search(
         r"#(AC|RC|CC|EC|CEC)\d+$", resolved_url) and _has(lp_content, "copernicus.org"))
-    cop_names = copernicus_corresponding_names(soup) if namespace == "doi" and _has(lp_content, "copernicus.org") and (
+    cop_names = copernicus_corresponding_names(soup) if namespace == "doi" and (
+        "authors-with-affiliations" in by_class or "correspondence-statement" in by_class
+    ) and _has(lp_content, "copernicus.org") and (
         _has(lp_content, "CORRESPONDING AUTHOR") or _has(lp_content, "correspondence-statement")) and not (
         copernicus_comment) else []
     # Open Journal Systems sites mark the primary contact, a lone e-mail, a starred byline or "Author for correspondence"
@@ -693,37 +723,55 @@ def parse_page(lp_content, namespace, resolved_url=None):
     ojs_abs = ojs_abstract(soup, lp_content, ojs_blocks) if namespace == "doi" and ojs_page else None
     # Atypon Literatum sites name the corresponding author in a correspondence note or the author's own block (#2220);
     # read before the parsers run, used only when the winning parser marked no one
-    literatum = namespace == "doi" and is_literatum_page(lp_content)
-    literatum_marks = literatum_corresponding_marks(soup) if literatum and _has(lp_content, "orrespond") else None
+    _lit_has_marks = (
+        "core-authors" in by_class or "NLM_corresp" in by_class
+        or "core-authors-notes" in by_class or "author-notes" in by_class
+    )
+    _lit_has_bm = (
+        "references" in by_class or "article-section__references" in by_class
+        or "citation" in by_class or ("name", "citation_reference") in by_attr_val
+    )
+    literatum = namespace == "doi" and (_lit_has_marks or _lit_has_bm) and is_literatum_page(lp_content)
+    literatum_marks = literatum_corresponding_marks(soup) if literatum and _lit_has_marks and _has(lp_content, "orrespond") else None
 
     # Springer Link marks it on the byline link (data-corresp-id) (#2247); used only when the winning parser marked no one
-    springer_names = springer_corresponding_names(soup) if namespace == "doi" and _has(
-        lp_content, "data-corresp-id") else []
+    _c_pa = getattr(idx, "_c_present_attrs", None)
+    _has_corresp_id = (
+        ("data-corresp-id" in _c_pa)
+        if _c_pa is not None
+        else soup.raw_might_contain_ci(b"data-corresp-id")
+    )
+    springer_names = springer_corresponding_names(soup) if namespace == "doi" and "c-article-author-list" in by_class and _has_corresp_id else []
     # HighWire marks it by a byline link to a correspondence footnote, a "Correspondence to" note, or an e-mail tag on
     # that author only (#2252); used only when the winning parser marked no one
-    highwire_marks = highwire_corresponding_marks(soup, lp_content) if namespace == "doi" and is_highwire_page(
-        lp_content) else None
+    highwire_marks = highwire_corresponding_marks(soup, lp_content) if namespace == "doi" and (
+        "xref-corresp" in by_class or "corresp" in by_class or "fn-corresp" in by_class
+        or ("name", "citation_author_email") in by_attr_val
+    ) and is_highwire_page(lp_content) else None
     # jci.org shows each author's affiliations in a byline pop-up and writes no institution tags (#2252); read before
     # the parsers run (the JCI parser removes the byline's <sup> labels), used only when no author got an affiliation
-    jci_pairs = jci_affiliations(soup) if namespace == "doi" and _has(
+    jci_pairs = jci_affiliations(soup) if namespace == "doi" and "author-affiliation" in by_class and _has(
         lp_content, 'data-dropdown="author-affiliation-') and _has(lp_content, "jci.org") else []
     # PubMed Central marks the corresponding author by a byline symbol (✉, *) keyed to its correspondence footnote, or
     # names them in that footnote (#2239 round 8); the meta-tag parser that wins its pages read neither
-    pmc_names = pmc_corresponding_names(soup) if _has(lp_content, 'name="ncbi_db"') else []
+    pmc_names = pmc_corresponding_names(soup) if ("name", "ncbi_db") in by_attr_val and _has(lp_content, 'name="ncbi_db"') else []
     # DergiPark marks it in its own author list (#2239 round 8b): its record pages and its 2025 template go to parsers
     # that keep no mark or guess one from a '*'. Read before the parsers run (the repository parser removes the labels)
-    dp_names = dergipark_corresponding_names(soup) if _has(lp_content, "/pub/@") and _has(
+    dp_names = dergipark_corresponding_names(soup) if (
+        "record_properties" in by_class or any(k.startswith("author") for k in by_id)
+    ) and _has(lp_content, "/pub/@") and _has(
         lp_content, "dergipark") else None
+    has_next_data = "__NEXT_DATA__" in by_id
     # A Zenodo record reached by its DOI goes to the publisher parsers, which read its citation_author tags and no
     # affiliation; the record's JSON-LD creators carry them (#2239 round 8b). Used only when no author got one.
-    zenodo_pairs = zenodo_affiliations(soup) if namespace == "doi" and _has(lp_content, "zenodo.org") and _has(
-        lp_content, '"affiliation"') else []
+    zenodo_pairs = zenodo_affiliations(soup) if namespace == "doi" and ("type", "application/ld+json") in by_attr_val and _has(
+        lp_content, "zenodo.org") and _has(lp_content, '"affiliation"') else []
 
     # Springer Nature's reference list, acknowledgments and funding sections (#2239 round 6): read before the parsers
     # run, used for each key the winning parser left empty
-    back_matter = springer_nature_back_matter(soup, lp_content) if _has(lp_content, "c-article-references__item") \
-        or _has(lp_content, "c-article-section__content") else {}
-    if not back_matter and literatum:
+    back_matter = springer_nature_back_matter(soup, lp_content) if "c-article-references__item" in by_class \
+        or "c-article-section__content" in by_class else {}
+    if not back_matter and literatum and _lit_has_bm:
         back_matter = literatum_back_matter(soup, lp_content)
     if not back_matter and ojs_page:
         back_matter = ojs_back_matter(soup)
@@ -732,7 +780,7 @@ def parse_page(lp_content, namespace, resolved_url=None):
     # any other page whose citation_reference tags print each reference's text (plain, not Highwire key=value);
     # never Cambridge Core's: its tags hold the article's footnotes, or only the entries the site resolved, never the
     # whole list, and cup.py reads the page's own list (#2222)
-    if "references" not in back_matter and _has(lp_content, "citation_reference") and not (
+    if "references" not in back_matter and ("name", "citation_reference") in by_attr_val and not (
             _has(lp_content, "cambridge.org") and is_cambridge_core_page(soup)):
         back_matter = {**plain_citation_tags(soup), **back_matter}
     # then any page's own "Acknowledgments" / "Funding" sections, for the keys still empty
@@ -743,9 +791,9 @@ def parse_page(lp_content, namespace, resolved_url=None):
 
     # read before the parsers run (the fulltext step changes this soup): openings the page marks as such (#2162)
     openings = []
-    if namespace == "doi" and _has(lp_content, "taylorfrancis.com") and _has(lp_content, "first-paragraph"):
+    if namespace == "doi" and ("type", "application/json") in by_attr_val and _has(lp_content, "taylorfrancis.com") and _has(lp_content, "first-paragraph"):
         openings.append(taylorfrancis_marked_opening(soup))
-    if namespace == "doi" and _has(lp_content, "cambridge.org") and (
+    if namespace == "doi" and "abstract" in by_class and _has(lp_content, "cambridge.org") and (
             _has(lp_content, 'data-abstract-type="extract"') or _has(lp_content, "Extract</h2>")):
         openings.extend(cambridge_marked_openings(soup))
     # Oxford Academic prints the opening of a work that has no abstract (a book review, a poem) under "Extract"
@@ -754,12 +802,12 @@ def parse_page(lp_content, namespace, resolved_url=None):
     # Methods: ... Results: ..."; European Heart Journal's congress supplements). Not the opening rule's wider
     # "says what the work does" exception: a book review's opening says what the reviewed book does (round 3: of 11
     # labelled "Extract" pages the gold has an abstract on this one kind only).
-    if namespace == "doi" and _has(lp_content, "at-Extract-Title"):
+    if namespace == "doi" and "extract" in by_class and "abstract" in by_class and _has(lp_content, "at-Extract-Title"):
         openings.extend(text for tag in soup.select("section.abstract.extract")
                         if not _is_structured_abstract(text := tag.get_text(" ", strip=True)))
     openings = [o for o in openings if o]
 
-    digibib_record = namespace == "pmh" and _has(lp_content, "panel_ficha_dc") and is_digibib_record(soup)
+    digibib_record = namespace == "pmh" and "panel_ficha_dc" in by_id and is_digibib_record(soup)
     raw_authors_and_abstract = get_authors_and_abstract(soup, namespace)
     # ojs_page: an OJS journal's footer may state the journal's own licence (#2239, round 5)
     if namespace == "doi":
@@ -909,8 +957,8 @@ def parse_page(lp_content, namespace, resolved_url=None):
     # "first-paragraph" in their product data, Cambridge Core as an "extract".
     if (chosen := authors_and_abstract.get('abstract')) and any(same_opening_text(chosen, o) for o in openings):
         authors_and_abstract['abstract'] = None
-    if namespace == "doi" and _has(lp_content, "jamanetwork.com") and ama_cut_opening(
-            soup, authors_and_abstract.get('abstract')):
+    if namespace == "doi" and (abs_cur := authors_and_abstract.get('abstract')) and ama_cut_opening(
+            soup, abs_cur) and _has(lp_content, "jamanetwork.com"):
         authors_and_abstract['abstract'] = None
     # Nor is another item's abstract this page's, whichever reader found it: a review report's page carries the
     # reviewed article's, a figure's or table's page the whole article's, a person's profile a biography (round 3).
@@ -939,17 +987,21 @@ def parse_page(lp_content, namespace, resolved_url=None):
                 "affiliations": affiliations,
                 "is_corresponding": is_corresponding,
             })
+        idx2 = soup._get_index()
+        by_class2 = idx2.by_class
         # Two bylines the page's citation_author tags put right (#2239): Springer Nature's affiliation list gives
         # the authors grouped by affiliation, and Silverchair prints a group author no info card holds.
-        grouped = len(authors) > 1 and _has(lp_content, "c-article-author-affiliation__list")
-        byline_group = _has(lp_content, "al-author-by")
-        if namespace == "doi" and (grouped or byline_group) and _has(lp_content, "citation_author"):
-            tag_names = [name for meta in soup.find_all("meta", attrs={"name": "citation_author"})
-                         if (name := (meta.get("content") or "").strip())]
-            if byline_group:
-                authors = _add_byline_groups(authors, soup, tag_names)
-            if grouped:
-                authors = _in_tag_order(authors, tag_names)
+        if namespace == "doi" and ("name", "citation_author") in idx2.by_attr_val:
+            byline_group = "al-author-by" in by_class2
+            grouped = len(authors) > 1 and "c-article-author-affiliation__list" in by_class2 and _has(
+                lp_content, "c-article-author-affiliation__list")
+            if grouped or byline_group:
+                tag_names = [name for meta in soup.find_all("meta", attrs={"name": "citation_author"})
+                             if (name := (meta.get("content") or "").strip())]
+                if byline_group:
+                    authors = _add_byline_groups(authors, soup, tag_names)
+                if grouped:
+                    authors = _in_tag_order(authors, tag_names)
         authors_and_abstract['authors'] = authors
         _fill_affiliations_by_name(authors, jci_pairs)
         _fill_affiliations_by_name(authors, zenodo_pairs)
@@ -970,9 +1022,9 @@ def parse_page(lp_content, namespace, resolved_url=None):
                 a["is_corresponding"] = None
             _mark_corresponding_by_name(authors, dp_names)
         if authors and not any(a["is_corresponding"] for a in authors):
-            if _has(lp_content, "al-author-name"):
+            if "al-author-name" in by_class2:
                 _mark_corresponding_by_name(authors, silverchair_corresponding_names(soup))
-            elif _has(lp_content, '<div class="authors"') and _has(lp_content, "/10.3389/"):
+            elif "authors" in by_class2 and _has(lp_content, '<div class="authors"') and _has(lp_content, "/10.3389/"):
                 _mark_corresponding_by_name(authors, frontiers_corresponding_names(soup))
             elif lww_names:
                 _mark_corresponding_by_name(authors, lww_names)
@@ -981,7 +1033,7 @@ def parse_page(lp_content, namespace, resolved_url=None):
             elif scielo_marks:
                 _mark_corresponding_by_name(
                     authors, pick_scielo_corresponding([a["name"] for a in authors], scielo_marks))
-            elif namespace == "doi" and _has(lp_content, '"correspondingAuthor"'):
+            elif namespace == "doi" and has_next_data and _has(lp_content, '"correspondingAuthor"'):
                 # Research Square flags it in the page's embedded Next.js data, not in the byline HTML (#2153)
                 _mark_corresponding_by_name(authors, research_square_corresponding_names(lp_content))
             elif ws_names:

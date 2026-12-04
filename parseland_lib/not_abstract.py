@@ -24,7 +24,7 @@ from __future__ import annotations
 import html
 import os
 import re
-from functools import cache
+from functools import cache, lru_cache
 
 _DATA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "not_abstracts.tsv")
 
@@ -41,14 +41,27 @@ _TAG_RE = re.compile(r"</?([a-zA-Z][\w:.-]*)[^<>]*>")
 _WORD_RE = re.compile(r"[^\W_]+")
 
 
+_ASCII_KEY_TBL = bytes.maketrans(
+    bytes(range(128)),
+    bytes(c if (48 <= c <= 57 or 65 <= c <= 90 or 97 <= c <= 122) else 32 for c in range(128)),
+)
+_ASCII_KEY_STR_TBL = {c: (chr(c) if (48 <= c <= 57 or 65 <= c <= 90 or 97 <= c <= 122) else " ") for c in range(128)}
+
+
 def _plain(text: str) -> str:
     """Entities decoded, tags removed, whitespace collapsed, lower case."""
-    s = html.unescape(html.unescape(text)).lower()
-    s = _TAG_RE.sub(lambda m: "" if m.group(1).rsplit(":", 1)[-1] in _INLINE_TAGS else " ", s)
+    s = text
+    if "&" in s:
+        s = html.unescape(html.unescape(s))
+    s = s.lower()
+    if "<" in s:
+        s = _TAG_RE.sub(lambda m: "" if m.group(1).rsplit(":", 1)[-1] in _INLINE_TAGS else " ", s)
     return " ".join(s.split())
 
 
 def _key_of(plain: str) -> str:
+    if plain.isascii():
+        return " ".join(plain.translate(_ASCII_KEY_STR_TBL).split())
     return " ".join(_WORD_RE.findall(plain))
 
 
@@ -292,10 +305,8 @@ def _known() -> frozenset:
         return frozenset(key(line.split("\t")[-1]) for line in f if not line.startswith("#"))
 
 
-def is_not_abstract(text) -> bool:
-    """True when text is a placeholder, boilerplate or template, not a work's abstract."""
-    if not text or not isinstance(text, str):
-        return False
+@lru_cache(maxsize=512)
+def _is_not_abstract_str(text: str) -> bool:
     plain = _plain(text)
     k = _key_of(plain)
     if not k:
@@ -305,13 +316,29 @@ def is_not_abstract(text) -> bool:
     # Digital Commons (bepress) record pages that have no abstract describe the item with its opening paragraph and
     # say so: "(First paragraph) Plucking chickens the kosher way ..." An opening the page marks as such is body
     # text, not the abstract (oxjob #2162's rule; seen by #2239 on repository pages).
-    if plain.startswith("(first paragraph)") or _CONTENTS_LIST_RE.match(plain):
+    if plain.startswith("(first paragraph)") or (plain.startswith("this ") and _CONTENTS_LIST_RE.match(plain)):
         return True
     if len(k) <= 200 and _KEY_RE.fullmatch(k):
         return True
-    if _is_book_list(text) or _is_name_list(text):
+    if (("isbn" in plain or "<" in text) and _is_book_list(text)) or _is_name_list(text):
         return True
-    return len(plain) <= 1500 and (bool(_FURNITURE_RE.search(plain)) or any(r.match(plain) for r in _TEMPLATE_RES))
+    if len(plain) > 1500:
+        return False
+    if (
+        ("search for other works" in plain or "icon " in plain or "not responsible for the content" in plain)
+        and _FURNITURE_RE.search(plain)
+    ):
+        return True
+    return any(r.match(plain) for r in _TEMPLATE_RES)
+
+
+def is_not_abstract(text) -> bool:
+    """True when text is a placeholder, boilerplate or template, not a work's abstract."""
+    if not text or not isinstance(text, str):
+        return False
+    if len(text) <= 20000:
+        return _is_not_abstract_str(text)
+    return _is_not_abstract_str.__wrapped__(text)
 
 
 # --- Markup and page text glued onto an abstract (oxjob #2239, phase 2) ---------------------------------------------

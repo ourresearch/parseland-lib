@@ -52,12 +52,30 @@ def _text(node):
 
 def is_ojs_page(soup, lp_content):
     """An Open Journal Systems page: it loads PKP's own templates and styles, or its generator meta tag names OJS."""
-    if any(raw_has(lp_content, m) for m in _OJS_RAW_MARKERS):
+    if raw_has(lp_content, "pkp") and any(raw_has(lp_content, m) for m in _OJS_RAW_MARKERS):
         return True
-    if not _raw_search(r"open journal systems", lp_content):
-        return False
-    return any(_OJS_GENERATOR_RE.search(meta.get("content") or "")
-               for meta in soup.find_all("meta", attrs={"name": re.compile(r"^generator$", re.I)}))
+    from parseland_lib.fast_soup import IndexedSoup
+    if type(soup) is IndexedSoup:
+        idx = soup._get_index()
+        c_by_tag = getattr(idx, "_c_by_tag", None)
+        if c_by_tag is not None:
+            for cel in c_by_tag.get("meta", ()):
+                name = cel.get("name")
+                if name and (name == "generator" or name.lower() == "generator"):
+                    content = cel.get("content")
+                    if content and "open journal systems" in content.lower():
+                        return bool(_raw_search(r"open journal systems", lp_content))
+            return False
+        metas = idx.by_tag.get("meta", ())
+    else:
+        metas = soup.find_all("meta")
+    for meta in metas:
+        name = meta.attrs.get("name")
+        if isinstance(name, str) and name.lower() == "generator":
+            content = meta.attrs.get("content") or ""
+            if isinstance(content, str) and "open journal systems" in content.lower():
+                return bool(_raw_search(r"open journal systems", lp_content))
+    return False
 
 
 def _primary_contact_items(soup):

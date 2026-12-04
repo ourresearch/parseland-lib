@@ -6,7 +6,8 @@ from urllib.parse import unquote
 from lxml import etree
 
 from parseland_lib.legacy_parse_utils.pdf import get_pdf_in_meta, \
-    trust_publisher_license, find_normalized_license, site_license_covers_articles, _host_in, _CC_SHORTHAND_RE
+    trust_publisher_license, find_normalized_license, site_license_covers_articles, _host_in, _CC_SHORTHAND_RE, \
+    encode_utf8_cached, encode_utf8_lower_cached, seed_utf8_cache
 from parseland_lib.legacy_parse_utils.strings import normalized_strings_equal, \
     get_tree
 
@@ -22,6 +23,191 @@ SITE_CHROME_FINDERS = [
     " or contains(@class, 'footer-') or contains(@class, '-footer') or contains(@class, '_footer')"
     " or @id='footer' or starts-with(@id, 'footer') or contains(@id, '-footer') or contains(@id, '_footer')]",
 ]
+
+_SITE_CHROME_XPATHS = (
+    (None, etree.XPath("//footer")),
+    (None, etree.XPath("//nav")),
+    ("contentinfo", etree.XPath("//*[@role='contentinfo']")),
+    (
+        "footer",
+        etree.XPath(
+            "//*[(contains(@class, 'footer') and ("
+            "contains(concat(' ', normalize-space(@class), ' '), ' footer ')"
+            " or contains(@class, 'footer-') or contains(@class, '-footer') or contains(@class, '_footer')))"
+            " or (contains(@id, 'footer') and ("
+            "@id='footer' or starts-with(@id, 'footer') or contains(@id, '-footer') or contains(@id, '_footer')))]"
+        ),
+    ),
+)
+
+_LICENSE_BAD_SECTIONS = (
+    ("view-pnas-featured", etree.XPath("//div[contains(@class, 'view-pnas-featured')]")),
+    ("citation_reference", etree.XPath("//meta[contains(@name, 'citation_reference')]")),
+    ("creative-commons-badge", etree.XPath("//script[contains(., 'creative-commons-badge')]")),
+    (
+        "embargo",
+        etree.XPath(
+            "//div[contains(@class, 'media') or contains(@class, 'license')]"
+            "[contains(normalize-space(.), 'subscription basis')]"
+            "[contains(., 'Accepted Manuscript')][contains(., 'embargo')]"
+        ),
+    ),
+    (
+        "open-source",
+        etree.XPath(
+            "//div[contains(@class, 'modal')][contains(normalize-space(.), 'uses the following open-source libraries')]"
+        ),
+    ),
+    ("c-article-references__item", etree.XPath("//li[contains(@class, 'c-article-references__item')]")),
+    ("c-article-footnote--listed__item", etree.XPath("//li[contains(@class, 'c-article-footnote--listed__item')]")),
+    ("component-table-of-contents", etree.XPath("//div[contains(@class, 'component-table-of-contents')]")),
+)
+
+_TRANS_LOWER = bytes(range(256)).lower()
+_HYBRID_LICENSE_PATTERNS = tuple(
+    (req1.encode("ascii"), req2.encode("ascii"), req1, req2, re.compile(p, re.IGNORECASE))
+    for req1, req2, p in (
+        ("creativecommons", "/licenses/", r"(creativecommons.org/licenses/[a-z\-]+)"),
+        ("which permits", "distributed under the terms ", r"distributed under the terms (.*) which permits"),
+        ("which permits", "this is an open access article under the terms ", r"This is an open access article under the terms (.*) which permits"),
+        ("where it is permissible", "this is an open-access article distributed under the terms ", r"This is an open-access article distributed under the terms (.*), where it is permissible"),
+        ("which permits", "this is an open access article published under ", r"This is an open access article published under (.*) which permits"),
+        ('<div class="openaccess-articleheadercontainer', "</div>", r'<div class="openAccess-articleHeaderContainer(.*?)</div>'),
+        ("this article is published under the creative commons ", " licence", r"this article is published under the creative commons (.*) licence"),
+        (", which permits ", "this work is licensed under a creative commons ", r"This work is licensed under a Creative Commons (.*), which permits "),
+    )
+)
+_LICENSE_HINT_BYTES = (
+    b"creativecommons",
+    b"ccby",
+    b"publicdomain",
+    b"copyrightrestrictions",
+    b"arxiv.org",
+    b"koreanjpathol",
+    b"elsevier.com/openaccess",
+    b"pubs.acs.org/page/policy/authorchoice",
+    b"open.canada.ca",
+)
+_HYBRID_EXTRA_HINT_BYTES = (
+    b"whichpermits",
+    b"whereitispermissible",
+    b"openaccessarticleheadercontainer",
+    b"which&nbsp;permits",
+)
+_CC_TAG_OR_WS_HINT = re.compile(rb'cc(?:[\t\n\r\x0b\x0c\x80-\xff]|<[^>]{0,80}>|&[a-z0-9#]+;)+by')
+_CREATIVE_COMMONS_SPLIT_HINT = re.compile(rb'creative(?:[\t\n\r\x0b\x0c\x80-\xff]|<[^>]{0,80}>|&[a-z0-9#]+;)+commons')
+_PUBLIC_DOMAIN_SPLIT_HINT = re.compile(rb'public(?:[\t\n\r\x0b\x0c\x80-\xff]|<[^>]{0,80}>|&[a-z0-9#]+;)+domain')
+_COPY_RESTR_SPLIT_HINT = re.compile(rb'copyright(?:[\t\n\r\x0b\x0c\x80-\xff]|<[^>]{0,80}>|&[a-z0-9#]+;)+restrictions')
+
+
+_RARE_LICENSE_HINT_BYTES = (
+    b"arxiv.org",
+    b"koreanjpathol",
+    b"elsevier.com/openaccess",
+    b"pubs.acs.org/page/policy/authorchoice",
+    b"open.canada.ca",
+)
+_RAW_ENTITY_SPLIT_HINTS = (
+    b"cc&",
+    b"&nbsp;by",
+    b"creative&",
+    b"&nbsp;commons",
+    b"public&",
+    b"&nbsp;domain",
+    b"which&nbsp;permits",
+    b"creativecommons.org&#",
+    b"licenses&#",
+)
+
+
+_CREATIVE_NEXT_RE = re.compile(rb'creative[\t\n\r\x0b\x0c\x80-\xff<&]')
+_PUBLIC_NEXT_RE = re.compile(rb'public[\t\n\r\x0b\x0c\x80-\xff<&]')
+_COPYRIGHT_NEXT_RE = re.compile(rb'copyright[\t\n\r\x0b\x0c\x80-\xff<&]')
+_CC_NEXT_RE = re.compile(rb'cc[\t\n\r\x0b\x0c\x80-\xff<&]')
+
+
+def _bytes_might_have_license_or_hybrid(b_norm, check_hybrid=True):
+    if b"commons" in b_norm:
+        if b"creativecommons" in b_norm:
+            return True
+        if b"creative" in b_norm and _CREATIVE_NEXT_RE.search(b_norm) is not None and _CREATIVE_COMMONS_SPLIT_HINT.search(b_norm) is not None:
+            return True
+    if b"ccby" in b_norm:
+        return True
+    if b"domain" in b_norm:
+        if b"publicdomain" in b_norm:
+            return True
+        if b"public" in b_norm and _PUBLIC_NEXT_RE.search(b_norm) is not None and _PUBLIC_DOMAIN_SPLIT_HINT.search(b_norm) is not None:
+            return True
+    if b"restrictions" in b_norm:
+        if b"copyrightrestrictions" in b_norm:
+            return True
+        if b"copyright" in b_norm and _COPYRIGHT_NEXT_RE.search(b_norm) is not None and _COPY_RESTR_SPLIT_HINT.search(b_norm) is not None:
+            return True
+    for h in _RARE_LICENSE_HINT_BYTES:
+        if h in b_norm:
+            return True
+    if check_hybrid:
+        if b"permits" in b_norm and (b"whichpermits" in b_norm or b"which&nbsp;permits" in b_norm):
+            return True
+        if b"whereitispermissible" in b_norm or b"openaccessarticleheadercontainer" in b_norm:
+            return True
+    if b"rightslink" in b_norm and (b"oa=" in b_norm or b"oa%3d" in b_norm or b"oa%253d" in b_norm):
+        return True
+    if b"__nuxt_data__" in b_norm and b'"licensetype"' in b_norm:
+        return True
+    if b"cc" in b_norm and b"by" in b_norm and _CC_NEXT_RE.search(b_norm) is not None and _CC_TAG_OR_WS_HINT.search(b_norm) is not None:
+        return True
+    return False
+
+
+def page_might_have_license_or_hybrid(page, check_hybrid=True):
+    """Conservative fast check: returns False ONLY when `license_search_text(page, ...)`
+    is guaranteed to yield `find_normalized_license(...) is None` and (if `check_hybrid`)
+    no `_HYBRID_LICENSE_PATTERNS` match."""
+    if not page:
+        return False
+    if "\u0130" in page or "\u212a" in page:
+        return True
+    try:
+        b_norm = page.encode("utf-8").translate(_TRANS_LOWER, b" -")
+    except UnicodeEncodeError:
+        return True
+    return _bytes_might_have_license_or_hybrid(b_norm, check_hybrid=check_hybrid)
+
+
+def soup_might_have_license_or_hybrid(soup, check_hybrid=True):
+    """Like `page_might_have_license_or_hybrid`, but checks raw bytes directly on an
+    unmutated `IndexedSoup` to avoid serializing `str(soup)` when no hints exist."""
+    from parseland_lib.fast_soup import IndexedSoup
+    if type(soup) is IndexedSoup:
+        cached = soup._str_cache
+        if cached is not None:
+            return page_might_have_license_or_hybrid(cached, check_hybrid=check_hybrid)
+        if not soup._has_inserts:
+            hc = soup._lic_hint_cache
+            if hc is not None:
+                v = hc[1] if check_hybrid else hc[0]
+                if v is not None:
+                    return v
+        b_norm = soup.raw_norm_bytes_if_safe()
+        if b_norm is not None:
+            res = _bytes_might_have_license_or_hybrid(b_norm, check_hybrid=check_hybrid)
+            if not soup._has_inserts:
+                hc = soup._lic_hint_cache
+                if check_hybrid:
+                    if not res:
+                        soup._lic_hint_cache = (False, False)
+                    else:
+                        soup._lic_hint_cache = (hc[0] if hc is not None else None, True)
+                else:
+                    if res:
+                        soup._lic_hint_cache = (True, True)
+                    else:
+                        soup._lic_hint_cache = (False, hc[1] if hc is not None else None)
+            return res
+    return page_might_have_license_or_hybrid(str(soup), check_hybrid=check_hybrid)
+_ACCESS_OA_RE = re.compile(r"/accessOA.png", re.IGNORECASE | re.DOTALL)
 
 # Where the page's own content is (#2239): HTML allows one <main> (or role="main") per page and never inside a
 # <footer> or <nav>, so an element that holds it is not site chrome, whatever its tag or name says.
@@ -64,10 +250,16 @@ def _licenses_named(element):
     """The licences the element names exactly, in its text, its links and its licence badges together
     (find_normalized_license alone gives only the first by rank)."""
     named = " ".join([" ".join(element.itertext())] + [link.get('href') or '' for link in element.iter('a')])
-    licenses = {find_normalized_license(mention.group(0)) for mention in _EXACT_LICENSE_MENTION.finditer(named)}
+    named_l = named.lower()
+    if 'cc' in named_l or 'ommons' in named_l:
+        licenses = {find_normalized_license(mention.group(0)) for mention in _EXACT_LICENSE_MENTION.finditer(named)}
+    else:
+        licenses = set()
     for image in element.iter('img'):
-        if badge := _LICENSE_BADGE.search(image.get('src') or ''):
-            licenses.add(find_normalized_license("cc-" + badge.group(1)))
+        src = image.get('src')
+        if src and ('/l/' in src or '/L/' in src):
+            if badge := _LICENSE_BADGE.search(src):
+                licenses.add(find_normalized_license("cc-" + badge.group(1)))
     return licenses - {None}
 
 
@@ -527,7 +719,7 @@ _ARTICLE_OWN_FOOTER = re.compile(r"(?:^|\s)article[\w\-]*footer", re.IGNORECASE)
 _NOT_FOOTER = re.compile(r"(?:^|\s)no[nt]?[\-_]footer(?:\s|$)", re.IGNORECASE)
 
 
-def _clear_site_chrome(tree, journal_statements=None, ojs=True):
+def _clear_site_chrome(tree, journal_statements=None, ojs=True, page=None):
     """Clear the page's site chrome (SITE_CHROME_FINDERS), except chrome that holds the page; True when anything went.
     `journal_statements`: a list that takes the journal's own licence statements found in the cleared chrome
     (_journal_statements: on an Open Journal Systems page when `ojs`, by the narrower rule for other sites when not);
@@ -567,8 +759,10 @@ def _clear_site_chrome(tree, journal_statements=None, ojs=True):
             known.append(_journal_names(tree, ojs))
         return known[0]
     named, kept = set(), []  # the licences the cleared chrome names; the article statements left in it
-    for section_finder in SITE_CHROME_FINDERS:
-        for section in tree.xpath(section_finder):
+    for marker, xpath in _SITE_CHROME_XPATHS:
+        if marker is not None and page is not None and marker not in page:
+            continue
+        for section in xpath(tree):
             if section in mains or section.tag in ('html', 'body') \
                     or _NOT_FOOTER.search(f"{section.get('id') or ''} {section.get('class') or ''}"):
                 continue  # <main class="has-footer">, <body class="ast-footer-overlay">: the content itself
@@ -698,7 +892,7 @@ def _drop_code_comments_naming_a_license(tree):
         if 'json' in (script.get('type') or '').lower():
             continue  # data, not code
         text = script.text
-        if text and ('ommons' in text or 'omain' in text):
+        if text and '//' in text and ('ommons' in text or 'omain' in text):
             without, dropped = _LICENSE_IN_CODE_COMMENT.subn('\n', '\n' + text)
             if dropped:
                 script.text = without[1:]
@@ -706,17 +900,145 @@ def _drop_code_comments_naming_a_license(tree):
     return changed
 
 
-def _drop_non_statements(text):
+_IMAGE_CREDIT_HINT_BYTES = tuple(h.encode("ascii") for h in _IMAGE_CREDIT_HINTS)
+_PUBLIC_DOMAIN_BYTES_RE = re.compile(rb'public(?:\s|[\x80-\xff])+domain')
+_WILL_MAKE_THE_BYTES_RE = re.compile(rb'will(?:\s|[\x80-\xff])+make(?:\s|[\x80-\xff])+the(?:\s|[\x80-\xff])+')
+_IMG_START_BYTES_RES = (
+    (b"image", re.compile(rb'image(?:\s|[\x80-\xff])+(?:by|credit)\b')),
+    (b"photo", re.compile(rb'photo(?:\s|[\x80-\xff])+(?:by|credit)\b')),
+    (b"picture", re.compile(rb'picture(?:\s|[\x80-\xff])+(?:by|credit)\b')),
+)
+_IMG_NORM_PAIRS = (
+    (b"image", re.compile(rb'image[\t\n\r\x0b\x0c\x80-\xff]+(?:by|credit)'), b"imageby", b"imagecredit"),
+    (b"photo", re.compile(rb'photo[\t\n\r\x0b\x0c\x80-\xff]+(?:by|credit)'), b"photoby", b"photocredit"),
+    (b"picture", re.compile(rb'picture[\t\n\r\x0b\x0c\x80-\xff]+(?:by|credit)'), b"pictureby", b"picturecredit"),
+)
+_WILL_WS_NEXT_RE = re.compile(rb'will[\t\n\r\x0b\x0c\x80-\xff]+make')
+_PUBLIC_WS_NEXT_RE = re.compile(rb'public[\t\n\r\x0b\x0c\x80-\xff]+domain')
+_PD_KEY_WORDS_BYTES = frozenset((b"name", b"label", b"term", b"keyword", b"subject", b"tag"))
+_WS_BYTES_SET = frozenset(b" \t\n\r\x0b\x0c")
+
+
+def _drop_non_statements(text, raw_norm=None):
     """The search text without option lists, map attributions, image credits and promises about another version; the
     same object when it has none."""
-    text = _LICENSE_OPTIONS.sub('', text)
-    text = _MAP_ATTRIBUTION.sub('', text)
-    if any(hint in text for hint in _IMAGE_CREDIT_HINTS):
-        text = _IMAGE_CREDIT.sub('', text)
-    if _ACCEPTED_MANUSCRIPT_HINT.search(text):
-        text = _ACCEPTED_MANUSCRIPT_PROMISE.sub('', text)
-    if 'omain' in text:
-        text = _TERM_NAMED_PUBLIC_DOMAIN.sub('', text)
+    if not text:
+        return text
+    b_raw = encode_utf8_cached(text)
+    if b_raw is None:
+        if '"enum"' in text:
+            text = _LICENSE_OPTIONS.sub('', text)
+        if 'OpenStreetMap' in text:
+            text = _MAP_ATTRIBUTION.sub('', text)
+        if any(hint in text for hint in _IMAGE_CREDIT_HINTS):
+            text = _IMAGE_CREDIT.sub('', text)
+        if 'ccepted' in text and _ACCEPTED_MANUSCRIPT_HINT.search(text):
+            text = _ACCEPTED_MANUSCRIPT_PROMISE.sub('', text)
+        if 'omain' in text:
+            text = _TERM_NAMED_PUBLIC_DOMAIN.sub('', text)
+        return text
+
+    if b'"enum"' in b_raw:
+        new_text = _LICENSE_OPTIONS.sub('', text)
+        if new_text is not text:
+            text = new_text
+            raw_norm = None
+            b_raw = encode_utf8_cached(text)
+            if b_raw is None:
+                return _drop_non_statements(text)
+    if b'OpenStreetMap' in b_raw:
+        new_text = _MAP_ATTRIBUTION.sub('', text)
+        if new_text is not text:
+            text = new_text
+            raw_norm = None
+            b_raw = encode_utf8_cached(text)
+            if b_raw is None:
+                return _drop_non_statements(text)
+
+    b_lower = None
+    safe_bytes = None
+
+    def _get_b_lower():
+        nonlocal b_lower, safe_bytes
+        if b_lower is None:
+            safe_bytes = b_raw.isascii() or (b"\xc4\xb0" not in b_raw and b"\xc5\xbf" not in b_raw)
+            if safe_bytes:
+                b_lower = encode_utf8_lower_cached(text)
+        return b_lower if safe_bytes else None
+
+    if raw_norm is not None:
+        might_img = False
+        if b'by' in raw_norm or b'credit' in raw_norm:
+            for pref, ws_re, p_by, p_cr in _IMG_NORM_PAIRS:
+                if pref in raw_norm and (p_by in raw_norm or p_cr in raw_norm or ws_re.search(raw_norm) is not None):
+                    might_img = True
+                    break
+    else:
+        might_img = (
+            b'mage' in b_raw or b'MAGE' in b_raw
+            or b'hoto' in b_raw or b'HOTO' in b_raw
+            or b'icture' in b_raw or b'ICTURE' in b_raw
+        )
+    if might_img:
+        bl = _get_b_lower()
+        if bl is None:
+            text = _IMAGE_CREDIT.sub('', text)
+            raw_norm = None
+            b_raw = encode_utf8_cached(text)
+            b_lower = None
+        elif any(kw in bl and pat.search(bl) is not None for kw, pat in _IMG_START_BYTES_RES):
+            new_text = _IMAGE_CREDIT.sub('', text)
+            if new_text is not text:
+                text = new_text
+                raw_norm = None
+                b_raw = encode_utf8_cached(text)
+                b_lower = None
+
+    if b_raw is not None and b'anuscript' in b_raw and b'ccepted' in b_raw and _ACCEPTED_MANUSCRIPT_HINT.search(text):
+        if raw_norm is None or b'willmake' in raw_norm or (b'will' in raw_norm and b'make' in raw_norm and _WILL_WS_NEXT_RE.search(raw_norm) is not None):
+            bl = _get_b_lower()
+            if bl is None or (b'will' in bl and _WILL_MAKE_THE_BYTES_RE.search(bl) is not None):
+                new_text = _ACCEPTED_MANUSCRIPT_PROMISE.sub('', text)
+                if new_text is not text:
+                    text = new_text
+                    raw_norm = None
+                    b_raw = encode_utf8_cached(text)
+                    b_lower = None
+
+    if b_raw is not None and b'omain' in b_raw:
+        if raw_norm is None or b'publicdomain' in raw_norm or (b'public' in raw_norm and b'domain' in raw_norm and _PUBLIC_WS_NEXT_RE.search(raw_norm) is not None):
+            bl = _get_b_lower()
+            if bl is None:
+                text = _TERM_NAMED_PUBLIC_DOMAIN.sub('', text)
+            elif b'public' in bl:
+                has_pd_term = False
+                ws_set = _WS_BYTES_SET
+                for m in _PUBLIC_DOMAIN_BYTES_RE.finditer(bl):
+                    i = m.start() - 1
+                    while i >= 0 and (bl[i] in ws_set or bl[i] >= 0x80):
+                        i -= 1
+                    if i < 0 or bl[i] not in (39, 34):  # ' or "
+                        continue
+                    i -= 1
+                    while i >= 0 and (bl[i] in ws_set or bl[i] >= 0x80):
+                        i -= 1
+                    if i < 0 or bl[i] != 58:  # :
+                        continue
+                    i -= 1
+                    while i >= 0 and (bl[i] in ws_set or bl[i] >= 0x80):
+                        i -= 1
+                    if i < 0 or bl[i] not in (39, 34):
+                        continue
+                    close_q = i
+                    for klen in (3, 4, 5, 7):
+                        open_q = close_q - klen - 1
+                        if open_q >= 0 and bl[open_q] in (39, 34) and bl[open_q + 1:close_q] in _PD_KEY_WORDS_BYTES:
+                            has_pd_term = True
+                            break
+                    if has_pd_term:
+                        break
+                if has_pd_term:
+                    text = _TERM_NAMED_PUBLIC_DOMAIN.sub('', text)
     return text
 
 
@@ -731,58 +1053,16 @@ def page_potential_license_text(page, keep_site_chrome=False, ojs_page=False, jo
 
     # the journal's own footer statements (#2239, rounds 5 and 7)
     journal_statements = [] if ojs_page or journal_footer else None
-    section_removed = False if keep_site_chrome else _clear_site_chrome(tree, journal_statements, ojs=ojs_page)
+    section_removed = False if keep_site_chrome else _clear_site_chrome(tree, journal_statements, ojs=ojs_page, page=page)
     if 'rightslink' in page:
         section_removed |= _keep_own_rightslink_licence(tree)
     section_removed |= _drop_code_comments_naming_a_license(tree)
 
-    bad_section_finders = [
-        "//div[contains(@class, 'view-pnas-featured')]",  # https://www.pnas.org/content/114/38/10035
-        "//meta[contains(@name, 'citation_reference')]",  # https://www.thieme-connect.de/products/ebooks/lookinside/10.1055/sos-SD-226-00098
-        # Page-template code that looks for a CC badge is not a licence statement: SAGE's older template ships
-        # `if ($('.creative-commons-badge.cc-by').length){ console.debug('... CC-BY type of article.') ...}` on every
-        # article page, paywalled or not, which read as cc-by (oxjob #1794: 755 closed works turned hybrid).
-        "//script[contains(., 'creative-commons-badge')]",
-        # IOP's Accepted Manuscript notice for a subscription article states a future licence for the manuscript,
-        # not the article's licence: "During the embargo period ... the Accepted Manuscript is fully protected by
-        # copyright ... As the Version of Record of this article is going to be / has been published on a
-        # subscription basis, this Accepted Manuscript will be available for reuse under a CC BY-NC-ND 4.0 licence
-        # after the 12 month embargo period", with a cc-by-nc-nd.png badge in the same block. Read as the article's
-        # licence it turned paywalled IOP articles into hybrid OA (oxjob #1860: 249 of 250 sampled cc-by-nc-nd IOP
-        # pages). Only the subscription notice goes; the gold-OA notice ("published on a gold open access basis
-        # under a CC BY 4.0 licence") and the published article's own licence block stay.
-        "//div[contains(@class, 'media') or contains(@class, 'license')]"
-        "[contains(normalize-space(.), 'subscription basis')]"
-        "[contains(., 'Accepted Manuscript')][contains(., 'embargo')]",
-        # Worktribe repositories (Durham, UWE, SOAS, Nottingham, Napier, Hull, ...) print an "About" dialog on every
-        # output page crediting the open-source libraries the site uses, one of them Font Awesome's icon licence:
-        # "This application uses the following open-source libraries: ... Font Awesome ... CC BY 3.0
-        # (http://creativecommons.org/licenses/by/3.0/)". Read as the output's licence it made every metadata-only
-        # record cc-by, an open copy (oxjob #1165, ticket 23016: 51,244 Durham pages with no file read cc-by; ~146K
-        # across Worktribe hosts). The output's own licence ("Publisher Licence URL" in its file details) stays.
-        "//div[contains(@class, 'modal')][contains(normalize-space(.), 'uses the following open-source libraries')]",
-        # Springer Nature's article template (link.springer.com, nature.com, BMC) prints the reference list and the
-        # listed footnotes on every page, paywalled or not. What a cited work or a footnote says of its own licence is
-        # not this article's: a reference to an open OUP article ("This is an Open Access article distributed under
-        # the terms of the Creative Commons Attribution License (http://creativecommons.org/licenses/by/3.0/)"), a
-        # Wikimedia figure source ("Licensed under CC BY 3.0"), a Nature reference's export metadata ("Cc license
-        # type: cc by") or a footnote ("This implies that data is in the public domain") made sold chapters cc-by or
-        # public-domain, hybrid OA (oxjob #1191, ticket 28850: 4 of 15 sampled hybrid Springer chapters whose only
-        # licence is the page's). The article's own licence is in its "Rights and permissions" section, which stays.
-        "//li[contains(@class, 'c-article-references__item')]",
-        "//li[contains(@class, 'c-article-footnote--listed__item')]",
-    ]
-    if 'component-table-of-contents' in page:
-        # PubFactory book pages (Brill) print the book's table of contents on every chapter page, each chapter with
-        # its own access badge and licence link, so the open chapters' CC BY links licensed every chapter of the book
-        # (#2239, round 3: Intersections 97, 4 chapters open and 12 sold, all 16 read as cc-by). The item's own
-        # licence link is in its header, outside this component.
-        bad_section_finders.append("//div[contains(@class, 'component-table-of-contents')]")
-
-    for section_finder in bad_section_finders:
-        for bad_section in tree.xpath(section_finder):
-            bad_section.clear()
-            section_removed = True
+    for marker, xpath in _LICENSE_BAD_SECTIONS:
+        if marker in page:
+            for bad_section in xpath(tree):
+                bad_section.clear()
+                section_removed = True
 
     if section_removed:
         try:
@@ -895,6 +1175,1740 @@ def license_search_text(page, resolved_url=None, ojs_page=False, journal_footer=
         return unsworks_license_text
     return page_potential_license_text(page, keep_site_chrome=site_license_covers_articles(resolved_url),
                                        ojs_page=ojs_page, journal_footer=journal_footer)
+
+
+def _itertext_soup(element, skip_ids=None):
+    """Yield text strings matching lxml `element.itertext()` (skipping Comments/PI/Decl/Doctype)."""
+    if skip_ids is None and "_ch" not in element.__dict__:
+        c_el = element.__dict__.get("_c_el")
+        if c_el is not None:
+            return list(c_el.itertext())
+    from bs4.element import Tag, NavigableString, Comment, ProcessingInstruction, Declaration, Doctype
+    _Tag = Tag
+    _NavStr = NavigableString
+    _str = str
+    _NON_TEXT = (Comment, ProcessingInstruction, Declaration, Doctype)
+    out = []
+    append = out.append
+
+    def _walk(node):
+        ch = node._ch
+        if ch is None:
+            ch = node.contents
+        for c in ch:
+            tc = type(c)
+            if tc is _str or tc is _NavStr:
+                if c:
+                    append(c)
+            elif tc is _Tag:
+                if skip_ids is not None and id(c) in skip_ids:
+                    continue
+                sub = c._ch
+                if sub is None:
+                    sub = c.contents
+                if sub:
+                    _walk(c)
+            elif isinstance(c, _NavStr) and not isinstance(c, _NON_TEXT):
+                if c:
+                    append(c)
+
+    _walk(element)
+    return out
+
+
+def _licenses_named_soup(element):
+    """Soup-native equivalent of `_licenses_named(element)`."""
+    c_el = element.__dict__.get("_c_el") if "_ch" not in element.__dict__ else None
+    if c_el is not None:
+        texts = list(c_el.itertext())
+        hrefs = []
+        img_srcs = []
+        for el in c_el.iter():
+            tg = el.tag
+            if tg == 'a':
+                hrefs.append(el.get('href') or '')
+            elif tg == 'img':
+                src = el.get('src')
+                if src:
+                    img_srcs.append(src)
+    else:
+        from bs4.element import Tag, NavigableString, Comment, ProcessingInstruction, Declaration, Doctype
+        _Tag = Tag
+        _NavStr = NavigableString
+        _str = str
+        _NON_TEXT = (Comment, ProcessingInstruction, Declaration, Doctype)
+        texts = []
+        hrefs = []
+        img_srcs = []
+
+        def _walk(node):
+            if node.name == 'a':
+                hrefs.append(node.attrs.get('href') or '')
+            elif node.name == 'img':
+                src = node.attrs.get('src')
+                if src:
+                    img_srcs.append(src)
+            ch = node._ch
+            if ch is None:
+                ch = node.contents
+            for c in ch:
+                tc = type(c)
+                if tc is _str or tc is _NavStr:
+                    if c:
+                        texts.append(c)
+                elif tc is _Tag:
+                    _walk(c)
+                elif isinstance(c, _NavStr) and not isinstance(c, _NON_TEXT):
+                    if c:
+                        texts.append(c)
+
+        _walk(element)
+    named = " ".join([" ".join(texts)] + hrefs)
+    named_l = named.lower()
+    if 'cc' in named_l or 'ommons' in named_l:
+        licenses = {find_normalized_license(mention.group(0)) for mention in _EXACT_LICENSE_MENTION.finditer(named)}
+    else:
+        licenses = set()
+    for src in img_srcs:
+        if '/l/' in src or '/L/' in src:
+            if badge := _LICENSE_BADGE.search(src):
+                licenses.add(find_normalized_license("cc-" + badge.group(1)))
+    return licenses - {None}
+
+
+def _article_statements_soup(section):
+    """Soup-native equivalent of `_article_statements(section)`."""
+    text = " ".join(_itertext_soup(section))
+    if 'rticle' not in text and 'RTICLE' not in text:
+        return []
+    text = re.sub(r"\s+", " ", text)
+    return [m.group(0) for m in _ARTICLE_STATEMENT.finditer(text)
+            if find_normalized_license(m.group(0))
+            and not _CONDITION_BEFORE.search(text, max(0, m.start() - 12), m.start())]
+
+
+def _flow_text_soup(element, cleared_ids=None, kept_by_id=None):
+    """Soup-native equivalent of `_flow_text(element)`."""
+    from bs4.element import Tag, NavigableString, Comment, ProcessingInstruction, Declaration, Doctype
+    _Tag = Tag
+    _NavStr = NavigableString
+    _NON_TEXT = (Comment, ProcessingInstruction, Declaration, Doctype)
+    _str = str
+    parts = []
+    append = parts.append
+
+    def walk(node):
+        skip_tail = False
+        ch = node._ch
+        if ch is None:
+            ch = node.contents
+        for c in ch:
+            tc = type(c)
+            if tc is _str or tc is _NavStr:
+                if not skip_tail:
+                    append(c)
+            elif tc is _Tag:
+                skip_tail = False
+                cname = c.name
+                if cleared_ids is not None and id(c) in cleared_ids:
+                    skip_tail = True
+                    if cname in _FLOW_TAGS:
+                        if kept_by_id and id(c) in kept_by_id:
+                            append(' . ')
+                    else:
+                        append(' . ')
+                    continue
+                if cname in _FLOW_TAGS:
+                    href = c.attrs.get('href') if cname == 'a' else None
+                    href = f" {href.strip()} " if href and 'creativecommons.org/licenses/' in href else ''
+                    append(href or (' ' if cname == 'br' else ''))
+                    walk(c)
+                    append(href)
+                else:
+                    append(' . ')
+            elif isinstance(c, _NON_TEXT):
+                skip_tail = False
+            elif isinstance(c, _NavStr):
+                if not skip_tail:
+                    append(c)
+
+    walk(element)
+    return "".join(parts)
+
+
+def _with_block_licence_soup(statement, element, block):
+    if find_normalized_license(statement) or not _CREATIVE_COMMONS.search(statement):
+        return statement
+    if not block:
+        block.append(_licenses_named_soup(element))
+    if len(block[0]) != 1:
+        return statement
+    license = next(iter(block[0]))
+    if 'cc-' + "".join(term for term, words in _TERMS_IN_WORDS if words.search(statement)) != license:
+        return statement
+    return f"{statement} https://creativecommons.org/licenses/{license[3:]}/"
+
+
+def _journal_names_soup(soup, idx, cleared_ids, ojs=True):
+    """Soup-native equivalent of `_journal_names(tree, ojs=True)`."""
+    from bs4.element import NavigableString
+    patterns, titles = set(), []
+
+    def _is_cleared(node):
+        if not cleared_ids:
+            return False
+        p = node
+        while p is not None and p is not soup:
+            if id(p) in cleared_ids:
+                return True
+            p = p.parent
+        return False
+
+    def add(name):
+        words = re.findall(r"\w+", _fold(name))
+        if len("".join(words)) >= 3 and name.strip().lower() not in _NO_NAME:
+            patterns.add(r"(?<!\w)" + r"[\W_]+".join(map(re.escape, words)) + r"(?!\w)")
+
+    def add_title(title):
+        add(title)
+        add(re.split(r":|\s\(|\s[-–—]\s", title, maxsplit=1)[0])
+
+    def add_address(url):
+        address = re.sub(r"^https?://(?:www\.)?|/(?:index)?/?$", "", url, flags=re.IGNORECASE)
+        if '/' in address:
+            patterns.add(re.escape(address))
+            add(address.rsplit('/', 1)[1])
+
+    for meta in idx.by_tag.get('meta', ()):
+        if _is_cleared(meta):
+            continue
+        attrs = meta.attrs
+        name = (attrs.get('name') or '').lower()
+        content = (attrs.get('content') or '').strip()
+        if name == 'generator' and _OTHER_PKP_SOFTWARE.match(content):
+            return False
+        if name not in _JOURNAL_NAME_TAGS:
+            continue
+        if re.match(r"https?://", content, re.IGNORECASE):
+            if ojs:
+                add_address(content)
+        else:
+            add_title(content)
+            titles.append(content)
+    if not ojs:
+        if patterns and not any(re.search(r"[A-Za-z]", title) for title in titles):
+            patterns.add(_LATIN_TITLE_LICENSED)
+        return re.compile("|".join(sorted(patterns)), re.IGNORECASE) if patterns else None
+    title = ''
+    for t in idx.by_tag.get('title', ()):
+        if not _is_cleared(t):
+            tch = t._ch
+            if tch is None:
+                tch = t.contents
+            if tch and (type(tch[0]) is str or type(tch[0]) is NavigableString):
+                title = str(tch[0])
+            break
+    if '|' in title:
+        add(title.rsplit('|', 1)[1])
+    for link in idx.by_tag.get('link', ()):
+        if _is_cleared(link):
+            continue
+        attrs = link.attrs
+        feed = _OJS_FEED.match((attrs.get('href') or '').strip())
+        if feed and feed.group(1).rsplit('/', 1)[1].lower() not in _NO_NAME:
+            add_address(feed.group(1))
+            add_title(_FEED_KIND.sub('', attrs.get('title') or ''))
+    return re.compile("|".join(sorted(patterns)), re.IGNORECASE) if patterns else None
+
+
+def _next_lxml_element_sibling(el):
+    """Equivalent to lxml `el.getnext()` when caller checks `isinstance(following.tag, str)`."""
+    from bs4.element import Tag, NavigableString, Comment, ProcessingInstruction, Declaration, Doctype
+    _Tag = Tag
+    _NON_TEXT = (Comment, ProcessingInstruction, Declaration, Doctype)
+    s = el.next_sibling
+    while s is not None:
+        ts = type(s)
+        if ts is _Tag:
+            return s
+        if isinstance(s, _NON_TEXT):
+            return None  # Comment/PI/etc. is a node in lxml with non-str tag
+        s = s.next_sibling
+    return None
+
+
+def _journal_statements_soup(section, names, ojs=True):
+    """Soup-native equivalent of `_journal_statements(section, names, ojs=True)`."""
+    from bs4.element import Tag
+    _Tag = Tag
+
+    # Fast check: license hint in text or cc link href
+    has_cc_link = False
+    tag_list = []
+
+    def _collect_tags(node):
+        nonlocal has_cc_link
+        tag_list.append(node)
+        if not has_cc_link and node.name == 'a':
+            href = node.attrs.get('href')
+            if href and 'creativecommons.org/licenses/' in href:
+                has_cc_link = True
+        nch = node._ch
+        if nch is None:
+            nch = node.contents
+        for c in nch:
+            if type(c) is _Tag:
+                _collect_tags(c)
+
+    _collect_tags(section)
+    if not has_cc_link and not _LICENSE_HINT.search(" ".join(_itertext_soup(section))):
+        return []
+    if callable(names):
+        names = names()
+    if names is False:
+        return []
+    statements = []
+    for element in tag_list:
+        ename = element.name
+        if (ename in _FLOW_TAGS and element is not section) or ename in ('script', 'style'):
+            continue
+        text = _flow_text_soup(element)
+        following = _next_lxml_element_sibling(element)
+        if following is not None and following.name not in _FLOW_TAGS and _ENDS_UNDER.search(text):
+            text = f"{text} {_flow_text_soup(following)}"
+        if not _LICENSE_HINT.search(text):
+            continue
+        text = re.sub(r"\s+", " ", text)
+        found = len(statements)
+        subjects = [(subject, False) for subject in (_OJS_SUBJECT if ojs else _JOURNAL_SUBJECT).finditer(text)] + [
+            (subject, True) for subject in (names.finditer(_fold(text)) if names else ())]
+        if not ojs and not names and 'under' in text:
+            subjects += [(subject, True) for subject in _JOURNAL_TITLE_LICENSED.finditer(text)
+                         if _JOURNAL_WORD.search(subject.group(0))]
+        block = []
+        for subject, is_name in subjects:
+            statement = text[subject.start():subject.end()] + _SENTENCE_FROM.match(text, subject.end()).group(0)
+            statement = _with_block_licence_soup(statement, element, block)
+            subject_end = subject.end() - subject.start()
+            license_start = _LICENSE_START.search(statement, subject_end)
+            if not license_start or not (find_normalized_license(statement) or '').startswith('cc-by'):
+                continue
+            between = re.sub(r"https?://\S*", " ", statement[subject_end:license_start.start()])
+            if license_start.start() - subject_end > (120 if is_name else 200) or (
+                    is_name and not _LICENSING_WORD.search(between) and (_OTHER_WORD.search(between) or not ojs)):
+                continue
+            if not ojs and not _LICENSE_START.search(_ADDRESS.sub(" ", statement), subject_end):
+                continue
+            if _NOT_THE_JOURNAL.search(statement, 0 if is_name else subject_end, license_start.start()) \
+                    or _ONLY_SOME_ARTICLES.search(statement) \
+                    or _CONDITION_BEFORE.search(text, max(0, subject.start() - 12), subject.start()) \
+                    or _OF_THE_SUBJECT.search(text, max(0, subject.start() - 30), subject.start()):
+                continue
+            statements.append(statement)
+        if ojs and len(statements) == found:
+            statements.extend(_licence_lines(text))
+    return statements
+
+
+def _speaks_of_creative_commons_soup(soup, cleared_ids, kept_by_id):
+    """Soup-native equivalent of `_speaks_of_creative_commons(tree)`."""
+    from bs4.element import Tag, NavigableString, Comment, ProcessingInstruction, Declaration, Doctype
+    _Tag = Tag
+    _NavStr = NavigableString
+    _NON_TEXT = (Comment, ProcessingInstruction, Declaration, Doctype)
+    _str = str
+    visible = []
+    append = visible.append
+
+    def _walk(node):
+        skip_tail = False
+        nch = node._ch
+        if nch is None:
+            nch = node.contents
+        for c in nch:
+            tc = type(c)
+            if tc is _str or tc is _NavStr:
+                if not skip_tail and c:
+                    append(c)
+            elif tc is _Tag:
+                skip_tail = False
+                cid = id(c)
+                if cid in cleared_ids:
+                    skip_tail = True
+                    if kept_by_id and cid in kept_by_id:
+                        visible.extend(kept_by_id[cid])
+                    continue
+                if c.name in ('script', 'style'):
+                    continue
+                cch = c._ch
+                if cch is None:
+                    cch = c.contents
+                if cch:
+                    _walk(c)
+            elif isinstance(c, _NON_TEXT):
+                skip_tail = False
+            elif isinstance(c, _NavStr):
+                if not skip_tail and c:
+                    append(c)
+
+    _walk(soup)
+    return _CREATIVE_COMMONS.search(" ".join(visible)) is not None
+
+
+def _says_in_words_soup(soup, cleared_ids, kept_by_id, license):
+    """Soup-native equivalent of `_says_in_words(tree, license)`."""
+    from bs4.element import Tag
+    _Tag = Tag
+
+    def _check_text(text):
+        if not _CREATIVE_COMMONS.search(text):
+            return True
+        text = re.sub(r"\s+", " ", text)
+        for mention in _CREATIVE_COMMONS.finditer(text):
+            end = text.find('. ', mention.end())
+            sentence = text[text.rfind('. ', 0, mention.start()) + 1:len(text) if end < 0 else end]
+            terms = [term for term, words in _TERMS_IN_WORDS if words.search(sentence)]
+            if 'cc-' + "".join(terms) != license:
+                return False
+        return True
+
+    def _walk(node):
+        nch = node._ch
+        if nch is None:
+            nch = node.contents
+        for c in nch:
+            if type(c) is not _Tag:
+                continue
+            cid = id(c)
+            if cid in cleared_ids:
+                if kept_by_id and cid in kept_by_id:
+                    for st in kept_by_id[cid]:
+                        if not _check_text(st):
+                            return False
+                continue
+            cname = c.name
+            if cname not in _FLOW_TAGS and cname not in ('script', 'style'):
+                if not _check_text(_flow_text_soup(c, cleared_ids, kept_by_id)):
+                    return False
+            cch = c._ch
+            if cch is None:
+                cch = c.contents
+            if cch and not _walk(c):
+                return False
+        return True
+
+    return _walk(soup)
+
+
+def _clear_all_but_main_soup(element, mains, holders, cleared_ids, cleared_els):
+    from bs4.element import Tag
+    _Tag = Tag
+    cleared = False
+    ech = element._ch
+    if ech is None:
+        ech = element.contents
+    for child in ech:
+        if type(child) is not _Tag:
+            continue
+        cid = id(child)
+        if cid in mains:
+            continue
+        if cid in holders:
+            cleared |= _clear_all_but_main_soup(child, mains, holders, cleared_ids, cleared_els)
+        else:
+            cleared_ids.add(cid)
+            cleared_els.append(child)
+            cleared = True
+    return cleared
+
+
+def _clear_site_chrome_soup(soup, idx, journal_statements=None, ojs=True):
+    """Soup-native non-mutating equivalent of `_clear_site_chrome(tree, ...)`."""
+    mains = set()
+    main_tags = []
+    for t in idx.by_tag.get('main', ()):
+        tid = id(t)
+        if tid not in mains:
+            mains.add(tid)
+            main_tags.append(t)
+    for t in idx.by_attr_val.get(('role', 'main'), ()):
+        if t.name not in ('nav', 'footer'):
+            tid = id(t)
+            if tid not in mains:
+                mains.add(tid)
+                main_tags.append(t)
+    holders = set()
+    for m in main_tags:
+        p = m.parent
+        while p is not None and p is not soup:
+            holders.add(id(p))
+            p = p.parent
+
+    cleared_ids = set()
+    cleared_els = []
+    kept_by_id = {}
+    cleared = False
+    known = []
+
+    def names():
+        if not known:
+            known.append(_journal_names_soup(soup, idx, cleared_ids, ojs))
+        return known[0]
+
+    named = set()
+
+    # Build the 4 chrome candidate groups in exact _SITE_CHROME_XPATHS order
+    footer_class_id_cands = []
+    seen_fc = set()
+    if idx.by_class and 'footer' in idx.class_names_str:
+        by_class = idx.by_class
+        for cls in by_class:
+            if 'footer' in cls and (cls == 'footer' or 'footer-' in cls or '-footer' in cls or '_footer' in cls):
+                for t in by_class[cls]:
+                    tid = id(t)
+                    if tid not in seen_fc:
+                        seen_fc.add(tid)
+                        footer_class_id_cands.append(t)
+    if idx.by_id and 'footer' in idx.id_names_str:
+        by_id = idx.by_id
+        for idv in by_id:
+            if 'footer' in idv and (idv.startswith('footer') or '-footer' in idv or '_footer' in idv):
+                for t in by_id[idv]:
+                    tid = id(t)
+                    if tid not in seen_fc:
+                        seen_fc.add(tid)
+                        footer_class_id_cands.append(t)
+    if len(footer_class_id_cands) > 1:
+        tag_pos = idx.tag_pos
+        footer_class_id_cands.sort(key=lambda t: tag_pos[id(t)])
+
+    groups = (
+        idx.by_tag.get('footer', ()),
+        idx.by_tag.get('nav', ()),
+        idx.by_attr_val.get(('role', 'contentinfo'), ()),
+        footer_class_id_cands,
+    )
+
+    for group in groups:
+        for section in group:
+            sid = id(section)
+            if sid in cleared_ids or sid in mains or section.name in ('html', 'body'):
+                continue
+            attrs = section.attrs
+            id_val = attrs.get('id')
+            id_str = id_val if type(id_val) is str else (' '.join(id_val) if isinstance(id_val, list) else (str(id_val) if id_val is not None else ''))
+            cls_val = attrs.get('class')
+            cls_str = ' '.join(cls_val) if isinstance(cls_val, list) else (cls_val or '')
+            if (id_str or cls_str) and _NOT_FOOTER.search(f"{id_str} {cls_str}"):
+                continue
+            if cls_str and _ARTICLE_OWN_FOOTER.search(cls_str):
+                has_article_anc = False
+                p = section.parent
+                while p is not None and p is not soup:
+                    if p.name == 'article':
+                        has_article_anc = True
+                        break
+                    p = p.parent
+                if has_article_anc:
+                    continue
+            if sid not in holders:
+                # Check if already cleared via an enclosing element
+                already_gone = False
+                p = section.parent
+                while p is not None and p is not soup:
+                    if id(p) in cleared_ids:
+                        already_gone = True
+                        break
+                    p = p.parent
+                if already_gone:
+                    continue
+                statements = []
+                # Single-pass walk of `section` for article statements, journal statements gate, and named licences
+                s_hrefs = []
+                s_img_srcs = []
+                s_has_cc_link = False
+                sh_app = s_hrefs.append
+                si_app = s_img_srcs.append
+                c_sec = section.__dict__.get("_c_el") if "_ch" not in section.__dict__ else None
+                if c_sec is not None:
+                    s_texts = list(c_sec.itertext())
+                    for el in c_sec.iter():
+                        tg = el.tag
+                        if tg == 'a':
+                            href = el.get('href') or ''
+                            sh_app(href)
+                            if not s_has_cc_link and 'creativecommons.org/licenses/' in href:
+                                s_has_cc_link = True
+                        elif tg == 'img':
+                            src = el.get('src')
+                            if src and ('/l/' in src or '/L/' in src):
+                                si_app(src)
+                else:
+                    from bs4.element import Tag as _BsTag, NavigableString as _BsNavStr, Comment as _BsCmt, ProcessingInstruction as _BsPI, Declaration as _BsDecl, Doctype as _BsDT
+                    _NON_TXT = (_BsCmt, _BsPI, _BsDecl, _BsDT)
+                    s_texts = []
+                    st_app = s_texts.append
+
+                    def _walk_sec(node):
+                        nonlocal s_has_cc_link
+                        nname = node.name
+                        if nname == 'a':
+                            href = node.attrs.get('href') or ''
+                            sh_app(href)
+                            if not s_has_cc_link and 'creativecommons.org/licenses/' in href:
+                                s_has_cc_link = True
+                        elif nname == 'img':
+                            src = node.attrs.get('src')
+                            if src and ('/l/' in src or '/L/' in src):
+                                si_app(src)
+                        nch = node._ch
+                        if nch is None:
+                            nch = node.contents
+                        for c in nch:
+                            tc = type(c)
+                            if tc is str or tc is _BsNavStr:
+                                if c:
+                                    st_app(c)
+                            elif tc is _BsTag:
+                                _walk_sec(c)
+                            elif isinstance(c, _BsNavStr) and not isinstance(c, _NON_TXT):
+                                if c:
+                                    st_app(c)
+
+                    _walk_sec(section)
+                sec_text = " ".join(s_texts)
+                if 'rticle' in sec_text or 'RTICLE' in sec_text:
+                    sec_norm = re.sub(r"\s+", " ", sec_text)
+                    statements = [
+                        m.group(0) for m in _ARTICLE_STATEMENT.finditer(sec_norm)
+                        if find_normalized_license(m.group(0))
+                        and not _CONDITION_BEFORE.search(sec_norm, max(0, m.start() - 12), m.start())
+                    ]
+                if journal_statements is not None and (s_has_cc_link or _LICENSE_HINT.search(sec_text)):
+                    journal_statements.extend(_journal_statements_soup(section, names, ojs))
+                # _licenses_named from already-collected texts, hrefs, and img srcs
+                sec_named = " ".join([sec_text] + s_hrefs) if s_hrefs else sec_text
+                sec_named_l = sec_named.lower()
+                if 'cc' in sec_named_l or 'ommons' in sec_named_l:
+                    for mention in _EXACT_LICENSE_MENTION.finditer(sec_named):
+                        lic_m = find_normalized_license(mention.group(0))
+                        if lic_m is not None:
+                            named.add(lic_m)
+                for src in s_img_srcs:
+                    if badge := _LICENSE_BADGE.search(src):
+                        lic_b = find_normalized_license("cc-" + badge.group(1))
+                        if lic_b is not None:
+                            named.add(lic_b)
+                cleared_ids.add(sid)
+                cleared_els.append(section)
+                if statements:
+                    kept_by_id[sid] = statements
+                cleared = True
+            elif section.name in ('nav', 'footer') or attrs.get('role') == 'contentinfo':
+                cleared |= _clear_all_but_main_soup(section, mains, holders, cleared_ids, cleared_els)
+
+    if len(named) > 1:
+        kept_by_id.clear()
+    if journal_statements and len(named | set(map(find_normalized_license, journal_statements))) != 1:
+        del journal_statements[:]
+    return cleared, cleared_ids, kept_by_id, cleared_els
+
+
+def _cleared_elements_have_hint(cleared_els, cleared_ids, soup):
+    from bs4.element import Tag
+    from parseland_lib.fast_soup import _fast_decode_html_filtered
+    _Tag = Tag
+    _str = str
+    # Filter out elements whose ancestor is also cleared so we never serialize subtrees twice.
+    if len(cleared_els) > 1:
+        top_els = [el for el in cleared_els if not _is_under_cleared(el.parent, cleared_ids, soup)]
+    else:
+        top_els = cleared_els
+    if not top_els:
+        return False
+    s = _fast_decode_html_filtered(None, (), nodes=top_els)
+    if s is None or page_might_have_license_or_hybrid(s, check_hybrid=True):
+        return True
+    # Check tail text (immediate following sibling string nodes cleared by lxml clear()) in O(|parent._ch|)
+    seen_parents = set()
+    tail_parts = []
+    for el in top_els:
+        c_el = el.__dict__.get("_c_el")
+        if c_el is not None and "_ch" not in el.__dict__:
+            tl = c_el.tail
+            if tl and len(tl) >= 4:
+                tail_parts.append(tl)
+            continue
+        parent = el.parent
+        if parent is None:
+            continue
+        pid = id(parent)
+        if pid in seen_parents:
+            continue
+        seen_parents.add(pid)
+        pch = parent._ch
+        if pch is None:
+            pch = parent.contents
+        after_cleared = False
+        for node in pch:
+            if type(node) is _Tag:
+                after_cleared = id(node) in cleared_ids
+            elif after_cleared and isinstance(node, _str) and len(node) >= 4:
+                tail_parts.append(node)
+    if tail_parts and page_might_have_license_or_hybrid("\n".join(tail_parts), check_hybrid=True):
+        return True
+    return False
+
+
+def _is_under_cleared(node, cleared_ids, soup):
+    if not cleared_ids:
+        return False
+    p = node
+    while p is not None and p is not soup:
+        if id(p) in cleared_ids:
+            return True
+        p = p.parent
+    return False
+
+
+def _script_text_soup(script):
+    if "_ch" not in script.__dict__:
+        c_el = script.__dict__.get("_c_el")
+        if c_el is not None:
+            return c_el.text or ''
+    from bs4.element import NavigableString
+    contents = script._ch
+    if contents is None:
+        contents = script.contents
+    if not contents:
+        return ''
+    c0 = contents[0]
+    if len(contents) == 1 and (type(c0) is str or type(c0) is NavigableString):
+        return str(c0)
+    for c in contents:
+        if type(c) is str or isinstance(c, NavigableString):
+            return str(c)
+    return ''
+
+
+def _has_raw_entity_split_hint(rn):
+    if b"&" not in rn:
+        return False
+    return (
+        b"creativecommons.org&#" in rn
+        or b"which&nbsp;permits" in rn
+        or b"&nbsp;commons" in rn
+        or b"&nbsp;domain" in rn
+        or b"licenses&#" in rn
+        or b"creative&" in rn
+        or b"&nbsp;by" in rn
+        or b"public&" in rn
+        or b"cc&" in rn
+    )
+
+
+def _is_under_cleared_c(el, cleared_cels):
+    if not cleared_cels:
+        return False
+    p = el
+    while p is not None:
+        if p in cleared_cels:
+            return True
+        p = p.getparent()
+    return False
+
+
+def _itertext_c(el, cleared_cels):
+    if not cleared_cels:
+        return "".join(el.itertext())
+    parts = []
+    append = parts.append
+    _str = str
+
+    def _walk(node):
+        if node in cleared_cels:
+            return
+        t = node.text
+        if t:
+            append(t)
+        for ch in node:
+            if type(ch.tag) is _str:
+                if ch not in cleared_cels:
+                    _walk(ch)
+                    tl = ch.tail
+                    if tl:
+                        append(tl)
+            else:
+                tl = ch.tail
+                if tl:
+                    append(tl)
+
+    _walk(el)
+    return "".join(parts)
+
+
+def _clear_all_but_main_c(element, mains, holders, cleared_cels, cleared_list):
+    _str = str
+    cleared = False
+    for child in element:
+        if type(child.tag) is not _str:
+            continue
+        if child in mains:
+            continue
+        if child in holders:
+            cleared |= _clear_all_but_main_c(child, mains, holders, cleared_cels, cleared_list)
+        else:
+            cleared_cels.add(child)
+            cleared_list.append(child)
+            cleared = True
+    return cleared
+
+
+def _clear_site_chrome_c(soup, idx, journal_statements=None, ojs=True):
+    """Pure-C non-mutating equivalent of `_clear_site_chrome(tree, ...)` on `_CSoupIndex`."""
+    from parseland_lib.c_soup import _c_doc_key
+    c_by_tag = idx._c_by_tag
+    c_by_class = idx._c_by_class
+    c_by_id = idx._c_by_id
+    role_map = idx._get_c_by_attr_val('role')
+
+    mains = set()
+    main_cels = []
+    for el in c_by_tag.get('main', ()):
+        if el not in mains:
+            mains.add(el)
+            main_cels.append(el)
+    if role_map:
+        for el in role_map.get('main', ()):
+            if el.tag not in ('nav', 'footer') and el not in mains:
+                mains.add(el)
+                main_cels.append(el)
+    holders = set()
+    for m in main_cels:
+        p = m.getparent()
+        while p is not None:
+            holders.add(p)
+            p = p.getparent()
+
+    cleared_cels = set()
+    cleared_list = []
+    kept_cels = {}
+    cleared = False
+    known = []
+
+    def names():
+        if not known:
+            wrap = soup._wrap_c
+            c_ids = {id(wrap(el)) for el in cleared_cels}
+            known.append(_journal_names_soup(soup, idx, c_ids, ojs))
+        return known[0]
+
+    named = set()
+    cleared_sections = []
+
+    footer_class_id_cands = []
+    seen_fc = set()
+    if c_by_class and 'footer' in idx.class_names_str:
+        for cls, els in c_by_class.items():
+            if 'footer' in cls and (cls == 'footer' or 'footer-' in cls or '-footer' in cls or '_footer' in cls):
+                for el in els:
+                    if el not in seen_fc:
+                        seen_fc.add(el)
+                        footer_class_id_cands.append(el)
+    if c_by_id and 'footer' in idx.id_names_str:
+        for idv, els in c_by_id.items():
+            if 'footer' in idv and (idv.startswith('footer') or '-footer' in idv or '_footer' in idv):
+                for el in els:
+                    if el not in seen_fc:
+                        seen_fc.add(el)
+                        footer_class_id_cands.append(el)
+    if len(footer_class_id_cands) > 1:
+        footer_class_id_cands.sort(key=_c_doc_key)
+
+    groups = (
+        c_by_tag.get('footer', ()),
+        c_by_tag.get('nav', ()),
+        role_map.get('contentinfo', ()) if role_map else (),
+        footer_class_id_cands,
+    )
+
+    for group in groups:
+        for c_sec in group:
+            tg = c_sec.tag
+            if c_sec in cleared_cels or c_sec in mains or tg == 'html' or tg == 'body':
+                continue
+            id_str = c_sec.get('id') or ''
+            cls_str = c_sec.get('class') or ''
+            if (id_str or cls_str) and _NOT_FOOTER.search(f"{id_str} {cls_str}"):
+                continue
+            if cls_str and _ARTICLE_OWN_FOOTER.search(cls_str):
+                has_article_anc = False
+                p = c_sec.getparent()
+                while p is not None:
+                    if p.tag == 'article':
+                        has_article_anc = True
+                        break
+                    p = p.getparent()
+                if has_article_anc:
+                    continue
+            if c_sec not in holders:
+                already_gone = False
+                p = c_sec.getparent()
+                while p is not None:
+                    if p in cleared_cels:
+                        already_gone = True
+                        break
+                    p = p.getparent()
+                if already_gone:
+                    continue
+                statements = []
+                if journal_statements is not None:
+                    s_texts = list(c_sec.itertext())
+                    sec_text = " ".join(s_texts)
+                    if 'rticle' in sec_text or 'RTICLE' in sec_text:
+                        sec_norm = re.sub(r"\s+", " ", sec_text)
+                        statements = [
+                            m.group(0) for m in _ARTICLE_STATEMENT.finditer(sec_norm)
+                            if find_normalized_license(m.group(0))
+                            and not _CONDITION_BEFORE.search(sec_norm, max(0, m.start() - 12), m.start())
+                        ]
+                    s_has_cc_link = False
+                    for el in c_sec.iter('a'):
+                        href = el.get('href')
+                        if href and 'creativecommons.org/licenses/' in href:
+                            s_has_cc_link = True
+                            break
+                    if s_has_cc_link or _LICENSE_HINT.search(sec_text):
+                        journal_statements.extend(_journal_statements_soup(soup._wrap_c(c_sec), names, ojs))
+                else:
+                    # Fast zero-join guard: `_ARTICLE_STATEMENT` requires both "article" and "under";
+                    # neither contains a space so both must appear inside individual text chunks.
+                    has_art = False
+                    has_under = False
+                    for t in c_sec.itertext():
+                        if not has_art and ('rticle' in t or 'RTICLE' in t):
+                            has_art = True
+                            if has_under:
+                                break
+                        if not has_under and ('nder' in t or 'NDER' in t):
+                            has_under = True
+                            if has_art:
+                                break
+                    if has_art and has_under:
+                        sec_norm = " ".join(" ".join(c_sec.itertext()).split())
+                        statements = [
+                            m.group(0) for m in _ARTICLE_STATEMENT.finditer(sec_norm)
+                            if find_normalized_license(m.group(0))
+                            and not _CONDITION_BEFORE.search(sec_norm, max(0, m.start() - 12), m.start())
+                        ]
+                cleared_cels.add(c_sec)
+                cleared_list.append(c_sec)
+                cleared_sections.append(c_sec)
+                if statements:
+                    kept_cels[c_sec] = statements
+                cleared = True
+            elif tg == 'nav' or tg == 'footer' or c_sec.get('role') == 'contentinfo':
+                cleared |= _clear_all_but_main_c(c_sec, mains, holders, cleared_cels, cleared_list)
+
+    if kept_cels or journal_statements:
+        for c_sec in cleared_sections:
+            s_hrefs = []
+            s_img_srcs = []
+            sh_app = s_hrefs.append
+            si_app = s_img_srcs.append
+            for el in c_sec.iter('a', 'img'):
+                if el.tag == 'a':
+                    sh_app(el.get('href') or '')
+                else:
+                    src = el.get('src')
+                    if src and ('/l/' in src or '/L/' in src):
+                        si_app(src)
+            sec_text = " ".join(c_sec.itertext())
+            sec_named = " ".join([sec_text] + s_hrefs) if s_hrefs else sec_text
+            sec_named_l = sec_named.lower()
+            if 'cc' in sec_named_l or 'ommons' in sec_named_l:
+                for mention in _EXACT_LICENSE_MENTION.finditer(sec_named):
+                    lic_m = find_normalized_license(mention.group(0))
+                    if lic_m is not None:
+                        named.add(lic_m)
+            for src in s_img_srcs:
+                if badge := _LICENSE_BADGE.search(src):
+                    lic_b = find_normalized_license("cc-" + badge.group(1))
+                    if lic_b is not None:
+                        named.add(lic_b)
+        if len(named) > 1:
+            kept_cels.clear()
+        if journal_statements and len(named | set(map(find_normalized_license, journal_statements))) != 1:
+            del journal_statements[:]
+    return cleared, cleared_cels, kept_cels, cleared_list
+
+
+def _cleared_cels_have_hint(cleared_list, cleared_cels, soup):
+    if len(cleared_list) > 1:
+        top_cels = [el for el in cleared_list if not _is_under_cleared_c(el.getparent(), cleared_cels)]
+    else:
+        top_cels = cleared_list
+    if not top_cels:
+        return False
+    b_cleared = b"".join(
+        etree.tostring(cel, method="html", encoding="utf-8", with_tail=True)
+        for cel in top_cels
+    )
+    if not b_cleared:
+        return False
+    if not b_cleared.isascii() and (b"\xc4\xb0" in b_cleared or b"\xe2\x84\xaa" in b_cleared):
+        return True
+    return _bytes_might_have_license_or_hybrid(
+        b_cleared.translate(_TRANS_LOWER, b" -"), check_hybrid=True
+    )
+
+
+def _page_potential_license_text_c(
+    soup,
+    idx,
+    keep_site_chrome=False,
+    ojs_page=False,
+    journal_footer=False,
+    drop_style=False,
+    dspace_cris=False,
+    dspace_angular=False,
+    _rb=None,
+):
+    """Pure-C implementation of `page_potential_license_text_from_soup` for `_CSoupIndex`."""
+    from parseland_lib.fast_soup import _fast_decode_c_filtered_cels
+    c_by_tag = idx._c_by_tag
+    if not c_by_tag:
+        return _drop_non_statements(str(soup), raw_norm=soup._raw_norm)
+
+    rb = _rb if _rb is not None else (soup.raw_bytes_if_safe() if soup._str_cache is None else None)
+    str_cache = soup._str_cache
+
+    journal_statements = [] if ojs_page or journal_footer else None
+    if keep_site_chrome:
+        section_removed, cleared_cels, kept_cels, cleared_list = False, set(), {}, []
+    else:
+        section_removed, cleared_cels, kept_cels, cleared_list = _clear_site_chrome_c(
+            soup, idx, journal_statements, ojs=ojs_page
+        )
+
+    if drop_style:
+        for st_el in c_by_tag.get('style', ()):
+            if st_el not in cleared_cels:
+                cleared_cels.add(st_el)
+                cleared_list.append(st_el)
+                section_removed = True
+
+    href_cels = None
+    might_rl = (b'rightslink' in rb) if rb is not None else (
+        ('rightslink' in str_cache) if str_cache is not None else True
+    )
+    if might_rl:
+        dois = None
+        for link in c_by_tag.get('a', ()):
+            href_raw = link.get('href')
+            if not href_raw or 'rightslink' not in href_raw:
+                continue
+            if _is_under_cleared_c(link, cleared_cels):
+                continue
+            href = unquote(unquote(href_raw))
+            oa = _RIGHTSLINK_OA.search(href)
+            if not oa:
+                continue
+            if dois is None:
+                dois = set()
+                for meta in c_by_tag.get('meta', ()):
+                    if _is_under_cleared_c(meta, cleared_cels):
+                        continue
+                    mn = meta.get('name') or meta.get('property') or ''
+                    if mn.lower() in _DOI_META_NAMES:
+                        doi = _DOI_VALUE.match((meta.get('content') or '').strip())
+                        if doi:
+                            dois.add(doi.group(1).lower())
+            content_id = _RIGHTSLINK_CONTENT_ID.search(href)
+            own = content_id and content_id.group(1).lower() in dois
+            if href_cels is None:
+                href_cels = {}
+            href_cels[link] = 'rightslink ' + oa.group(0).replace('+', ' ') if own else 'rightslink'
+            section_removed = True
+
+    def _clear_bad(el):
+        nonlocal section_removed
+        if el not in cleared_cels:
+            cleared_cels.add(el)
+            cleared_list.append(el)
+        if kept_cels:
+            kept_cels.pop(el, None)
+        section_removed = True
+
+    c_by_class = idx._c_by_class
+    if c_by_class:
+        cls_str = idx.class_names_str
+        has_div_bad = ('view-pnas-featured' in cls_str or 'component-table-of-contents' in cls_str)
+        has_li_bad = ('c-article-references__item' in cls_str or 'c-article-footnote--listed__item' in cls_str)
+        if has_div_bad or has_li_bad:
+            for cls, els in c_by_class.items():
+                if has_div_bad and ('view-pnas-featured' in cls or 'component-table-of-contents' in cls):
+                    for el in els:
+                        if el.tag == 'div' and not _is_under_cleared_c(el, cleared_cels):
+                            _clear_bad(el)
+                if has_li_bad and ('c-article-references__item' in cls or 'c-article-footnote--listed__item' in cls):
+                    for el in els:
+                        if el.tag == 'li' and not _is_under_cleared_c(el, cleared_cels):
+                            _clear_bad(el)
+
+    for meta in c_by_tag.get('meta', ()):
+        mn = meta.get('name')
+        if mn and 'citation_reference' in mn and not _is_under_cleared_c(meta, cleared_cels):
+            _clear_bad(meta)
+
+    scripts_list = c_by_tag.get('script', ())
+    if scripts_list:
+        might_ccb = (b'creative-commons-badge' in rb) if rb is not None else (
+            ('creative-commons-badge' in str_cache) if str_cache is not None else True
+        )
+        if might_ccb:
+            for script in scripts_list:
+                st = script.text
+                if st and 'creative-commons-badge' in st and not _is_under_cleared_c(script, cleared_cels):
+                    _clear_bad(script)
+
+    if c_by_class and ('media' in idx.class_names_str or 'license' in idx.class_names_str):
+        might_emb = (b'embargo' in rb and b'Accepted Manuscript' in rb) if rb is not None else (
+            ('embargo' in str_cache and 'Accepted Manuscript' in str_cache) if str_cache is not None else True
+        )
+        if might_emb:
+            seen_e = set()
+            for cls, els in c_by_class.items():
+                if 'media' in cls or 'license' in cls:
+                    for el in els:
+                        if el in seen_e or el.tag != 'div' or _is_under_cleared_c(el, cleared_cels):
+                            continue
+                        seen_e.add(el)
+                        raw_t = _itertext_c(el, cleared_cels)
+                        if 'Accepted Manuscript' in raw_t and 'embargo' in raw_t:
+                            if 'subscription basis' in " ".join(raw_t.split()):
+                                _clear_bad(el)
+
+    if c_by_class and 'modal' in idx.class_names_str:
+        might_os = (b'open-source' in rb) if rb is not None else (
+            ('open-source' in str_cache) if str_cache is not None else True
+        )
+        if might_os:
+            seen_m = set()
+            for cls, els in c_by_class.items():
+                if 'modal' in cls:
+                    for el in els:
+                        if el in seen_m or el.tag != 'div' or _is_under_cleared_c(el, cleared_cels):
+                            continue
+                        seen_m.add(el)
+                        raw_t = _itertext_c(el, cleared_cels)
+                        if 'open-source' in raw_t and 'uses the following open-source libraries' in " ".join(raw_t.split()):
+                            _clear_bad(el)
+
+    script_cels = None
+    has_comment_hint = bool(scripts_list) and (rb is None or (b'//' in rb and (b'ommons' in rb or b'omain' in rb)))
+    surviving_scripts = None
+    if scripts_list and (dspace_cris or dspace_angular or has_comment_hint):
+        surviving_scripts = []
+        for script in scripts_list:
+            if _is_under_cleared_c(script, cleared_cels):
+                continue
+            text = script.text
+            if not text:
+                continue
+            surviving_scripts.append((script, text))
+            changed_sc = False
+            if dspace_cris and 'oaire_licenseCondition' in text:
+                new_t = re.sub(_LICENCE_VOCABULARY, '', text)
+                if new_t != text:
+                    text = new_t
+                    changed_sc = True
+            if dspace_angular:
+                if '&q;' in text:
+                    new_t = re.sub(_I18N_LABEL, '', text)
+                    if new_t != text:
+                        text = new_t
+                        changed_sc = True
+                if '":' in text or '" :' in text:
+                    new_t = re.sub(_I18N_LABEL_PLAIN, '', text)
+                    if new_t != text:
+                        text = new_t
+                        changed_sc = True
+            if has_comment_hint and 'json' not in (script.get('type') or '').lower():
+                if '//' in text and ('ommons' in text or 'omain' in text):
+                    without, dropped = _LICENSE_IN_CODE_COMMENT.subn('\n', '\n' + text)
+                    if dropped:
+                        text = without[1:]
+                        changed_sc = True
+            if changed_sc:
+                if script_cels is None:
+                    script_cels = {}
+                script_cels[script] = text
+                section_removed = True
+
+    if (
+        rb is not None
+        and str_cache is None
+        and soup._extract_ops == 0
+        and soup._pending_rem is None
+        and not soup._has_inserts
+        and not dspace_cris
+        and not dspace_angular
+        and not href_cels
+        and not script_cels
+        and not kept_cels
+        and not journal_statements
+    ):
+        rn = soup.raw_norm_bytes_if_safe()
+        if (
+            rn is not None
+            and b"openaccessarticleheadercontainer" not in rn
+            and not _has_raw_entity_split_hint(rn)
+            and (not cleared_list or not _cleared_cels_have_hint(cleared_list, cleared_cels, soup))
+        ):
+            try:
+                raw_str = rb.decode("utf-8")
+            except UnicodeDecodeError:
+                raw_str = None
+            if raw_str is not None:
+                seed_utf8_cache(
+                    raw_str,
+                    rb,
+                    rn if (b"\xc4\xb0" not in rb and b"\xe2\x84\xaa" not in rb) else None,
+                )
+                return _drop_non_statements(raw_str, raw_norm=rn)
+
+    if surviving_scripts is None:
+        sc_iter = (
+            (sc, sc.text or '')
+            for sc in scripts_list
+            if sc.text and len(sc.text) > 8192 and not _is_under_cleared_c(sc, cleared_cels)
+        )
+    else:
+        sc_iter = surviving_scripts
+    for script, text in sc_iter:
+        if script_cels and script in script_cels:
+            continue
+        if len(text) > 8192 and "\u0130" not in text and "\u212a" not in text:
+            try:
+                bn_sc = text.encode("utf-8").translate(_TRANS_LOWER, b" -")
+            except UnicodeEncodeError:
+                bn_sc = None
+            if bn_sc is not None and not _bytes_might_have_license_or_hybrid(bn_sc, check_hybrid=True) and b"licence" not in bn_sc:
+                if script_cels is None:
+                    script_cels = {}
+                script_cels[script] = ""
+                section_removed = True
+
+    if not drop_style:
+        for st_el in c_by_tag.get('style', ()):
+            text = st_el.text
+            if not text or len(text) <= 8192 or _is_under_cleared_c(st_el, cleared_cels):
+                continue
+            if "\u0130" not in text and "\u212a" not in text:
+                try:
+                    bn_st = text.encode("utf-8").translate(_TRANS_LOWER, b" -")
+                except UnicodeEncodeError:
+                    bn_st = None
+                if bn_st is not None and not _bytes_might_have_license_or_hybrid(bn_st, check_hybrid=True) and b"licence" not in bn_st:
+                    if script_cels is None:
+                        script_cels = {}
+                    script_cels[st_el] = ""
+                    section_removed = True
+
+    if section_removed:
+        c_root = soup._c_root
+        if c_root is not None and not soup._has_inserts and soup._pending_rem is None:
+            top_cels = (
+                [el for el in cleared_list if not _is_under_cleared_c(el.getparent(), cleared_cels)]
+                if len(cleared_list) > 1
+                else cleared_list
+            )
+            saved_cleared = []
+            saved_hrefs = []
+            saved_scripts = []
+            try:
+                for cel in top_cels:
+                    old_ch = list(cel)
+                    old_attr = dict(cel.attrib)
+                    saved_cleared.append((cel, cel.text, old_ch, old_attr))
+                    for ch in old_ch:
+                        cel.remove(ch)
+                    if old_attr:
+                        cel.attrib.clear()
+                    cel.text = " ".join(kept_cels[cel]) if (kept_cels and cel in kept_cels) else None
+                if href_cels:
+                    for cel, new_href in href_cels.items():
+                        if cel not in cleared_cels:
+                            saved_hrefs.append((cel, cel.get('href')))
+                            cel.set('href', new_href)
+                if script_cels:
+                    for cel, new_txt in script_cels.items():
+                        if cel not in cleared_cels:
+                            saved_scripts.append((cel, cel.text))
+                            cel.text = new_txt
+                page_bytes = etree.tostring(c_root, encoding="utf-8")
+                page = page_bytes.decode("utf-8")
+                seed_utf8_cache(page, page_bytes)
+            finally:
+                for cel, old_txt in saved_scripts:
+                    cel.text = old_txt
+                for cel, old_href in saved_hrefs:
+                    if old_href is None:
+                        cel.attrib.pop('href', None)
+                    else:
+                        cel.set('href', old_href)
+                for cel, old_txt, old_ch, old_attr in saved_cleared:
+                    cel.text = old_txt
+                    if old_attr:
+                        cel.attrib.update(old_attr)
+                    for ch in old_ch:
+                        cel.append(ch)
+        else:
+            page = _fast_decode_c_filtered_cels(soup, cleared_cels, kept_cels, href_cels, script_cels)
+            if page is None:
+                return page_potential_license_text(
+                    str(soup), keep_site_chrome=keep_site_chrome, ojs_page=ojs_page, journal_footer=journal_footer
+                )
+    else:
+        page = str(soup)
+
+    if dspace_cris and 'oaire_licenseCondition' in page:
+        page = re.sub(_LICENCE_VOCABULARY, '', page)
+    if dspace_angular and 'dspace-angular-state' in page:
+        if '&q;' in page:
+            page = re.sub(_I18N_LABEL, '', page)
+        if '":' in page or '" :' in page:
+            page = re.sub(_I18N_LABEL_PLAIN, '', page)
+
+    text = _drop_non_statements(page, raw_norm=soup._raw_norm)
+    if journal_statements and find_normalized_license(text) is None:
+        wrap = soup._wrap_c
+        cleared_ids = {id(wrap(el)) for el in cleared_cels}
+        kept_by_id = {id(wrap(el)): v for el, v in kept_cels.items()} if kept_cels else {}
+        if (
+            not _speaks_of_creative_commons_soup(soup, cleared_ids, kept_by_id)
+            or _says_in_words_soup(soup, cleared_ids, kept_by_id, find_normalized_license(journal_statements[0]))
+        ):
+            text = f"{text}\n{journal_statements[0]}"
+    return text
+
+
+def page_potential_license_text_from_soup(
+    soup,
+    keep_site_chrome=False,
+    ojs_page=False,
+    journal_footer=False,
+    drop_style=False,
+    dspace_cris=False,
+    dspace_angular=False,
+    _rb=None,
+):
+    """Soup-native equivalent of `page_potential_license_text`, avoiding `str(soup)` +
+    `lxml.html.fromstring` + XPaths + `etree.tostring`."""
+    from parseland_lib.fast_soup import _fast_decode_html_filtered
+    from parseland_lib.c_soup import _CSoupIndex
+    idx = soup._get_index()
+    if type(idx) is _CSoupIndex:
+        return _page_potential_license_text_c(
+            soup, idx, keep_site_chrome, ojs_page, journal_footer, drop_style, dspace_cris, dspace_angular, _rb
+        )
+    if not idx.by_tag:
+        return _drop_non_statements(str(soup), raw_norm=soup._raw_norm)
+
+    rb = _rb if _rb is not None else (soup.raw_bytes_if_safe() if soup._str_cache is None else None)
+    str_cache = soup._str_cache
+
+    journal_statements = [] if ojs_page or journal_footer else None
+    if keep_site_chrome:
+        section_removed, cleared_ids, kept_by_id, cleared_els = False, set(), {}, []
+    else:
+        section_removed, cleared_ids, kept_by_id, cleared_els = _clear_site_chrome_soup(
+            soup, idx, journal_statements, ojs=ojs_page
+        )
+
+    if drop_style:
+        for st_tag in idx.by_tag.get('style', ()):
+            sid = id(st_tag)
+            if sid not in cleared_ids:
+                cleared_ids.add(sid)
+                cleared_els.append(st_tag)
+                section_removed = True
+
+    # _keep_own_rightslink_licence
+    href_overrides = None
+    might_rl = (b'rightslink' in rb) if rb is not None else (
+        ('rightslink' in str_cache) if str_cache is not None else True
+    )
+    if might_rl:
+        dois = None
+        for link in idx.by_tag.get('a', ()):
+            if _is_under_cleared(link, cleared_ids, soup):
+                continue
+            href_raw = link.attrs.get('href')
+            if not href_raw or 'rightslink' not in href_raw:
+                continue
+            href = unquote(unquote(href_raw))
+            oa = _RIGHTSLINK_OA.search(href)
+            if not oa:
+                continue
+            if dois is None:
+                dois = set()
+                for meta in idx.by_tag.get('meta', ()):
+                    if _is_under_cleared(meta, cleared_ids, soup):
+                        continue
+                    ma = meta.attrs
+                    if (ma.get('name') or ma.get('property') or '').lower() in _DOI_META_NAMES:
+                        doi = _DOI_VALUE.match((ma.get('content') or '').strip())
+                        if doi:
+                            dois.add(doi.group(1).lower())
+            content_id = _RIGHTSLINK_CONTENT_ID.search(href)
+            own = content_id and content_id.group(1).lower() in dois
+            if href_overrides is None:
+                href_overrides = {}
+            href_overrides[id(link)] = 'rightslink ' + oa.group(0).replace('+', ' ') if own else 'rightslink'
+            section_removed = True
+
+    # _LICENSE_BAD_SECTIONS (using O(1) index lookups!)
+    def _clear_bad(el):
+        nonlocal section_removed
+        eid = id(el)
+        if eid not in cleared_ids:
+            cleared_ids.add(eid)
+            cleared_els.append(el)
+        if kept_by_id:
+            kept_by_id.pop(eid, None)
+        section_removed = True
+
+    # 1, 6, 7, 8: class substring checks on div / li
+    if idx.by_class:
+        cls_str = idx.class_names_str
+        has_div_bad = ('view-pnas-featured' in cls_str or 'component-table-of-contents' in cls_str)
+        has_li_bad = ('c-article-references__item' in cls_str or 'c-article-footnote--listed__item' in cls_str)
+        if has_div_bad or has_li_bad:
+            by_class = idx.by_class
+            for cls in by_class:
+                if has_div_bad and ('view-pnas-featured' in cls or 'component-table-of-contents' in cls):
+                    for t in by_class[cls]:
+                        if t.name == 'div' and not _is_under_cleared(t, cleared_ids, soup):
+                            _clear_bad(t)
+                if has_li_bad and ('c-article-references__item' in cls or 'c-article-footnote--listed__item' in cls):
+                    for t in by_class[cls]:
+                        if t.name == 'li' and not _is_under_cleared(t, cleared_ids, soup):
+                            _clear_bad(t)
+
+    # 2: meta[contains(@name, 'citation_reference')]
+    for meta in idx.by_tag.get('meta', ()):
+        mn = meta.attrs.get('name')
+        if mn and 'citation_reference' in mn and not _is_under_cleared(meta, cleared_ids, soup):
+            _clear_bad(meta)
+
+    # 3: script[contains(., 'creative-commons-badge')]
+    scripts_list = idx.by_tag.get('script', ())
+    if scripts_list:
+        might_ccb = (b'creative-commons-badge' in rb) if rb is not None else (
+            ('creative-commons-badge' in str_cache) if str_cache is not None else True
+        )
+        if might_ccb:
+            for script in scripts_list:
+                if not _is_under_cleared(script, cleared_ids, soup) and 'creative-commons-badge' in _script_text_soup(script):
+                    _clear_bad(script)
+
+    # 4: embargo div
+    if idx.by_class and ('media' in idx.class_names_str or 'license' in idx.class_names_str):
+        might_emb = (b'embargo' in rb and b'Accepted Manuscript' in rb) if rb is not None else (
+            ('embargo' in str_cache and 'Accepted Manuscript' in str_cache) if str_cache is not None else True
+        )
+        if might_emb:
+            seen_e = set()
+            by_class = idx.by_class
+            for cls in by_class:
+                if 'media' in cls or 'license' in cls:
+                    for t in by_class[cls]:
+                        tid = id(t)
+                        if tid in seen_e or t.name != 'div' or _is_under_cleared(t, cleared_ids, soup):
+                            continue
+                        seen_e.add(tid)
+                        raw_t = "".join(_itertext_soup(t, cleared_ids))
+                        if 'Accepted Manuscript' in raw_t and 'embargo' in raw_t:
+                            if 'subscription basis' in " ".join(raw_t.split()):
+                                _clear_bad(t)
+
+    # 5: open-source modal div
+    if idx.by_class and 'modal' in idx.class_names_str:
+        might_os = (b'open-source' in rb) if rb is not None else (
+            ('open-source' in str_cache) if str_cache is not None else True
+        )
+        if might_os:
+            seen_m = set()
+            by_class = idx.by_class
+            for cls in by_class:
+                if 'modal' in cls:
+                    for t in by_class[cls]:
+                        tid = id(t)
+                        if tid in seen_m or t.name != 'div' or _is_under_cleared(t, cleared_ids, soup):
+                            continue
+                        seen_m.add(tid)
+                        raw_t = "".join(_itertext_soup(t, cleared_ids))
+                        if 'open-source' in raw_t and 'uses the following open-source libraries' in " ".join(raw_t.split()):
+                            _clear_bad(t)
+
+    # _drop_code_comments_naming_a_license + optional DSpace-CRIS / DSpace 7 script stripping
+    script_overrides = None
+    has_comment_hint = bool(scripts_list) and (rb is None or (b'//' in rb and (b'ommons' in rb or b'omain' in rb)))
+    surviving_scripts = None
+    if scripts_list and (dspace_cris or dspace_angular or has_comment_hint):
+        surviving_scripts = []
+        for script in scripts_list:
+            if _is_under_cleared(script, cleared_ids, soup):
+                continue
+            text = _script_text_soup(script)
+            if not text:
+                continue
+            surviving_scripts.append((script, text))
+            changed_sc = False
+            if dspace_cris and 'oaire_licenseCondition' in text:
+                new_t = re.sub(_LICENCE_VOCABULARY, '', text)
+                if new_t != text:
+                    text = new_t
+                    changed_sc = True
+            if dspace_angular:
+                if '&q;' in text:
+                    new_t = re.sub(_I18N_LABEL, '', text)
+                    if new_t != text:
+                        text = new_t
+                        changed_sc = True
+                if '":' in text or '" :' in text:
+                    new_t = re.sub(_I18N_LABEL_PLAIN, '', text)
+                    if new_t != text:
+                        text = new_t
+                        changed_sc = True
+            if has_comment_hint and 'json' not in (script.attrs.get('type') or '').lower():
+                if '//' in text and ('ommons' in text or 'omain' in text):
+                    without, dropped = _LICENSE_IN_CODE_COMMENT.subn('\n', '\n' + text)
+                    if dropped:
+                        text = without[1:]
+                        changed_sc = True
+            if changed_sc:
+                if script_overrides is None:
+                    script_overrides = {}
+                script_overrides[id(script)] = text
+                section_removed = True
+
+    # Fast raw-bytes bypass: when the soup is unmutated, no rewrites/dspace/journal statements apply,
+    # and NONE of the cleared sections (or their tail text) contain any license/hybrid hint,
+    # decoding the original UTF-8 bytes avoids serializing the entire surviving DOM (~75% of triggered pages!).
+    if (
+        rb is not None
+        and str_cache is None
+        and soup._extract_ops == 0
+        and soup._pending_rem is None
+        and not soup._has_inserts
+        and not dspace_cris
+        and not dspace_angular
+        and not href_overrides
+        and not script_overrides
+        and not kept_by_id
+        and not journal_statements
+    ):
+        rn = soup.raw_norm_bytes_if_safe()
+        if (
+            rn is not None
+            and b"openaccessarticleheadercontainer" not in rn
+            and not any(h in rn for h in _RAW_ENTITY_SPLIT_HINTS)
+            and (not cleared_els or not _cleared_elements_have_hint(cleared_els, cleared_ids, soup))
+        ):
+            try:
+                raw_str = rb.decode("utf-8")
+            except UnicodeDecodeError:
+                raw_str = None
+            if raw_str is not None:
+                seed_utf8_cache(
+                    raw_str,
+                    rb,
+                    rn if (b"\xc4\xb0" not in rb and b"\xe2\x84\xaa" not in rb) else None,
+                )
+                return _drop_non_statements(raw_str, raw_norm=rn)
+
+    # Drop large hint-free <script> and <style> bodies so serialization/scanning stays compact
+    if surviving_scripts is None:
+        sc_iter = (
+            (sc, _script_text_soup(sc))
+            for sc in idx.by_tag.get('script', ())
+            if not _is_under_cleared(sc, cleared_ids, soup)
+        )
+    else:
+        sc_iter = surviving_scripts
+    for script, text in sc_iter:
+        if script_overrides and id(script) in script_overrides:
+            continue
+        if len(text) > 500 and "\u0130" not in text and "\u212a" not in text:
+            try:
+                bn_sc = text.encode("utf-8").translate(_TRANS_LOWER, b" -")
+            except UnicodeEncodeError:
+                bn_sc = None
+            if bn_sc is not None and not _bytes_might_have_license_or_hybrid(bn_sc, check_hybrid=True) and b"licence" not in bn_sc:
+                if script_overrides is None:
+                    script_overrides = {}
+                script_overrides[id(script)] = ""
+                section_removed = True
+
+    if not drop_style:
+        for st_tag in idx.by_tag.get('style', ()):
+            if _is_under_cleared(st_tag, cleared_ids, soup):
+                continue
+            text = _script_text_soup(st_tag)
+            if len(text) > 500 and "\u0130" not in text and "\u212a" not in text:
+                try:
+                    bn_st = text.encode("utf-8").translate(_TRANS_LOWER, b" -")
+                except UnicodeEncodeError:
+                    bn_st = None
+                if bn_st is not None and not _bytes_might_have_license_or_hybrid(bn_st, check_hybrid=True) and b"licence" not in bn_st:
+                    if script_overrides is None:
+                        script_overrides = {}
+                    script_overrides[id(st_tag)] = ""
+                    section_removed = True
+
+    if section_removed:
+        page = _fast_decode_html_filtered(soup, cleared_ids, kept_by_id, href_overrides, script_overrides)
+        if page is None:
+            return page_potential_license_text(
+                str(soup), keep_site_chrome=keep_site_chrome, ojs_page=ojs_page, journal_footer=journal_footer
+            )
+    else:
+        page = str(soup)
+
+    if dspace_cris and 'oaire_licenseCondition' in page:
+        page = re.sub(_LICENCE_VOCABULARY, '', page)
+    if dspace_angular and 'dspace-angular-state' in page:
+        if '&q;' in page:
+            page = re.sub(_I18N_LABEL, '', page)
+        if '":' in page or '" :' in page:
+            page = re.sub(_I18N_LABEL_PLAIN, '', page)
+
+    text = _drop_non_statements(page, raw_norm=soup._raw_norm)
+    if journal_statements and find_normalized_license(text) is None and (
+            not _speaks_of_creative_commons_soup(soup, cleared_ids, kept_by_id)
+            or _says_in_words_soup(soup, cleared_ids, kept_by_id, find_normalized_license(journal_statements[0]))):
+        text = f"{text}\n{journal_statements[0]}"
+    return text
+
+
+def license_search_text_from_soup(soup, resolved_url=None, ojs_page=False, journal_footer=False):
+    """Soup-native equivalent of `license_search_text(str(soup), ...)` that avoids serializing
+    `str(soup)` and re-parsing with lxml on the ~95%+ of pages that do not hit rare site-specific
+    JSON/script extractors."""
+    from parseland_lib.fast_soup import IndexedSoup
+    if type(soup) is not IndexedSoup or soup.is_xml:
+        return license_search_text(str(soup), resolved_url, ojs_page, journal_footer=journal_footer)
+
+    str_cache = soup._str_cache
+    rb = soup.raw_bytes_if_safe() if str_cache is None else None
+
+    def _has_ascii(b_needle, s_needle):
+        if rb is not None:
+            return b_needle in rb
+        if str_cache is not None:
+            return s_needle in str_cache
+        return True
+
+    # 1. ScienceDirect: fast check on <script> tags when '"openAccess"' or '\"openAccess\"' might exist
+    if (b'openAccess' in rb if rb is not None else ('openAccess' in str_cache if str_cache is not None else True)) and (
+        _has_ascii(b'"openAccess"', '"openAccess"') or _has_ascii(b'\\"openAccess\\"', '\\"openAccess\\"')
+    ):
+        idx = soup._get_index()
+        c_by_tag = getattr(idx, '_c_by_tag', None)
+        if c_by_tag is not None:
+            for sc in c_by_tag.get('script', ()):
+                st = sc.text
+                if st and ('"openAccess"' in st or '\\"openAccess\\"' in st):
+                    sd_res = sciencedirect_article_license_text(st)
+                    if sd_res is not None:
+                        return sd_res
+        else:
+            for sc in idx.by_tag.get('script', ()):
+                st = _script_text_soup(sc)
+                if st and ('"openAccess"' in st or '\\"openAccess\\"' in st):
+                    sd_res = sciencedirect_article_license_text(st)
+                    if sd_res is not None:
+                        return sd_res
+        # Fallback in case "openAccess" appeared outside <script>
+        sd_res = sciencedirect_article_license_text(str(soup))
+        if sd_res is not None:
+            return sd_res
+
+    # 2. WEKO3 rare pages: fall back to string path; DSpace-CRIS / DSpace 7 handled soup-natively
+    if _has_ascii(b'condition_setting', 'condition_setting'):
+        return license_search_text(str(soup), resolved_url, ojs_page, journal_footer=journal_footer)
+
+    dspace_cris = _has_ascii(b'oaire_licenseCondition', 'oaire_licenseCondition')
+    dspace_angular = _has_ascii(b'dspace-angular-state', 'dspace-angular-state')
+
+    # 3. IEEE Xplore
+    drop_style = False
+    if _has_ascii(b'xplGlobal.document.metadata=', 'xplGlobal.document.metadata='):
+        idx = soup._get_index()
+        ieee_open = None
+        c_by_tag = getattr(idx, '_c_by_tag', None)
+        sc_iter = ((sc.text for sc in c_by_tag.get('script', ())) if c_by_tag is not None
+                   else (_script_text_soup(sc) for sc in idx.by_tag.get('script', ())))
+        for st in sc_iter:
+            if st and _IEEE_METADATA in st:
+                start = st.find(_IEEE_METADATA)
+                flag = _IEEE_IS_OPEN_ACCESS.search(st, start)
+                if flag is not None:
+                    ieee_open = (flag.group(1) == 'true')
+                break
+        if ieee_open is None:
+            ieee_open = ieee_article_page(str(soup))
+        if ieee_open is False:
+            return ''
+        if ieee_open:
+            drop_style = True
+
+    # 4. Taylor & Francis book
+    if _has_ascii(b'q;license', 'q;license') and _has_ascii(b'taylorfrancis.com', 'taylorfrancis.com'):
+        tf_res = taylorfrancis_product_license_text(str(soup))
+        if tf_res is not None:
+            return tf_res
+
+    # 5. ACL Anthology
+    if resolved_url and _host_in(resolved_url, ('aclanthology.org',)):
+        acl_res = acl_anthology_license_text(str(soup), resolved_url)
+        if acl_res is not None:
+            return acl_res
+
+    # 6. eScholarship
+    if _has_ascii(b'index_digest', 'index_digest'):
+        es_res = escholarship_item_license_text(str(soup), resolved_url)
+        if es_res is not None:
+            return es_res
+
+    # 7. CGScholar
+    if _has_ascii(b'__NUXT_DATA__', '__NUXT_DATA__') and _has_ascii(b'licenseType', 'licenseType'):
+        cg_res = cgscholar_article_license_text(str(soup), resolved_url)
+        if cg_res is not None:
+            return cg_res
+
+    # 8. UNSWorks
+    if _has_ascii(b'&q;dc.', '&q;dc.') and (
+        _has_ascii(b'dspace/core/cache/server-object', _UNSWORKS_ITEM_STATE)
+        or (resolved_url and _host_in(resolved_url, _UNSWORKS_HOSTS))
+    ):
+        uw_res = unsworks_item_license_text(str(soup), resolved_url)
+        if uw_res is not None:
+            return uw_res
+
+    return page_potential_license_text_from_soup(
+        soup,
+        keep_site_chrome=site_license_covers_articles(resolved_url),
+        ojs_page=ojs_page,
+        journal_footer=journal_footer,
+        drop_style=drop_style,
+        dspace_cris=dspace_cris,
+        dspace_angular=dspace_angular,
+        _rb=rb,
+    )
 
 
 # DSpace-CRIS sites keep their Angular app config in the page's TransferState JSON (<script id="dspace-angular-state">,
@@ -1088,203 +3102,460 @@ def unsworks_item_license_text(page, resolved_url=None):
                     for value in re.findall(_DSPACE7_VALUE, field.group(1)))
 
 
+_BRONZE_URL_SNIPPET_PATTERNS = tuple(
+    (s, hint, re.compile(p, re.IGNORECASE | re.DOTALL))
+    for s, hint, p in (
+        ('sciencedirect.com/', b'open archive', '<div class="OpenAccessLabel">open archive</div>'),
+        ('sciencedirect.com/', b'pdf-download-label', r'<span[^>]*class="[^"]*pdf-download-label[^"]*"[^>]*>Download PDF</span>'),
+        ('sciencedirect.com/', b'-button-text', r'<span class="primary-cta-button-text|link-button-text">View\s*<strong>PDF</strong></span>'),
+        ('onlinelibrary.wiley.com', b'doi-access', '<div[^>]*class="doi-access"[^>]*>Free Access</div>'),
+        ('openedition.org', b'img-freemium', r'<span[^>]*id="img-freemium"[^>]*></span>'),
+        ('openedition.org', b'img-openaccess', r'<span[^>]*id="img-openaccess"[^>]*></span>'),
+        ('microbiologyresearch.org', b'accesstext', r'<span class="accesstext">(?:</span>)?Free'),
+        ('journals.lww.com', b'-article-indicators-free', r'<li[^>]*id="[^"]*-article-indicators-free"[^>]*>'),
+        ('ashpublications.org', b'icon-availability_free', r'<i[^>]*class="[^"]*icon-availability_free'),
+        ('academic.oup.com', b'icon-availability_free', r'<i[^>]*class="[^"]*icon-availability_free'),
+        ('publications.aap.org', b'icon-availability_free', r'<i[^>]*class="[^"]*icon-availability_free'),
+        ('degruyter.com/', b'free access', '<span>Free Access</span>'),
+        ('degruyter.com/', b'data-accessrestricted', 'data-accessrestricted="false"'),
+        ('practicalactionpublishing.com', b'open-access-icon', r'<img [^>]*class="open-access-icon"'),
+        ('iucnredlist.org', None, r'<title>'),
+    )
+)
+_BRONZE_NEJM_RE = re.compile('<meta content="yes" name="evt-free"', re.IGNORECASE | re.DOTALL)
+_BRONZE_ACCESS_ICON_RE = re.compile(r'<img[^>]*class="[^"]*accessIconLocation', re.IGNORECASE | re.DOTALL)
+_BRONZE_ELSEVIER_ARCHIVE_RE = re.compile(
+    r'<span[^>]*class="[^"]*article-header__access[^"]*"[^>]*>Open Archive</span>', re.IGNORECASE | re.DOTALL
+)
+_BRONZE_CITATION_PDF_RE = re.compile(
+    r'^https?://www\.sciencedirect\.com/science/article/pii/S[0-9X]+/pdf(?:ft)?\?md5=[0-9a-f]+.*[0-9x]+-main.pdf$',
+    re.IGNORECASE | re.DOTALL,
+)
+
+_HYBRID_URL_SNIPPET_PATTERNS = tuple(
+    (s, hint, re.compile(p, re.IGNORECASE | re.DOTALL))
+    for s, hint, p in (
+        ('projecteuclid.org/', b'open access', '<strong>Full-text: Open access</strong>'),
+        ('sciencedirect.com/', b'openaccesslabel', '<div class="OpenAccessLabel">open access</div>'),
+        ('journals.ametsoc.org/', b'access_free.gif', r'src="/templates/jsp/_style2/_ams/images/access_free\.gif"'),
+        ('apsjournals.apsnet.org', b'open-access-icon.png', r'src="/products/aps/releasedAssets/images/open-access-icon\.png"'),
+        ('psychiatriapolska.pl', b'is an open access journal:', 'is an Open Access journal:'),
+        ('journals.lww.com', b'ejp-indicator--free', '<span class="[^>]*ejp-indicator--free'),
+        ('journals.lww.com', b'icon-access-open.gif', r'<img[^>]*src="[^"]*/icon-access-open\.gif"[^>]*>'),
+        ('iospress.com', b'openaccess_icon.png', r'<img[^>]*src="[^"]*/img/openaccess_icon.png[^"]*"[^>]*>'),
+        ('rti.org/', b'open access', r'</svg>[^<]*Open Access[^<]*</span>'),
+        ('cambridge.org/', b'open-access', r'<span[^>]*class="open-access"[^>]*>Open access</span>'),
+    )
+)
+_BACKUP_HYBRID_URL_SNIPPET_PATTERNS = (
+    ('degruyter.com/', b'open access', re.compile('<span>Open Access</span>', re.IGNORECASE | re.DOTALL)),
+)
+_HYBRID_OXFORD_RE = re.compile("<i class='icon-availability_open'", re.IGNORECASE | re.DOTALL)
+_HYBRID_IEEE_OA_RE = re.compile(r'"isOpenAccess":true', re.IGNORECASE | re.DOTALL)
+_HYBRID_IEEE_FLAG_RE = re.compile(r'"openAccessFlag":"yes"', re.IGNORECASE | re.DOTALL)
+_HYBRID_RSC_RE = re.compile("/open_access_blue.png", re.IGNORECASE | re.DOTALL)
+_HYBRID_CUP_RE = re.compile('<span class="icon access open-access cursorDefault">', re.IGNORECASE | re.DOTALL)
+_HYBRID_WILEY_RE = re.compile(r'<div[^>]*class="doi-access"[^>]*>Open Access</div>', re.IGNORECASE | re.DOTALL)
+
+
+def _soup_has_tag_class(idx, tag_name, class_sub_lower, text_lower=None):
+    """Fast O(classes) DOM guard: True if any `<tag_name>` has a class containing
+    `class_sub_lower` (case-insensitive) and, if given, exact lowercase text `text_lower`."""
+    if not idx.by_class or class_sub_lower not in idx.class_names_lower:
+        return False
+    by_class = idx.by_class
+    for c in by_class:
+        if class_sub_lower in c.lower():
+            for t in by_class[c]:
+                if tag_name is None or t.name == tag_name:
+                    if text_lower is None or t.get_text().lower() == text_lower:
+                        return True
+    return False
+
+
+def _soup_match_tag_class(idx, tag_name, class_sub_lower, pattern, text_lower=None):
+    """Match `pattern` directly against serialized candidate tag(s) without `str(soup)`."""
+    if not idx.by_class or class_sub_lower not in idx.class_names_lower:
+        return False
+    seen = set()
+    by_class = idx.by_class
+    for c in by_class:
+        if class_sub_lower in c.lower():
+            for t in by_class[c]:
+                if tag_name is None or t.name == tag_name:
+                    tid = id(t)
+                    if tid in seen:
+                        continue
+                    seen.add(tid)
+                    if text_lower is not None and t.get_text().lower() != text_lower:
+                        continue
+                    if pattern.search(str(t)):
+                        return True
+    return False
+
+
+def _soup_has_tag_id(idx, tag_name, id_sub_lower):
+    if not idx.by_id or id_sub_lower not in idx.id_names_lower:
+        return False
+    by_id = idx.by_id
+    for idv in by_id:
+        if id_sub_lower in idv.lower():
+            for t in by_id[idv]:
+                if tag_name is None or t.name == tag_name:
+                    return True
+    return False
+
+
+def _soup_match_tag_id(idx, tag_name, id_sub_lower, pattern):
+    """Match `pattern` directly against serialized candidate tag(s) by id without `str(soup)`."""
+    if not idx.by_id or id_sub_lower not in idx.id_names_lower:
+        return False
+    by_id = idx.by_id
+    for idv in by_id:
+        if id_sub_lower in idv.lower():
+            for t in by_id[idv]:
+                if tag_name is None or t.name == tag_name:
+                    if pattern.search(str(t)):
+                        return True
+    return False
+
+
+def _bronze_dom_match(soup, hint, pattern):
+    """Direct per-tag match for `_BRONZE_URL_SNIPPET_PATTERNS` returning True/False, or None to fall back to `str(soup)`."""
+    idx = soup._get_index()
+    if hint == b'open archive':
+        return _soup_match_tag_class(idx, 'div', 'openaccesslabel', pattern, 'open archive')
+    if hint == b'pdf-download-label':
+        return _soup_match_tag_class(idx, 'span', 'pdf-download-label', pattern, 'download pdf')
+    if hint == b'-button-text':
+        return (
+            _soup_match_tag_class(idx, 'span', 'primary-cta-button-text', pattern)
+            or _soup_match_tag_class(idx, 'span', 'link-button-text', pattern)
+        )
+    if hint == b'doi-access':
+        return _soup_match_tag_class(idx, 'div', 'doi-access', pattern, 'free access')
+    if hint == b'img-freemium':
+        return _soup_match_tag_id(idx, 'span', 'img-freemium', pattern)
+    if hint == b'img-openaccess':
+        return _soup_match_tag_id(idx, 'span', 'img-openaccess', pattern)
+    if hint == b'icon-availability_free':
+        return _soup_match_tag_class(idx, 'i', 'icon-availability_free', pattern)
+    if hint == b'-article-indicators-free':
+        return _soup_match_tag_id(idx, 'li', '-article-indicators-free', pattern)
+    if hint == b'data-accessrestricted':
+        return bool(idx.by_attr_val.get(('data-accessrestricted', 'false')))
+    if hint == b'free access':
+        for sp in idx.by_tag.get('span', ()):
+            if not sp.attrs and sp.get_text().lower() == 'free access':
+                if pattern.search(str(sp)):
+                    return True
+        return False
+    if hint == b'open-access-icon':
+        return _soup_match_tag_class(idx, 'img', 'open-access-icon', pattern)
+    if hint is None:
+        return any(pattern.search(str(t)) for t in idx.by_tag.get('title', ()))
+    return None
+
+
+def _hybrid_dom_match(soup, hint, pattern):
+    """Direct per-tag match for `_HYBRID_URL_SNIPPET_PATTERNS` returning True/False, or None to fall back to `str(soup)`."""
+    idx = soup._get_index()
+    if hint == b'openaccesslabel':
+        return _soup_match_tag_class(idx, 'div', 'openaccesslabel', pattern, 'open access')
+    if hint == b'ejp-indicator--free':
+        return _soup_match_tag_class(idx, 'span', 'ejp-indicator--free', pattern)
+    if hint == b'open-access':
+        return _soup_match_tag_class(idx, 'span', 'open-access', pattern, 'open access')
+    if hint == b'icon-access-open.gif':
+        for img in idx.by_tag.get('img', ()):
+            src = img.attrs.get('src')
+            if src and 'icon-access-open.gif' in src.lower() and pattern.search(str(img)):
+                return True
+        return False
+    if hint == b'openaccess_icon.png':
+        for img in idx.by_tag.get('img', ()):
+            src = img.attrs.get('src')
+            if src and 'openaccess_icon.png' in src.lower() and pattern.search(str(img)):
+                return True
+        return False
+    return None
+
+
 def detect_bronze(soup, resolved_url):
+    from parseland_lib.fast_soup import IndexedSoup
     from parseland_lib.publisher.parsers.nejm import NewEnglandJournalOfMedicine
     from parseland_lib.publisher.parsers.elsevier_bv import ElsevierBV
-    page = str(soup)
+    is_indexed = type(soup) is IndexedSoup
+    page = soup._str_cache if is_indexed else None
+
+    def _get_page():
+        nonlocal page
+        if page is None:
+            page = str(soup)
+        return page
+
+    def _might_have(hint):
+        if page is not None or not is_indexed or hint is None:
+            return True
+        return soup.raw_might_contain_ci(hint)
+
     open_version_string = None
-    bronze_url_snippet_patterns = [
-        ('sciencedirect.com/',
-         '<div class="OpenAccessLabel">open archive</div>'),
-        ('sciencedirect.com/',
-         r'<span[^>]*class="[^"]*pdf-download-label[^"]*"[^>]*>Download PDF</span>'),
-        ('sciencedirect.com/',
-         r'<span class="primary-cta-button-text|link-button-text">View\s*<strong>PDF</strong></span>'),
-        ('onlinelibrary.wiley.com',
-         '<div[^>]*class="doi-access"[^>]*>Free Access</div>'),
-        ('openedition.org', r'<span[^>]*id="img-freemium"[^>]*></span>'),
-        ('openedition.org', r'<span[^>]*id="img-openaccess"[^>]*></span>'),
-        # landing page html is invalid: <span class="accesstext"></span>Free</span>
-        ('microbiologyresearch.org',
-         r'<span class="accesstext">(?:</span>)?Free'),
-        ('journals.lww.com',
-         r'<li[^>]*id="[^"]*-article-indicators-free"[^>]*>'),
-        ('ashpublications.org', r'<i[^>]*class="[^"]*icon-availability_free'),
-        ('academic.oup.com', r'<i[^>]*class="[^"]*icon-availability_free'),
-        ('publications.aap.org', r'<i[^>]*class="[^"]*icon-availability_free'),
-        ('degruyter.com/', '<span>Free Access</span>'),
-        ('degruyter.com/', 'data-accessrestricted="false"'),
-        (
-        'practicalactionpublishing.com', r'<img [^>]*class="open-access-icon"'),
-        ("iucnredlist.org", r'<title>'),
-    ]
+    resolved_lower = resolved_url.lower()
+    for url_snippet, hint, pattern in _BRONZE_URL_SNIPPET_PATTERNS:
+        if url_snippet in resolved_lower:
+            if page is None and is_indexed:
+                dm = _bronze_dom_match(soup, hint, pattern)
+                if dm is True:
+                    open_version_string = "open (via free article)"
+                    break
+                if dm is False:
+                    continue
+            if _might_have(hint) and pattern.search(_get_page()):
+                open_version_string = "open (via free article)"
+                break
 
-    for (url_snippet, pattern) in bronze_url_snippet_patterns:
-        if url_snippet in resolved_url.lower() and re.findall(pattern,
-                                                                   page,
-                                                                   re.IGNORECASE | re.DOTALL):
-            open_version_string = "open (via free article)"
+    if not open_version_string:
+        if NewEnglandJournalOfMedicine(soup).is_publisher_specific_parser():
+            if page is None and is_indexed:
+                matched_nejm = any(
+                    _BRONZE_NEJM_RE.search(str(m))
+                    for m in soup._get_index().by_attr_val.get(('name', 'evt-free'), ())
+                    if m.name == 'meta'
+                )
+            else:
+                matched_nejm = _might_have(b'evt-free') and bool(_BRONZE_NEJM_RE.search(_get_page()))
+            if matched_nejm:
+                open_version_string = "open (via free article)"
+        else:
+            dc_pubs = soup.find_all('meta', {'name': 'dc.Publisher'})
+            if dc_pubs:
+                # Check if any dc.Publisher is UChicago (or has None content, preserving lambda error behavior)
+                uchicago_possible = False
+                for m in dc_pubs:
+                    c = m.get('content')
+                    if c is None or 'university of chicago press' in c.lower():
+                        uchicago_possible = True
+                        break
+                if uchicago_possible:
+                    if page is None and is_indexed:
+                        matched_icon = _soup_match_tag_class(soup._get_index(), 'img', 'accessiconlocation', _BRONZE_ACCESS_ICON_RE)
+                    else:
+                        matched_icon = _might_have(b'accessiconlocation') and bool(_BRONZE_ACCESS_ICON_RE.search(_get_page()))
+                    if matched_icon and soup.find('meta', {'name': 'dc.Publisher', 'content': lambda x: 'university of chicago press' in x.lower()}):
+                        open_version_string = "open (via free article)"
+            if not open_version_string and ElsevierBV(soup).is_publisher_specific_parser():
+                if page is None and is_indexed:
+                    matched_ea = _soup_match_tag_class(soup._get_index(), 'span', 'article-header__access', _BRONZE_ELSEVIER_ARCHIVE_RE, 'open archive')
+                else:
+                    matched_ea = _might_have(b'article-header__access') and bool(_BRONZE_ELSEVIER_ARCHIVE_RE.search(_get_page()))
+                if matched_ea:
+                    open_version_string = "open (via free article)"
 
-    bronze_publisher_patterns = [
-        (NewEnglandJournalOfMedicine(soup).is_publisher_specific_parser,
-         '<meta content="yes" name="evt-free"'),
-        (lambda: soup.find('meta', {'name': 'dc.Publisher', 'content': lambda x: 'university of chicago press' in x.lower()}),
-         r'<img[^>]*class="[^"]*accessIconLocation'),
-        (ElsevierBV(soup).is_publisher_specific_parser,
-         r'<span[^>]*class="[^"]*article-header__access[^"]*"[^>]*>Open Archive</span>'),
-    ]
+    if not open_version_string:
+        citation_pdf_link = get_pdf_in_meta(page, soup=soup)
 
-    for (publisher_func, pattern) in bronze_publisher_patterns:
-        if publisher_func() and re.findall(pattern, page, re.IGNORECASE | re.DOTALL):
-            open_version_string = "open (via free article)"
-
-    # bronze_journal_patterns = [
-    #     ('1352-2310', r'<span[^>]*>Download PDF</span>'),
-    # ]
-
-    # for (issn_l, pattern) in bronze_journal_patterns:
-    #     if self.issn_l == issn_l and re.findall(pattern, page,
-    #                                             re.IGNORECASE | re.DOTALL):
-    #         self.scraped_open_metadata_url = metadata_url
-    #         self.open_version_source_string = "open (via free article)"
-
-    bronze_citation_pdf_patterns = [
-        r'^https?://www\.sciencedirect\.com/science/article/pii/S[0-9X]+/pdf(?:ft)?\?md5=[0-9a-f]+.*[0-9x]+-main.pdf$'
-    ]
-
-    citation_pdf_link = get_pdf_in_meta(page)
-
-    if citation_pdf_link and citation_pdf_link.href:
-        for pattern in bronze_citation_pdf_patterns:
-            if re.findall(pattern, citation_pdf_link.href,
-                          re.IGNORECASE | re.DOTALL):
+        if citation_pdf_link and citation_pdf_link.href:
+            if _BRONZE_CITATION_PDF_RE.search(citation_pdf_link.href):
                 open_version_string = "open (via free article)"
 
     return open_version_string
 
 
 def detect_hybrid(soup, license_search_substr, resolved_url):
+    from parseland_lib.fast_soup import IndexedSoup
     from parseland_lib.publisher.parsers.cup import CUP
     from parseland_lib.publisher.parsers.ieee import IEEE
     from parseland_lib.publisher.parsers.oxford import Oxford
     from parseland_lib.publisher.parsers.rsc import RSC
     from parseland_lib.publisher.parsers.wiley import Wiley
 
-    page = str(soup)
+    is_indexed = type(soup) is IndexedSoup
+    page = soup._str_cache if is_indexed else None
+
+    def _get_page():
+        nonlocal page
+        if page is None:
+            page = str(soup)
+        return page
+
+    def _might_have(hint):
+        if page is not None or not is_indexed or hint is None:
+            return True
+        return soup.raw_might_contain_ci(hint)
+
     open_version_string, license = None, None
-    hybrid_url_snippet_patterns = [
-        ('projecteuclid.org/', '<strong>Full-text: Open access</strong>'),
-        (
-        'sciencedirect.com/', '<div class="OpenAccessLabel">open access</div>'),
-        ('journals.ametsoc.org/',
-         r'src="/templates/jsp/_style2/_ams/images/access_free\.gif"'),
-        ('apsjournals.apsnet.org',
-         r'src="/products/aps/releasedAssets/images/open-access-icon\.png"'),
-        ('psychiatriapolska.pl', 'is an Open Access journal:'),
-        ('journals.lww.com', '<span class="[^>]*ejp-indicator--free'),
-        ('journals.lww.com',
-         r'<img[^>]*src="[^"]*/icon-access-open\.gif"[^>]*>'),
-        ('iospress.com',
-         r'<img[^>]*src="[^"]*/img/openaccess_icon.png[^"]*"[^>]*>'),
-        ('rti.org/', r'</svg>[^<]*Open Access[^<]*</span>'),
-        ('cambridge.org/',
-         r'<span[^>]*class="open-access"[^>]*>Open access</span>'),
-    ]
-
-    for (url_snippet, pattern) in hybrid_url_snippet_patterns:
-        if url_snippet in resolved_url.lower() and re.findall(pattern,
-                                                                   page,
-                                                                   re.IGNORECASE | re.DOTALL):
-            open_version_string = "open (via page says Open Access)"
-            license = "unspecified-oa"
-
-    backup_hybrid_url_snippet_patterns = [
-        ('degruyter.com/', '<span>Open Access</span>'),
-    ]
+    resolved_lower = resolved_url.lower()
+    for url_snippet, hint, pattern in _HYBRID_URL_SNIPPET_PATTERNS:
+        if url_snippet in resolved_lower:
+            if page is None and is_indexed:
+                dm = _hybrid_dom_match(soup, hint, pattern)
+                if dm is True:
+                    open_version_string = "open (via page says Open Access)"
+                    license = "unspecified-oa"
+                    break
+                if dm is False:
+                    continue
+            if _might_have(hint) and pattern.search(_get_page()):
+                open_version_string = "open (via page says Open Access)"
+                license = "unspecified-oa"
+                break
 
     # should probably defer to scraped license for all publishers, but don't want to rock the boat yet
     if not license:
-        for (url_snippet, pattern) in backup_hybrid_url_snippet_patterns:
-            if url_snippet in resolved_url.lower() and re.findall(pattern,
-                                                                       page,
-                                                                       re.IGNORECASE | re.DOTALL):
-                open_version_string = "open (via page says Open Access)"
-                license = "unspecified-oa"
+        for url_snippet, hint, pattern in _BACKUP_HYBRID_URL_SNIPPET_PATTERNS:
+            if url_snippet in resolved_lower:
+                if page is None and is_indexed:
+                    matched_bk = any(
+                        not sp.attrs and sp.get_text().lower() == 'open access' and pattern.search(str(sp))
+                        for sp in soup._get_index().by_tag.get('span', ())
+                    )
+                else:
+                    matched_bk = _might_have(hint) and bool(pattern.search(_get_page()))
+                if matched_bk:
+                    open_version_string = "open (via page says Open Access)"
+                    license = "unspecified-oa"
+                    break
 
-    # # try the license tab on T&F pages
-    # # https://www.tandfonline.com/doi/full/10.1080/03057240.2018.1471391
-    # # https://www.tandfonline.com/action/showCopyRight?doi=10.1080%2F03057240.2018.1471391
-    # if not self.scraped_license:
-    #     if url_match := re.match(
-    #             r'^https?://(?:www\.)?tandfonline\.com/doi/full/(10\..+)',
-    #             self.resolved_url, re.IGNORECASE):
-    #         license_tab_url = 'https://www.tandfonline.com/action/showCopyRight?doi={doi}'.format(
-    #             doi=url_match.group(1))
-    #         logger.info(
-    #             f'looking for license tab {license_tab_url} on T&F landing page {self.resolved_url}')
-    #         license_tab_response = http_get(
-    #             license_tab_url, stream=True, publisher=self.publisher,
-    #             session_id=self.session_id, ask_slowly=self.ask_slowly,
-    #             cookies=self.r.cookies
-    #         )
-    #
-    #         if license_tab_response.status_code == 200:
-    #             license_tab_text = license_tab_response.text_small()
-    #             if license_tab_license := find_normalized_license(
-    #                     page_potential_license_text(license_tab_text)):
-    #                 self.scraped_license = license_tab_license
-    #                 logger.info(
-    #                     f'found license {self.scraped_license} on license tab')
+    # Oxford.is_publisher_specific_parser() raises UnusualTrafficError on blocked pages; keep calling it unconditionally.
+    is_oxford = Oxford(soup).is_publisher_specific_parser()
+    if not license:
+        matched_pub = False
+        if _might_have(b"/accessoa.png") and _ACCESS_OA_RE.search(_get_page()):
+            matched_pub = True
+        elif is_oxford and (
+            _soup_match_tag_class(soup._get_index(), 'i', 'icon-availability_open', _HYBRID_OXFORD_RE)
+            if (page is None and is_indexed)
+            else (_might_have(b"icon-availability_open") and bool(_HYBRID_OXFORD_RE.search(_get_page())))
+        ):
+            matched_pub = True
+        elif IEEE(soup).is_publisher_specific_parser() and (
+            (_might_have(b"isopenaccess") and _HYBRID_IEEE_OA_RE.search(_get_page()))
+            or (_might_have(b"openaccessflag") and _HYBRID_IEEE_FLAG_RE.search(_get_page()))
+        ):
+            matched_pub = True
+        elif RSC(soup).is_publisher_specific_parser() and _might_have(b"/open_access_blue.png") and _HYBRID_RSC_RE.search(_get_page()):
+            matched_pub = True
+        elif CUP(soup).is_publisher_specific_parser() and (
+            _soup_match_tag_class(soup._get_index(), 'span', 'cursordefault', _HYBRID_CUP_RE)
+            if (page is None and is_indexed)
+            else (_might_have(b"cursordefault") and bool(_HYBRID_CUP_RE.search(_get_page())))
+        ):
+            matched_pub = True
+        elif Wiley(soup).is_publisher_specific_parser() and (
+            _soup_match_tag_class(soup._get_index(), 'div', 'doi-access', _HYBRID_WILEY_RE, 'open access')
+            if (page is None and is_indexed)
+            else (_might_have(b"doi-access") and bool(_HYBRID_WILEY_RE.search(_get_page())))
+        ):
+            matched_pub = True
 
-    hybrid_publisher_patterns = [
-        # Informa UK Limited? Always returning true for now
-        (lambda: True, "/accessOA.png"),
-        (Oxford(soup).is_publisher_specific_parser, "<i class='icon-availability_open'"),
-        (IEEE(soup).is_publisher_specific_parser,
-         r'"isOpenAccess":true'),
-        (IEEE(soup).is_publisher_specific_parser,
-         r'"openAccessFlag":"yes"'),
-        (RSC(soup).is_publisher_specific_parser, "/open_access_blue.png"),
-        (CUP(soup).is_publisher_specific_parser,
-         '<span class="icon access open-access cursorDefault">'),
-        (Wiley(soup).is_publisher_specific_parser, r'<div[^>]*class="doi-access"[^>]*>Open Access</div>'),
-    ]
-
-    for (publisher_func, pattern) in hybrid_publisher_patterns:
-        if publisher_func() and re.findall(pattern, page,
-                                                            re.IGNORECASE | re.DOTALL):
+        if matched_pub:
             open_version_string = "open (via page says Open Access)"
             license = "unspecified-oa"
 
     # Look for more license-like patterns that make this a hybrid location.
     # Extract the specific license if present.
 
-    license_patterns = [
-        r"(creativecommons.org/licenses/[a-z\-]+)",
-        "distributed under the terms (.*) which permits",
-        "This is an open access article under the terms (.*) which permits",
-        "This is an open-access article distributed under the terms (.*), where it is permissible",
-        "This is an open access article published under (.*) which permits",
-        '<div class="openAccess-articleHeaderContainer(.*?)</div>',
-        r'this article is published under the creative commons (.*) licence',
-        r'This work is licensed under a Creative Commons (.*), which permits ',
-    ]
-
-
-    if trust_publisher_license(resolved_url):
-        for pattern in license_patterns:
-            matches = re.findall(pattern, license_search_substr, re.IGNORECASE)
-            if matches:
-                normalized_license = find_normalized_license(matches[0])
-                license = normalized_license or 'unspecified-oa'
-                if normalized_license:
-                    open_version_string = 'open (via page says license)'
-                else:
-                    open_version_string = 'open (via page says Open Access)'
+    if license_search_substr and trust_publisher_license(resolved_url):
+        use_bytes = ("\u0130" not in license_search_substr and "\u212a" not in license_search_substr)
+        if use_bytes:
+            lss_b = encode_utf8_lower_cached(license_search_substr)
+            if lss_b is None:
+                use_bytes = False
+        if use_bytes:
+            p0, p1, p2, p3, p4, p5, p6, p7 = _HYBRID_LICENSE_PATTERNS
+            has_wp = None
+            # 0: creativecommons.org/licenses/
+            if b"creativecommons.org/licenses/" in lss_b:
+                m = p0[4].search(license_search_substr)
+                if m:
+                    normalized_license = find_normalized_license(m.group(1))
+                    license = normalized_license or 'unspecified-oa'
+                    open_version_string = 'open (via page says license)' if normalized_license else 'open (via page says Open Access)'
+            # 1, 2: which permits
+            if b"which permits" in lss_b:
+                has_wp = True
+                for pat_t in (p1, p2):
+                    if pat_t[1] in lss_b:
+                        m = pat_t[4].search(license_search_substr)
+                        if m:
+                            normalized_license = find_normalized_license(m.group(1))
+                            license = normalized_license or 'unspecified-oa'
+                            open_version_string = 'open (via page says license)' if normalized_license else 'open (via page says Open Access)'
+            else:
+                has_wp = False
+            # 3: where it is permissible
+            if p3[0] in lss_b and p3[1] in lss_b:
+                m = p3[4].search(license_search_substr)
+                if m:
+                    normalized_license = find_normalized_license(m.group(1))
+                    license = normalized_license or 'unspecified-oa'
+                    open_version_string = 'open (via page says license)' if normalized_license else 'open (via page says Open Access)'
+            # 4: which permits
+            if has_wp and p4[1] in lss_b:
+                m = p4[4].search(license_search_substr)
+                if m:
+                    normalized_license = find_normalized_license(m.group(1))
+                    license = normalized_license or 'unspecified-oa'
+                    open_version_string = 'open (via page says license)' if normalized_license else 'open (via page says Open Access)'
+            # 5: openaccess-articleheadercontainer
+            if p5[0] in lss_b and p5[1] in lss_b:
+                m = p5[4].search(license_search_substr)
+                if m:
+                    normalized_license = find_normalized_license(m.group(1))
+                    license = normalized_license or 'unspecified-oa'
+                    open_version_string = 'open (via page says license)' if normalized_license else 'open (via page says Open Access)'
+            # 6: this article is published under the creative commons ... licence
+            if p6[0] in lss_b and p6[1] in lss_b:
+                m = p6[4].search(license_search_substr)
+                if m:
+                    normalized_license = find_normalized_license(m.group(1))
+                    license = normalized_license or 'unspecified-oa'
+                    open_version_string = 'open (via page says license)' if normalized_license else 'open (via page says Open Access)'
+            # 7: , which permits 
+            if has_wp and p7[0] in lss_b and p7[1] in lss_b:
+                m = p7[4].search(license_search_substr)
+                if m:
+                    normalized_license = find_normalized_license(m.group(1))
+                    license = normalized_license or 'unspecified-oa'
+                    open_version_string = 'open (via page says license)' if normalized_license else 'open (via page says Open Access)'
+        else:
+            lss_lower = license_search_substr.lower()
+            for _r1b, _r2b, req1, req2, pattern in _HYBRID_LICENSE_PATTERNS:
+                if req1 in lss_lower and req2 in lss_lower:
+                    m = pattern.search(license_search_substr)
+                    if m:
+                        normalized_license = find_normalized_license(m.group(1))
+                        license = normalized_license or 'unspecified-oa'
+                        if normalized_license:
+                            open_version_string = 'open (via page says license)'
+                        else:
+                            open_version_string = 'open (via page says Open Access)'
 
     return open_version_string, license
 
 def detect_sd_author_manuscript(soup):
+    from parseland_lib.fast_soup import IndexedSoup
+    if type(soup) is IndexedSoup:
+        mp = soup._get_index().manuscript_parents
+        if not mp:
+            return None
+        seen = set()
+        for t in mp:
+            cur = t
+            while cur is not None and cur is not soup:
+                cid = id(cur)
+                if cid in seen:
+                    break
+                seen.add(cid)
+                txt = cur.get_text()
+                if txt == 'View Open Manuscript':
+                    return 'open (author manuscript)'
+                if len(txt) > 20:
+                    break
+                cur = cur.parent
+        return None
+    if 'View Open Manuscript' not in soup.get_text():
+        return None
     if bool(soup.find(lambda tag: tag.text == 'View Open Manuscript')):
         return 'open (author manuscript)'
 

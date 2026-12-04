@@ -13,6 +13,7 @@ import copy
 import re
 from urllib.parse import unquote
 
+from parseland_lib.fast_soup import IndexedSoup
 from parseland_lib.publisher.parsers.generic import GenericPublisherParser
 from parseland_lib.publisher.parsers.parser import PublisherParser
 
@@ -50,6 +51,17 @@ class KoreaMedXMLink(PublisherParser):
         byline author link, a JATS reference item. A page with none of them can match no claim selector, so it is
         turned away without running them (three CSS-selector walks cost about 2 ms a page; this pass about 0.2)."""
         if self._marks is None:
+            if type(self.soup) is IndexedSoup:
+                idx = self.soup._get_index()
+                viewer = self.soup.raw_might_contain("ViewNLM_m") and any(
+                    "ViewNLM_m" in (el.get("href") or "") for el in idx.by_tag.get("link", ())
+                )
+                author = self.soup.raw_might_contain("search_result.php?term=author") and any(
+                    "search_result.php?term=author&" in (el.get("href") or "") for el in idx.by_tag.get("a", ())
+                )
+                ref = any(el.name == "li" for el in idx.by_attr_val.get(("name", "jats-ref-pub"), ()))
+                self._marks = (viewer, author, ref)
+                return self._marks
             viewer = author = ref = False
             for el in self.soup.descendants:
                 name = el.name  # None on text and comments
@@ -70,11 +82,21 @@ class KoreaMedXMLink(PublisherParser):
 
     def _synapse_viewer(self):
         if self._synapse is None:
+            if type(self.soup) is IndexedSoup:
+                bc = self.soup._get_index().by_class
+                if "capture-id" not in bc or "abody" not in bc:
+                    self._synapse = False
+                    return False
             self._synapse = self._page_marks()[0] and bool(self.soup.select_one("div.abody span.capture-id"))
         return self._synapse
 
     def _jats_view(self):
         if self._jats is None:
+            if type(self.soup) is IndexedSoup:
+                bc = self.soup._get_index().by_class
+                if "author_layer" not in bc and "ref_layer" not in bc:
+                    self._jats = False
+                    return False
             marks = self._page_marks()
             self._jats = (marks[1] or marks[2]) and bool(self.soup.select_one(
                 'div.author_layer a[href*="search_result.php?term=author&"], '

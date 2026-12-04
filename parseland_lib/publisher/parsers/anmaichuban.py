@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 
 from bs4 import Comment, NavigableString, Tag
 
+from parseland_lib.fast_soup import IndexedSoup
 from parseland_lib.publisher.parsers.parser import PublisherParser
 
 HOSTS = {"www.anmaichuban.com", "anmaichuban.com"}
@@ -58,9 +59,17 @@ class Anmaichuban(PublisherParser):
     parser_name = "anmaichuban"
 
     def is_publisher_specific_parser(self):
-        for link in self.soup.find_all("link", href=True):
+        links = (
+            self.soup._get_index().by_tag.get("link", ())
+            if type(self.soup) is IndexedSoup
+            else self.soup.find_all("link", href=True)
+        )
+        for link in links:
+            href = link.attrs.get("href")
+            if not href or "anmaichuban.com" not in href.lower():
+                continue
             try:
-                if urlsplit(link["href"].strip()).netloc.lower() in HOSTS:
+                if urlsplit(href.strip()).netloc.lower() in HOSTS:
                     return True
             except ValueError:
                 continue

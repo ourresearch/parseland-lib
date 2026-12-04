@@ -1,7 +1,97 @@
 import re
 
+from bs4 import CData, NavigableString, Tag
+
+from parseland_lib.fast_soup import IndexedSoup
 from parseland_lib.publisher.parsers.parser import PublisherParser
 from parseland_lib.publisher.parsers.utils import is_h_tag, remove_parents
+
+_SPECIAL_STR_CONTAINER_TAGS = frozenset(("script", "style", "template", "rt", "rp"))
+
+
+def _deepest_corresponding_author_tags(root):
+    """Equivalent to `remove_parents(root.find_all(lambda t: 'corresponding author' in t.text.lower()))`
+    in a single O(N) bottom-up pass without quadratic `.text` recomputation."""
+    if type(root) is IndexedSoup:
+        if not root.raw_might_contain_ci(b"corresponding"):
+            return []
+        if root._c_mode and root._c_root is not None:
+            out = []
+            _special = _SPECIAL_STR_CONTAINER_TAGS
+            _str = str
+            wrap = root._wrap_c
+            c_root = root._c_root
+
+            def walk_c(el):
+                parts = []
+                child_matched = False
+                t = el.text
+                if t:
+                    parts.append(t)
+                for ch in el:
+                    ct = ch.tag
+                    if type(ct) is _str:
+                        if ct in _special:
+                            st = ch.text or ""
+                            if st and "corresponding author" in st.lower():
+                                out.append(wrap(ch))
+                                child_matched = True
+                        else:
+                            m, sub_txt = walk_c(ch)
+                            if m:
+                                child_matched = True
+                            elif not child_matched and sub_txt:
+                                parts.append(sub_txt)
+                    tl = ch.tail
+                    if not child_matched and tl:
+                        parts.append(tl)
+                if child_matched:
+                    return True, ""
+                txt = "".join(parts) if parts else ""
+                if txt and "corresponding author" in txt.lower():
+                    out.append(wrap(el))
+                    return True, ""
+                return False, txt
+
+            walk_c(c_root)
+            return out
+    out = []
+    _Tag = Tag
+    _NavStr = NavigableString
+    _CData = CData
+    _special = _SPECIAL_STR_CONTAINER_TAGS
+
+    def walk(node):
+        parts = []
+        child_matched = False
+        nch = node._ch
+        if nch is None:
+            nch = node.contents
+        for c in nch:
+            tc = type(c)
+            if tc is _Tag or isinstance(c, _Tag):
+                if c.name in _special:
+                    if "corresponding author" in c.text.lower():
+                        out.append(c)
+                        child_matched = True
+                else:
+                    m, sub_txt = walk(c)
+                    if m:
+                        child_matched = True
+                    elif not child_matched and sub_txt:
+                        parts.append(sub_txt)
+            elif not child_matched and (tc is str or tc is _NavStr or tc is _CData):
+                parts.append(c)
+        if child_matched:
+            return True, ""
+        txt = "".join(parts) if parts else ""
+        if node is not root and txt and "corresponding author" in txt.lower():
+            out.append(node)
+            return True, ""
+        return False, txt
+
+    walk(root)
+    return out
 
 
 class Sage(PublisherParser):
@@ -22,7 +112,7 @@ class Sage(PublisherParser):
                     self._parse_sage_knowledge_authors()])
 
     def parse_abstract(self):
-        if abs_header := self.soup.find(lambda tag: is_h_tag(tag) and tag.text.strip().lower() == 'abstract'):
+        if abs_header := next((t for t in self.soup.find_all(('h1', 'h2', 'h3', 'h4', 'h5', 'h6')) if t.text.strip().lower() == 'abstract'), None):
             if abs_tags := abs_header.find_next_siblings(
                     lambda tag: len(tag.text) > 100):
                 return '\n'.join([abs_tag.text.strip() for abs_tag in abs_tags])
@@ -101,9 +191,12 @@ class Sage(PublisherParser):
             authors.append({'name': name, 'affiliations': affiliations,
                             'is_corresponding': is_corresponding})
 
-        corresponding_tags = self.soup.find_all(
-            lambda tag: 'corresponding author' in tag.text.lower())
-        corresponding_tags = remove_parents(corresponding_tags)
+        try:
+            corresponding_tags = _deepest_corresponding_author_tags(self.soup)
+        except RecursionError:
+            corresponding_tags = self.soup.find_all(
+                lambda tag: 'corresponding author' in tag.text.lower())
+            corresponding_tags = remove_parents(corresponding_tags)
         corresponding_text = '\n'.join([tag.text for tag in corresponding_tags])
         if corresponding_text:
             for author in authors:

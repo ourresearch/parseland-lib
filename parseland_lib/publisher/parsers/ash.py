@@ -26,7 +26,7 @@ class AmericanSocietyOfHematology(PublisherParser):
         return authors
 
     def parse_abstract(self):
-        if abs_heading := self.soup.find(lambda tag: is_h_tag(tag) and tag.text.lower() == 'abstract'):
+        if abs_heading := next((t for t in self.soup.find_all(('h1', 'h2', 'h3', 'h4', 'h5', 'h6')) if t.text.lower() == 'abstract'), None):
             if abs_tag := abs_heading.find_next_sibling('div'):
                 return abs_tag.text
 

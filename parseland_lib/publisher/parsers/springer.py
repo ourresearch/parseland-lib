@@ -4,7 +4,19 @@ from collections import defaultdict
 from unicodedata import combining, normalize
 
 from parseland_lib.elements import Author, Affiliation, AuthorAffiliations
+from parseland_lib.fast_soup import IndexedSoup
 from parseland_lib.publisher.parsers.parser import PublisherParser
+
+
+def _text_prefix_lower(tag, limit=30):
+    chunks = []
+    n = 0
+    for s in tag._all_strings():
+        chunks.append(s)
+        n += len(s)
+        if n >= limit + 5:
+            break
+    return "".join(chunks).lower()[:limit]
 
 
 class Springer(PublisherParser):
@@ -85,32 +97,19 @@ class Springer(PublisherParser):
 
         return substrings
 
-    @staticmethod
-    def _is_author_suffix_token(value):
-        compact = re.sub(r'[^A-Za-z]', '', value or '').upper()
-        return compact in {
-            'BA',
-            'BS',
-            'BSC',
-            'DDS',
-            'DMD',
-            'DPHIL',
-            'FBA',
-            'FACP',
-            'FRS',
-            'FRCPC',
-            'FRCP',
-            'FRCPCH',
-            'FRCS',
-            'MA',
-            'MBA',
-            'MBBS',
-            'MD',
-            'MPH',
-            'MSC',
-            'PHD',
-            'RN',
-        }
+    _NON_ASCII_ALPHA_RE = re.compile(r'[^A-Za-z]')
+    _AUTHOR_SUFFIX_TOKENS = frozenset((
+        'BA', 'BS', 'BSC', 'DDS', 'DMD', 'DPHIL', 'FBA', 'FACP', 'FRS',
+        'FRCPC', 'FRCP', 'FRCPCH', 'FRCS', 'MA', 'MBA', 'MBBS', 'MD',
+        'MPH', 'MSC', 'PHD', 'RN',
+    ))
+
+    @classmethod
+    def _is_author_suffix_token(cls, value):
+        if not value:
+            return False
+        compact = value.upper() if value.isascii() and value.isalpha() else cls._NON_ASCII_ALPHA_RE.sub('', value).upper()
+        return compact in cls._AUTHOR_SUFFIX_TOKENS
 
     @classmethod
     def _merge_author_suffix_tokens(cls, names):
@@ -570,10 +569,28 @@ class Springer(PublisherParser):
     def _correspondence_paragraph(self):
         """The page's "Correspondence to" paragraph, or None (looked up once per page)."""
         if not hasattr(self, '_corr_p'):
-            self._corr_p = self.soup.find(lambda tag: (
-                tag.name == 'p' and
-                'correspondence to' in tag.text.lower()[:30]
-            ))
+            self._corr_p = None
+            if type(self.soup) is IndexedSoup:
+                idx = self.soup._get_index()
+                if idx.corr_string_parents:
+                    cands = {}
+                    for seed in idx.corr_string_parents:
+                        cur = seed
+                        while cur is not None and cur is not self.soup:
+                            if cur.name == 'p':
+                                cands[id(cur)] = cur
+                            cur = cur.parent
+                    if cands:
+                        tag_pos = idx.tag_pos
+                        for tag in sorted(cands.values(), key=lambda t: tag_pos[id(t)]):
+                            if 'correspondence to' in _text_prefix_lower(tag, 30):
+                                self._corr_p = tag
+                                break
+            else:
+                for tag in self.soup.find_all('p'):
+                    if 'correspondence to' in _text_prefix_lower(tag, 30):
+                        self._corr_p = tag
+                        break
         return self._corr_p
 
     def _get_correspondence_name(self):
@@ -605,10 +622,28 @@ class Springer(PublisherParser):
                 return name
 
         # Also check for "Corresponding author" section
-        corr_section = self.soup.find(lambda tag: (
-            tag.name in ('p', 'div', 'section') and
-            'corresponding author' in tag.text.lower()[:30]
-        ))
+        corr_section = None
+        if type(self.soup) is IndexedSoup:
+            idx = self.soup._get_index()
+            if idx.corr_string_parents:
+                cands = {}
+                for seed in idx.corr_string_parents:
+                    cur = seed
+                    while cur is not None and cur is not self.soup:
+                        if cur.name in ('p', 'div', 'section'):
+                            cands[id(cur)] = cur
+                        cur = cur.parent
+                if cands:
+                    tag_pos = idx.tag_pos
+                    for tag in sorted(cands.values(), key=lambda t: tag_pos[id(t)]):
+                        if 'corresponding author' in _text_prefix_lower(tag, 30):
+                            corr_section = tag
+                            break
+        else:
+            for tag in self.soup.find_all(('p', 'div', 'section')):
+                if 'corresponding author' in _text_prefix_lower(tag, 30):
+                    corr_section = tag
+                    break
         if corr_section:
             # Try to find email link to identify corresponding author
             email_link = corr_section.find('a', href=lambda x: x and 'mailto:' in x)
@@ -640,12 +675,17 @@ class Springer(PublisherParser):
     # (capital, then lower case) they are the name; "MA", "MD" and "Dr. phil." stay degrees and titles (oxjob #2352).
     NOTE_NAME_LIKE_TITLE_TOKENS = {'ma', 'md', 'ba', 'phil', 'nat', 'dent'}
 
+    _NOTE_WORD_RE = re.compile(r'[^\W\d_]+', flags=re.UNICODE)
+
     @classmethod
     def _note_name_tokens(cls, value):
         """Accent-free lower-case tokens of a name, without initials, titles and degrees."""
         tokens = set()
-        for token in re.findall(r'[^\W\d_]+', value or '', flags=re.UNICODE):
-            compact = ''.join(c for c in normalize('NFKD', token) if not combining(c)).casefold()
+        for token in cls._NOTE_WORD_RE.findall(value or ''):
+            if token.isascii():
+                compact = token.lower()
+            else:
+                compact = ''.join(c for c in normalize('NFKD', token) if not combining(c)).casefold()
             if len(compact) < 2:
                 continue
             is_title = compact in cls.NOTE_TITLE_TOKENS or cls._is_author_suffix_token(token)

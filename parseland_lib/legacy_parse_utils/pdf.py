@@ -2,7 +2,10 @@ import re
 import unicodedata
 from urllib.parse import urlparse, urljoin
 
+from bs4.element import CData, Comment, Doctype, NavigableString, ProcessingInstruction, Tag
+from lxml import etree
 
+from parseland_lib.fast_soup import IndexedSoup
 from parseland_lib.legacy_parse_utils.strings import decode_escaped_href, \
     normalized_strings_equal, strip_jsessionid_from_url, get_tree
 
@@ -192,23 +195,44 @@ def trust_publisher_license(url):
 
     return True
 
-def _transform_meta_pdf(link, page):
+_META_WILEY_RE = re.compile(r'(https?://[\w\.]*onlinelibrary.wiley.com/doi/)pdf(/.+)')
+_META_DAGSTUHL_RE = re.compile(r'(^https?://drops\.dagstuhl\.de/.*\.pdf)/$')
+_META_UBN_RE = re.compile(r'^(https?://repository\.ubn\.ru\.nl/bitstream/)(\d+.*\.pdf)$')
+_META_NILE_RE = re.compile(r'^http://(journal\.nileuniversity.edu\.ng/?.*)')
+_META_VLJ_RE = re.compile(r'^http://virginialibrariesjournal\.org//articles')
+_META_ECOL_RE = re.compile(r'^http://www.(ecologyandsociety.org/.*.pdf)')
+_META_NATURE_RE = re.compile(r'^https?://www\.nature\.com(/articles/[a-z0-9-]*\.pdf)')
+
+
+def _transform_meta_pdf(link, page, soup=None):
     if link and link.href:
-        link.href = re.sub('(https?://[\w\.]*onlinelibrary.wiley.com/doi/)pdf(/.+)', r'\1pdfdirect\2', link.href)
-        link.href = re.sub('(^https?://drops\.dagstuhl\.de/.*\.pdf)/$', r'\1', link.href)
-        # https://repository.ubn.ru.nl/bitstream/2066/47467/1/47467.pdf ->
-        # https://repository.ubn.ru.nl/bitstream/handle/2066/47467/1/47467.pdf
-        link.href = re.sub(r'^(https?://repository\.ubn\.ru\.nl/bitstream/)(\d+.*\.pdf)$', r'\1handle/\2', link.href)
-        link.href = re.sub(r'^http://(journal\.nileuniversity.edu\.ng/?.*)', r'https://\1', link.href)
-        link.href = re.sub(r'^http://virginialibrariesjournal\.org//articles', r'http://virginialibrariesjournal.org/articles', link.href)
-        link.href = re.sub(r'^http://www.(ecologyandsociety.org/.*.pdf)', r'https://www.\1', link.href)
+        href = link.href
+        if 'wiley' in href:
+            href = _META_WILEY_RE.sub(r'\1pdfdirect\2', href)
+        if 'dagstuhl' in href:
+            href = _META_DAGSTUHL_RE.sub(r'\1', href)
+        if 'ubn.ru.nl' in href:
+            href = _META_UBN_RE.sub(r'\1handle/\2', href)
+        if 'nileuniversity' in href:
+            href = _META_NILE_RE.sub(r'https://\1', href)
+        if 'virginialibrariesjournal' in href:
+            href = _META_VLJ_RE.sub(r'http://virginialibrariesjournal.org/articles', href)
+        if 'ecologyandsociety' in href:
+            href = _META_ECOL_RE.sub(r'https://www.\1', href)
 
         # preview PDF
-        nature_pdf = re.match(r'^https?://www\.nature\.com(/articles/[a-z0-9-]*.pdf)', link.href)
-        if nature_pdf:
-            reference_pdf = re.sub(r'\.pdf$', '_reference.pdf',  nature_pdf.group(1))
-            if reference_pdf in page:
-                link.href = reference_pdf
+        if 'nature.com' in href:
+            nature_pdf = _META_NATURE_RE.match(href)
+            if nature_pdf:
+                reference_pdf = nature_pdf.group(1)[:-4] + '_reference.pdf'
+                if page is None and soup is not None:
+                    if type(soup) is IndexedSoup and not soup.raw_might_contain(reference_pdf):
+                        page = ''
+                    else:
+                        page = str(soup)
+                if page and reference_pdf in page:
+                    href = reference_pdf
+        link.href = href
 
     return link
 
@@ -225,9 +249,47 @@ def find_repo_version(page):
 _PDF_META_NAMES = ("citation_pdf_url", "bepress_citation_pdf_url")
 
 
-def get_pdf_in_meta(page):
-    if "citation_pdf_url" in page:
+def get_pdf_in_meta(page, soup=None):
+    if soup is not None:
+        if page is not None and "citation_pdf_url" not in page:
+            return None
+        if type(soup) is IndexedSoup:
+            idx = soup._get_index()
+            c_by_tag = getattr(idx, "_c_by_tag", None)
+            if c_by_tag is not None:
+                c_metas = c_by_tag.get("meta", ())
+                if not c_metas:
+                    return None
+                for wanted in _PDF_META_NAMES:
+                    for cel in c_metas:
+                        if cel.get("name") == wanted or cel.get("property") == wanted:
+                            val = cel.get("content")
+                            if val is not None:
+                                link = DuckLink(href=val, anchor="<meta citation_pdf_url>")
+                                return _transform_meta_pdf(link, page, soup=soup)
+                return None
+            metas = idx.by_tag.get("meta", ())
+        else:
+            metas = soup.find_all("meta")
+        if not metas:
+            return None
+        for wanted in _PDF_META_NAMES:
+            for meta in metas:
+                attrs = meta.attrs
+                meta_name = attrs.get('name')
+                meta_property = attrs.get('property')
+                if meta_name == wanted or meta_property == wanted:
+                    if "content" in attrs:
+                        val = attrs["content"]
+                        if isinstance(val, list):
+                            val = " ".join(val)
+                        elif val is None:
+                            val = ""
+                        link = DuckLink(href=val, anchor="<meta citation_pdf_url>")
+                        return _transform_meta_pdf(link, page, soup=soup)
+        return None
 
+    if page and "citation_pdf_url" in page:
         tree = get_tree(page)
         if tree is not None:
             metas = tree.xpath("//meta")
@@ -254,6 +316,7 @@ def get_pdf_in_meta(page):
 _CC_SHORTHAND_KEYS = {"ccbyncnd", "ccbyncsa", "ccbynd", "ccbysa", "ccbync", "ccby"}
 _CC_SHORTHAND_RE = re.compile(
     r'(?<![a-z0-9])cc[\s\-]*by(?:[\s\-]*nc)?(?:[\s\-]*(?:nd|sa))?(?![a-z0-9])', re.IGNORECASE)
+_SPACE_DASH_RE = re.compile(r'[\s\-]')
 
 
 # The family name and the short form without "CC", in words: "Licencia Creative Commons BY-NC-ND 4.0", an article's own
@@ -262,243 +325,1145 @@ _CC_SHORTHAND_RE = re.compile(
 # "creative-commons-by-nc-nd-300x104.png" is a picture, not words.
 _CC_FAMILY_SHORT_FORM = re.compile(r"(?i:creative\s+commons)\s+(BY(?:[\s\-](?:NC|ND|SA)){1,2})\b")
 
+_BASE_LICENSE_LOOKUPS = (
+    ("koreanjpathol.org/authors/access.php", "cc-by-nc"),  # their access page says it is all cc-by-nc now
+    ("elsevier.com/openaccess/userlicense", "publisher-specific-oa"),  #remove the - because is removed in normalized_text above
+    ("pubs.acs.org/page/policy/authorchoice_termsofuse.html", "publisher-specific-oa"),
+    ("open.canada.ca/en/opengovernmentlicencecanada", "other-oa"),
 
-def find_normalized_license(text, is_dataset=False):
-    if not text:
-        return None
-    if 'ommons BY' in text:
-        text = _CC_FAMILY_SHORT_FORM.sub(r"CC \1", text)
+    ("creativecommons.org/licenses/byncnd", "cc-by-nc-nd"),
+    ("creativecommonsattributionnoncommercialnoderiv", "cc-by-nc-nd"),
+    ("ccbyncnd", "cc-by-nc-nd"),
 
-    # "NonDerivative(s)" is "NoDerivatives": "Creative Commons Attribution-NonCommercial-NonDerivative 4.0" read as
-    # cc-by-nc, the name cut short (#2239, round 6: an OJS journal's footer, revistas.ucr.ac.cr)
-    normalized_text = text.replace(" ", "").replace("-", "").lower().replace("nonderiv", "noderiv")
+    ("creativecommons.org/licenses/byncsa", "cc-by-nc-sa"),
+    ("creativecommonsattributionnoncommercialsharealike", "cc-by-nc-sa"),
+    ("ccbyncsa", "cc-by-nc-sa"),
 
-    # the lookup order matters
-    # assumes no spaces, no dashes, and all lowercase
-    # inspired by https://github.com/CottageLabs/blackbox/blob/fc13e5855bd13137cf1ef8f5e93883234fdab464/service/licences.py
-    # thanks CottageLabs!  :)
+    ("creativecommons.org/licenses/bynd", "cc-by-nd"),
+    ("creativecommonsattributionnoderiv", "cc-by-nd"),
+    ("ccbynd", "cc-by-nd"),
 
-    license_lookups = [
-        ("koreanjpathol.org/authors/access.php", "cc-by-nc"),  # their access page says it is all cc-by-nc now
-        ("elsevier.com/openaccess/userlicense", "publisher-specific-oa"),  #remove the - because is removed in normalized_text above
-        ("pubs.acs.org/page/policy/authorchoice_termsofuse.html", "publisher-specific-oa"),
-        ("open.canada.ca/en/opengovernmentlicencecanada", "other-oa"),
+    ("creativecommons.org/licenses/bysa", "cc-by-sa"),
+    ("creativecommonsattributionsharealike", "cc-by-sa"),
+    ("ccbysa", "cc-by-sa"),
 
-        ("creativecommons.org/licenses/byncnd", "cc-by-nc-nd"),
-        ("creativecommonsattributionnoncommercialnoderiv", "cc-by-nc-nd"),
-        ("ccbyncnd", "cc-by-nc-nd"),
+    ("creativecommons.org/licenses/bync", "cc-by-nc"),
+    ("creativecommonsattributionnoncommercial", "cc-by-nc"),
+    ("ccbync", "cc-by-nc"),
 
-        ("creativecommons.org/licenses/byncsa", "cc-by-nc-sa"),
-        ("creativecommonsattributionnoncommercialsharealike", "cc-by-nc-sa"),
-        ("ccbyncsa", "cc-by-nc-sa"),
+    ("creativecommons.org/licenses/by", "cc-by"),
+    ("creativecommonsattribution", "cc-by"),
+    ("ccby", "cc-by"),
 
-        ("creativecommons.org/licenses/bynd", "cc-by-nd"),
-        ("creativecommonsattributionnoderiv", "cc-by-nd"),
-        ("ccbynd", "cc-by-nd"),
+    ("creativecommons.org/publicdomain/zero", "public-domain"),
+    ("creativecommonszero", "public-domain"),
 
-        ("creativecommons.org/licenses/bysa", "cc-by-sa"),
-        ("creativecommonsattributionsharealike", "cc-by-sa"),
-        ("ccbysa", "cc-by-sa"),
+    ("creativecommons.org/publicdomain/mark", "public-domain"),
+    ("publicdomain", "public-domain"),
+    # the rights statement of digitised and extracted works (Plazi treatments, BHL scans): "No known copyright
+    # restrictions apply." The label counts it as a public-domain statement (#2239, round 2: 2 of 2 dev pages)
+    ("noknowncopyrightrestrictions", "public-domain"),
 
-        ("creativecommons.org/licenses/bync", "cc-by-nc"),
-        ("creativecommonsattributionnoncommercial", "cc-by-nc"),
-        ("ccbync", "cc-by-nc"),
+    ("arxiv.orgperpetual", "publisher-specific-oa"),
+    ("arxiv.orgnonexclusive", "publisher-specific-oa"),
+    # ... and the same licence as arXiv's abstract pages link it (div.abs-license), which the two keys above never
+    # matched: "arxiv.org/licenses/nonexclusive-distrib/1.0/", or "assumed-1991-2003/" for 1991-2003 papers, the
+    # non-exclusive licence arXiv assumes for them (#2239, round 8b: none on every such page of two draws)
+    ("arxiv.org/licenses/nonexclusivedistrib", "publisher-specific-oa"),
+    ("arxiv.org/licenses/assumed19912003", "publisher-specific-oa"),
+)
 
-        ("creativecommons.org/licenses/by", "cc-by"),
-        ("creativecommonsattribution", "cc-by"),
-        ("ccby", "cc-by"),
+_DATASET_LICENSE_LOOKUPS = _BASE_LICENSE_LOOKUPS + (
+    ("mit", "mit"),
+    ("gpl3", "gpl-3"),
+    ("gpl2", "gpl-2"),
+    ("gpl", "gpl"),
+    ("apache2", "apache-2.0"),
+)
 
-        ("creativecommons.org/publicdomain/zero", "public-domain"),
-        ("creativecommonszero", "public-domain"),
 
-        ("creativecommons.org/publicdomain/mark", "public-domain"),
-        ("publicdomain", "public-domain"),
-        # the rights statement of digitised and extracted works (Plazi treatments, BHL scans): "No known copyright
-        # restrictions apply." The label counts it as a public-domain statement (#2239, round 2: 2 of 2 dev pages)
-        ("noknowncopyrightrestrictions", "public-domain"),
-
-        ("arxiv.orgperpetual", "publisher-specific-oa"),
-        ("arxiv.orgnonexclusive", "publisher-specific-oa"),
-        # ... and the same licence as arXiv's abstract pages link it (div.abs-license), which the two keys above never
-        # matched: "arxiv.org/licenses/nonexclusive-distrib/1.0/", or "assumed-1991-2003/" for 1991-2003 papers, the
-        # non-exclusive licence arXiv assumes for them (#2239, round 8b: none on every such page of two draws)
-        ("arxiv.org/licenses/nonexclusivedistrib", "publisher-specific-oa"),
-        ("arxiv.org/licenses/assumed19912003", "publisher-specific-oa"),
-    ]
-
-    if is_dataset:
-        license_lookups += [
-            ("mit", "mit"),
-            ("gpl3", "gpl-3"),
-            ("gpl2", "gpl-2"),
-            ("gpl", "gpl"),
-            ("apache2", "apache-2.0"),
-        ]
-
-    # The bare "cc by[-nc][-nd|-sa]" shorthands must stand as tokens in the ORIGINAL text.
-    # Matching them as substrings of the space/hyphen-stripped text let base64 blobs and
-    # random identifiers license a page (indianjournals.com: "...sheep rearers..." encodes
-    # to "...ccbyzwfy..." -> cc-by, 2026-09).
-    shorthands = set()
-    for m in _CC_SHORTHAND_RE.finditer(text):
-        shorthands.add(re.sub(r'[\s\-]', '', m.group(0)).lower())
-
-    for (lookup, license) in license_lookups:
+def _tag_license_lookups(lookups):
+    out = []
+    for lookup, lic in lookups:
         if lookup in _CC_SHORTHAND_KEYS:
+            kind = 1
+        elif lookup.startswith("creativecommons"):
+            kind = 2
+        elif lookup.startswith("arxiv.org"):
+            kind = 3
+        else:
+            kind = 0
+        out.append((kind, lookup, lic))
+    return tuple(out)
+
+
+_BASE_LICENSE_LOOKUPS_TAGGED = _tag_license_lookups(_BASE_LICENSE_LOOKUPS)
+_DATASET_LICENSE_LOOKUPS_TAGGED = _tag_license_lookups(_DATASET_LICENSE_LOOKUPS)
+
+_TRANS_LOWER = bytes(range(256)).lower()
+_BASE_LICENSE_LOOKUPS_BYTES = tuple((k, l.encode("ascii"), lic) for k, l, lic in _BASE_LICENSE_LOOKUPS_TAGGED)
+_DATASET_LICENSE_LOOKUPS_BYTES = tuple((k, l.encode("ascii"), lic) for k, l, lic in _DATASET_LICENSE_LOOKUPS_TAGGED)
+_CC_BYTES_WS_HINT = re.compile(rb'cc[\t\n\r\x0b\x0c\x80-\xff]+by')
+_CC_WS_NEXT_RE = re.compile(rb'cc[\t\n\r\x0b\x0c\x80-\xff]')
+_CC_BYTES_SHORTHAND_RE = re.compile(
+    rb'cc[\t\n\r\x0b\x0c \-]*by(?:[\t\n\r\x0b\x0c \-]*nc)?(?:[\t\n\r\x0b\x0c \-]*(?:nd|sa))?(?![a-z0-9])'
+)
+_ASCII_ALNUM_BYTES = frozenset(b"abcdefghijklmnopqrstuvwxyz0123456789")
+_LAST_LICENSE_RESULT = (None, False, None)
+
+
+def _find_normalized_license_str(text, is_dataset):
+    normalized_text = text.replace(" ", "").replace("-", "").lower()
+    if "nonderiv" in normalized_text:
+        normalized_text = normalized_text.replace("nonderiv", "noderiv")
+
+    license_lookups = _DATASET_LICENSE_LOOKUPS_TAGGED if is_dataset else _BASE_LICENSE_LOOKUPS_TAGGED
+    shorthands = None
+    has_cc_full = None
+    has_arxiv = None
+
+    for kind, lookup, license in license_lookups:
+        if kind == 1:
+            if shorthands is None:
+                if "cc" in normalized_text and "by" in normalized_text:
+                    shorthands = {_SPACE_DASH_RE.sub('', m.group(0)).lower() for m in _CC_SHORTHAND_RE.finditer(text)}
+                else:
+                    shorthands = ()
             if lookup in shorthands:
                 return license
             continue
+        if kind == 2:
+            if has_cc_full is None:
+                has_cc_full = "creativecommons" in normalized_text
+            if not has_cc_full:
+                continue
+        elif kind == 3:
+            if has_arxiv is None:
+                has_arxiv = "arxiv.org" in normalized_text
+            if not has_arxiv:
+                continue
         if lookup in normalized_text:
             if license == "public-domain":
                 try:
                     if "worksnotinthepublicdomain" in normalized_text:
                         return None
-                except:
-                    # some kind of unicode exception
+                except Exception:
                     return None
             return license
     return None
 
 
+_LAST_UTF8_CACHE = (None, None)
+_LAST_UTF8_LOWER_CACHE = (None, None)
+_LAST_UTF8_NORM_CACHE = (None, None)
 
-def get_useful_links(page):
+
+def seed_utf8_cache(text, b_raw, b_norm=None):
+    global _LAST_UTF8_CACHE, _LAST_UTF8_NORM_CACHE
+    _LAST_UTF8_CACHE = (text, b_raw)
+    if b_norm is not None:
+        _LAST_UTF8_NORM_CACHE = (text, b_norm)
+
+
+def encode_utf8_cached(text):
+    global _LAST_UTF8_CACHE
+    if text is _LAST_UTF8_CACHE[0]:
+        return _LAST_UTF8_CACHE[1]
+    try:
+        b = text.encode("utf-8")
+    except UnicodeEncodeError:
+        return None
+    _LAST_UTF8_CACHE = (text, b)
+    return b
+
+
+def encode_utf8_lower_cached(text):
+    global _LAST_UTF8_LOWER_CACHE
+    if text is _LAST_UTF8_LOWER_CACHE[0]:
+        return _LAST_UTF8_LOWER_CACHE[1]
+    b = encode_utf8_cached(text)
+    if b is None:
+        return None
+    bl = b.translate(_TRANS_LOWER)
+    _LAST_UTF8_LOWER_CACHE = (text, bl)
+    return bl
+
+
+def find_normalized_license(text, is_dataset=False):
+    global _LAST_LICENSE_RESULT
+    if not text:
+        return None
+    last_text, last_ds, last_res = _LAST_LICENSE_RESULT
+    if text is last_text and is_dataset == last_ds:
+        return last_res
+
+    orig_text = text
+    if 'ommons BY' in text:
+        text = _CC_FAMILY_SHORT_FORM.sub(r"CC \1", text)
+
+    # Only U+0130 and U+212A lowercase to ASCII characters; fall back to str path if present.
+    if "\u0130" in text or "\u212a" in text:
+        res = _find_normalized_license_str(text, is_dataset)
+        _LAST_LICENSE_RESULT = (orig_text, is_dataset, res)
+        return res
+
+    b_raw = encode_utf8_cached(text)
+    if b_raw is None:
+        res = _find_normalized_license_str(text, is_dataset)
+        _LAST_LICENSE_RESULT = (orig_text, is_dataset, res)
+        return res
+
+    if text is _LAST_UTF8_NORM_CACHE[0]:
+        b_norm = _LAST_UTF8_NORM_CACHE[1]
+    else:
+        b_norm = b_raw.translate(_TRANS_LOWER, b" -")
+    if b"nonderiv" in b_norm:
+        b_norm = b_norm.replace(b"nonderiv", b"noderiv")
+
+    license_lookups = _DATASET_LICENSE_LOOKUPS_BYTES if is_dataset else _BASE_LICENSE_LOOKUPS_BYTES
+    shorthands = None
+    has_cc_full = None
+    has_arxiv = None
+    res = None
+
+    for kind, lookup, license in license_lookups:
+        if kind == 1:
+            if shorthands is None:
+                has_ccby = b"ccby" in b_norm
+                need_str_cc = False
+                ws_found = False
+                if (not has_ccby or not b_raw.isascii()) and b"by" in b_norm and _CC_WS_NEXT_RE.search(b_norm) is not None:
+                    m_ws = _CC_BYTES_WS_HINT.search(b_norm)
+                    if m_ws is not None:
+                        ws_found = True
+                        if any(b >= 0x80 for b in m_ws.group(0)):
+                            need_str_cc = True
+                if has_ccby or ws_found:
+                    if not need_str_cc:
+                        b_lower = encode_utf8_lower_cached(text)
+                        n_b = len(b_lower)
+                        alnum = _ASCII_ALNUM_BYTES
+                        sh_set = set()
+                        for m in _CC_BYTES_SHORTHAND_RE.finditer(b_lower):
+                            s, e = m.start(), m.end()
+                            if (s > 0 and b_lower[s - 1] >= 0x80) or (e < n_b and b_lower[e] >= 0x80):
+                                need_str_cc = True
+                                break
+                            if s == 0 or b_lower[s - 1] not in alnum:
+                                sh_set.add(m.group(0).translate(None, b" -\t\n\r\x0b\x0c"))
+                        if not need_str_cc:
+                            shorthands = sh_set
+                    if need_str_cc:
+                        shorthands = {
+                            _SPACE_DASH_RE.sub('', m.group(0)).lower().encode("ascii")
+                            for m in _CC_SHORTHAND_RE.finditer(text)
+                        }
+                else:
+                    shorthands = ()
+            if lookup in shorthands:
+                res = license
+                break
+            continue
+        if kind == 2:
+            if has_cc_full is None:
+                has_cc_full = b"creativecommons" in b_norm
+            if not has_cc_full:
+                continue
+        elif kind == 3:
+            if has_arxiv is None:
+                has_arxiv = b"arxiv.org" in b_norm
+            if not has_arxiv:
+                continue
+        if lookup in b_norm:
+            if license == "public-domain":
+                if b"worksnotinthepublicdomain" in b_norm:
+                    res = None
+                    break
+            res = license
+            break
+
+    _LAST_LICENSE_RESULT = (orig_text, is_dataset, res)
+    return res
+
+
+
+_USEFUL_LINKS_BAD_SECTIONS = tuple(
+    (marker, etree.XPath(expr))
+    for marker, expr in (
+        ("relatedItem", "//div[@class='relatedItem']"),
+        ("links-for-figure", "//ol[@class='links-for-figure']"),
+        ("citedBySection", "//div[@class='citedBySection']"),
+        ("references", "//div[@class='references']"),
+        ("moduletable", "//div[@class='moduletable']"),
+        ("ref-list", "//div[contains(@class, 'ref-list')]"),
+        ("references", "//div[contains(@class, 'references')]"),
+        ("supplementary-material", "//div[@id='supplementary-material']"),
+        ("toc", "//div[@id='toc']"),
+        ("cta-guide-authors", "//div[contains(@class, 'cta-guide-authors')]"),
+        ("footer-publication", "//div[contains(@class, 'footer-publication')]"),
+        ("appendix", "//d-appendix"),
+        ("appendix", "//dt-appendix"),
+        ("dt-cite", "//div[starts-with(@id, 'dt-cite')]"),
+        ("ref-item", "//ol[contains(@class, 'ref-item')]"),
+        ("NLM_back", "//div[contains(@class, 'NLM_back')]"),
+        ("NLM_citation", "//div[contains(@class, 'NLM_citation')]"),
+        ("relatedcontent", "//div[@id='relatedcontent']"),
+        ("author-infos", "//div[@id='author-infos']"),
+        ("book-metrics", "//ul[@id='book-metrics']"),
+        ("article_references", "//section[@id='article_references']"),
+        ("SupplementaryMaterial", "//section[@id='SupplementaryMaterial']"),
+        ("attach_additional_files", "//div[@id='attach_additional_files']"),
+        ("fa-lock", "//span[contains(@class, 'fa-lock')]"),
+        ("reflist", "//ul[@id='reflist']"),
+        ("listbibl", "//div[@class='listbibl']"),
+        ("summation-section", "//div[contains(@class, 'summation-section')]"),
+        ("references", "//ul[contains(@class, 'references')]"),
+        ("References", "//p[text()='References']/following-sibling::p"),
+        ("ref-lnk", "//span[contains(@class, 'ref-lnk')]"),
+        ("referenceContainer", "//div[@id='referenceContainer']"),
+        ("table-of-content", "//div[contains(@class, 'table-of-content')]"),
+        ("supplementary_material", "//img[contains(@src, 'supplementary_material')]/following-sibling::p"),
+        ("Supplemental", "//span[text()[contains(., 'Supplemental Material')]]/parent::td/parent::tr"),
+        ("utpPrimaryNav", "//div[@id='utpPrimaryNav']"),
+        ("bibentry", "//p[@class='bibentry']"),
+        ("cover-out", "//a[contains(@class, 'cover-out')]"),
+        ("footnotes", "//div[@class='footnotes']"),
+        ("foot_notes", "//div[contains(@class, 'foot_notes')]"),
+        ("widget--buy", "//*[contains(@class, 'widget--buy')]"),
+        ("eletters-comment", "//div[contains(@class, 'eletters-comment')]"),
+        ("articlereference", "//ol[contains(@class, 'articlereference')]"),
+        ("refbody", "//li[contains(@class, 'refbody')]"),
+        ("references", "//ol[contains(@class, 'references')]"),
+        ("footnotes", "//section[@id='footnotes']"),
+        ("doc-footnote", "//*[@role='doc-footnote']"),
+        ("doc-endnotes", "//*[@role='doc-endnotes']"),
+        ("doc-bibliography", "//*[@role='doc-bibliography']"),
+        ("References", "//h2[text()='References']/following-sibling::ul"),
+        ("article-references", "//section[@id='article-references']"),
+        ("refs", "//div[@class='refs']"),
+        ("citation-content", "//div[@class='citation-content']"),
+        ("refbiblio", "//li[@class='refbiblio']"),
+        ("Citation", "//div[@class='Citation']"),
+        ("ej-article-sam-container", "//section[@id='ej-article-sam-container']"),
+        ("References", "//h4[text()='References']/following-sibling::p"),
+        ("article-references", "//li[contains(@class, 'article-references')]"),
+        ("supplementary-materials", "//section[@id='supplementary-materials']"),
+        ("References", "//td[text()='References']/following-sibling::td"),
+        ("ej-article-view", "//article[@id='ej-article-view']//div[contains(@class, 'ejp-fulltext-content')]//p[contains(@id, 'JCL-P')]"),
+        ("ref-list", "//span[contains(@class, 'ref-list')]//span[contains(@class, 'reference')]"),
+        ("ncbiinpagenav", "//div[contains(@class, 'ncbiinpagenav')]"),
+        ("Multimedia", "//h4[text()[contains(., 'Multimedia Appendix')]]/following-sibling::a"),
+        ("references", "//section[contains(@class, 'references')]"),
+        ("Acknowledgements", "//h3[text()='Acknowledgements']/following-sibling::p"),
+        ("references-list", "//div[@id='references-list']"),
+        ("Notes", "//h2[text()='Notes']/following-sibling::ol//p[@class='alinea']"),
+        ("Policies", "//h2[text()='Policies and information']/following-sibling::ul"),
+        ("booktoc", "//div[@id='booktoc']"),
+        ("tocWrapper", "//div[@id='tocWrapper']"),
+        ("bookTocEntryRow", "//tr[@class='bookTocEntryRow']"),
+    )
+)
+_ALL_A_XPATH = etree.XPath("//a")
+_BUTTON_ONCLICK_XPATH = etree.XPath("//button[@onclick]")
+_BUTTON_PDF_RE = re.compile(r"(https?:\/\/[^\s'\"]+\.pdf)")
+
+
+_EXACT_ID_BAD = (
+    ("div", "supplementary-material"),
+    ("div", "toc"),
+    ("div", "relatedcontent"),
+    ("div", "author-infos"),
+    ("ul", "book-metrics"),
+    ("section", "article_references"),
+    ("section", "SupplementaryMaterial"),
+    ("div", "attach_additional_files"),
+    ("ul", "reflist"),
+    ("div", "referenceContainer"),
+    ("div", "utpPrimaryNav"),
+    ("section", "footnotes"),
+    ("section", "article-references"),
+    ("section", "ej-article-sam-container"),
+    ("section", "supplementary-materials"),
+    ("div", "references-list"),
+    ("div", "booktoc"),
+    ("div", "tocWrapper"),
+)
+_EXACT_CLASS_BAD = (
+    ("div", "relatedItem"),
+    ("ol", "links-for-figure"),
+    ("div", "citedBySection"),
+    ("div", "references"),
+    ("div", "moduletable"),
+    ("div", "listbibl"),
+    ("p", "bibentry"),
+    ("div", "footnotes"),
+    ("div", "foot_notes"),
+    ("ol", "articlereference"),
+    ("div", "refs"),
+    ("div", "citation-content"),
+    ("li", "refbiblio"),
+    ("div", "Citation"),
+    ("tr", "bookTocEntryRow"),
+)
+_CONTAINS_CLASS_BAD = (
+    ("div", "ref-list"),
+    ("div", "references"),
+    ("div", "cta-guide-authors"),
+    ("div", "footer-publication"),
+    ("ol", "ref-item"),
+    ("div", "NLM_back"),
+    ("div", "NLM_citation"),
+    ("span", "fa-lock"),
+    ("div", "summation-section"),
+    ("ul", "references"),
+    ("span", "ref-lnk"),
+    ("div", "table-of-content"),
+    ("a", "cover-out"),
+    (None, "widget--buy"),
+    ("div", "eletters-comment"),
+    ("li", "refbody"),
+    ("ol", "references"),
+    ("li", "article-references"),
+    ("div", "ncbiinpagenav"),
+    ("section", "references"),
+)
+_ROLE_BAD = ("doc-footnote", "doc-endnotes", "doc-bibliography")
+_SKIP_STR_TYPES = (Comment, ProcessingInstruction, Doctype)
+
+
+def _tag_text_content(tag):
+    contents = tag._ch
+    if contents is None:
+        contents = tag.contents
+    if not contents:
+        return ""
+    if len(contents) == 1:
+        c0 = contents[0]
+        tc0 = type(c0)
+        if tc0 is str:
+            return c0
+        if tc0 is NavigableString or tc0 is CData:
+            return str(c0)
+    parts = []
+    stack = list(reversed(contents))
+    _Tag = Tag
+    _NavStr = NavigableString
+    _str = str
+    _skip = _SKIP_STR_TYPES
+    while stack:
+        n = stack.pop()
+        tn = type(n)
+        if tn is _str or tn is _NavStr:
+            parts.append(n)
+        elif tn is _Tag:
+            sub = n._ch
+            if sub is None:
+                sub = n.contents
+            if sub:
+                stack.extend(reversed(sub))
+        elif isinstance(n, _Tag):
+            sub = n._ch
+            if sub is None:
+                sub = n.contents
+            if sub:
+                stack.extend(reversed(sub))
+        elif isinstance(n, _NavStr) and not isinstance(n, _skip):
+            parts.append(n)
+    return "".join(parts)
+
+
+def _tag_direct_texts(tag):
+    out = []
+    ch = tag._ch
+    if ch is None:
+        ch = tag.contents
+    _str = str
+    for c in ch:
+        tc = type(c)
+        if tc is _str or tc is NavigableString:
+            out.append(c)
+        elif isinstance(c, NavigableString) and not isinstance(c, _SKIP_STR_TYPES):
+            out.append(c)
+    return out
+
+
+def _following_siblings(tag, req_name):
+    sib = tag.next_sibling
+    _Tag = Tag
+    while sib is not None:
+        if (type(sib) is _Tag or isinstance(sib, _Tag)) and sib.name == req_name:
+            yield sib
+        sib = sib.next_sibling
+
+
+def _has_ancestor(tag, anc_name, anc_id=None, anc_class_sub=None):
+    cur = tag.parent
+    while cur is not None:
+        if cur.name == anc_name:
+            if anc_id is not None:
+                if cur.attrs.get("id") == anc_id:
+                    return True
+            elif anc_class_sub is not None:
+                cls = cur.attrs.get("class")
+                if cls:
+                    s = " ".join(cls) if type(cls) is list else str(cls)
+                    if anc_class_sub in s:
+                        return True
+            else:
+                return True
+        cur = cur.parent
+    return False
+
+
+class _SoupImgProxy:
+    __slots__ = ("attrib",)
+
+    def __init__(self, tag):
+        attrs = tag.attrs
+        d = {}
+        for k, v in attrs.items():
+            if type(v) is str:
+                d[k] = v
+            elif type(v) is list:
+                d[k] = " ".join(v)
+            elif v is not None:
+                d[k] = str(v)
+        self.attrib = d
+
+
+class _SoupLinkProxy:
+    __slots__ = ("_tag", "anchor", "href", "_attrib")
+
+    def __init__(self, tag, anchor, href):
+        self._tag = tag
+        self.anchor = anchor
+        self.href = href
+        self._attrib = None
+
+    @property
+    def attrib(self):
+        a = self._attrib
+        if a is None:
+            attrs = self._tag.attrs
+            a = {}
+            for k, v in attrs.items():
+                if type(v) is str:
+                    a[k] = v
+                elif type(v) is list:
+                    a[k] = " ".join(v)
+                elif v is not None:
+                    a[k] = str(v)
+            self._attrib = a
+        return a
+
+    def findall(self, path):
+        if path == ".//img":
+            contents = self._tag._ch
+            if contents is None:
+                contents = self._tag.contents
+            if not contents or (len(contents) == 1 and (type(contents[0]) is str or type(contents[0]) is NavigableString)):
+                return []
+            out = []
+            stack = list(reversed(contents))
+            _Tag = Tag
+            while stack:
+                n = stack.pop()
+                if type(n) is _Tag or isinstance(n, _Tag):
+                    if n.name == "img":
+                        out.append(_SoupImgProxy(n))
+                    sub = n._ch
+                    if sub is None:
+                        sub = n.contents
+                    if sub:
+                        stack.extend(reversed(sub))
+            return out
+        return []
+
+
+class _CLinkProxy:
+    __slots__ = ("_el", "anchor", "href")
+
+    def __init__(self, el, anchor, href):
+        self._el = el
+        self.anchor = anchor
+        self.href = href
+
+    @property
+    def attrib(self):
+        return self._el.attrib
+
+    def findall(self, path):
+        el = self._el
+        if len(el) == 0:
+            return ()
+        return el.findall(path)
+
+
+def _c_has_ancestor(el, anc_name, anc_id=None, anc_class_sub=None):
+    cur = el.getparent()
+    while cur is not None:
+        if cur.tag == anc_name:
+            if anc_id is not None:
+                if cur.get("id") == anc_id:
+                    return True
+            elif anc_class_sub is not None:
+                cls = cur.get("class")
+                if cls and anc_class_sub in cls:
+                    return True
+            else:
+                return True
+        cur = cur.getparent()
+    return False
+
+
+def _c_direct_texts(el):
+    t = el.text
+    if len(el) == 0:
+        return (t,) if t else ()
+    out = [t] if t else []
+    for c in el:
+        tl = c.tail
+        if tl:
+            out.append(tl)
+    return out
+
+
+def _get_useful_links_from_c_soup(soup, idx):
+    c_by_tag = idx._c_by_tag
+    c_by_id = idx._c_by_id
+    c_by_class = idx._c_by_class
+    rb = soup.raw_bytes_if_safe() if soup._str_cache is None else None
+
+    excluded = set()
+    add_ex = excluded.add
+
+    for tname, tid in _EXACT_ID_BAD:
+        els = c_by_id.get(tid)
+        if els:
+            for el in els:
+                if el.tag == tname:
+                    add_ex(el)
+    if c_by_id and "dt-cite" in idx.id_names_str:
+        for kid, els in c_by_id.items():
+            if kid.startswith("dt-cite"):
+                for el in els:
+                    if el.tag == "div":
+                        add_ex(el)
+    for tname, cls in _EXACT_CLASS_BAD:
+        els = c_by_class.get(cls)
+        if els:
+            for el in els:
+                if el.tag == tname:
+                    c = el.get("class")
+                    if c == cls or (c is not None and c.strip() == cls):
+                        add_ex(el)
+    all_cls_keys = idx.class_names_str if c_by_class else ""
+    if all_cls_keys:
+        for tname, sub in _CONTAINS_CLASS_BAD:
+            if sub in all_cls_keys:
+                for ck, els in c_by_class.items():
+                    if sub in ck:
+                        if tname is None:
+                            for el in els:
+                                add_ex(el)
+                        else:
+                            for el in els:
+                                if el.tag == tname:
+                                    add_ex(el)
+    role_map = idx._get_c_by_attr_val("role")
+    if role_map:
+        for role in _ROLE_BAD:
+            els = role_map.get(role)
+            if els:
+                for el in els:
+                    add_ex(el)
+    for tname in ("d-appendix", "dt-appendix"):
+        els = c_by_tag.get(tname)
+        if els:
+            for el in els:
+                add_ex(el)
+    if "ej-article-view" in c_by_id and "JCL-P" in idx.id_names_str:
+        for kid, els in c_by_id.items():
+            if "JCL-P" in kid:
+                for el in els:
+                    if (
+                        el.tag == "p"
+                        and _c_has_ancestor(el, "div", anc_class_sub="ejp-fulltext-content")
+                        and _c_has_ancestor(el, "article", anc_id="ej-article-view")
+                    ):
+                        add_ex(el)
+    if all_cls_keys and "ref-list" in all_cls_keys and "reference" in all_cls_keys:
+        for ck, els in c_by_class.items():
+            if "reference" in ck:
+                for el in els:
+                    if el.tag == "span" and _c_has_ancestor(el, "span", anc_class_sub="ref-list"):
+                        add_ex(el)
+    p_els = c_by_tag.get("p", ())
+    td_els = c_by_tag.get("td", ())
+    if (len(p_els) + len(td_els)) >= 20:
+        has_refs = rb is None or b"References" in rb
+    else:
+        has_refs = True
+    if has_refs:
+        for p in p_els:
+            if (p.text == "References") if len(p) == 0 else (p.text == "References" or any(c.tail == "References" for c in p)):
+                sib = p.getnext()
+                while sib is not None:
+                    if sib.tag == "p":
+                        add_ex(sib)
+                    sib = sib.getnext()
+        for td in td_els:
+            if (td.text == "References") if len(td) == 0 else (td.text == "References" or any(c.tail == "References" for c in td)):
+                sib = td.getnext()
+                while sib is not None:
+                    if sib.tag == "td":
+                        add_ex(sib)
+                    sib = sib.getnext()
+    for h2 in c_by_tag.get("h2", ()):
+        txts = _c_direct_texts(h2)
+        if txts:
+            if "References" in txts:
+                sib = h2.getnext()
+                while sib is not None:
+                    if sib.tag == "ul":
+                        add_ex(sib)
+                    sib = sib.getnext()
+            if "Policies and information" in txts:
+                sib = h2.getnext()
+                while sib is not None:
+                    if sib.tag == "ul":
+                        add_ex(sib)
+                    sib = sib.getnext()
+            if "Notes" in txts:
+                sib = h2.getnext()
+                while sib is not None:
+                    if sib.tag == "ol":
+                        for p in sib.iter("p"):
+                            c = p.get("class")
+                            if c == "alinea" or (c is not None and c.strip() == "alinea"):
+                                add_ex(p)
+                    sib = sib.getnext()
+    for h3 in c_by_tag.get("h3", ()):
+        if "Acknowledgements" in _c_direct_texts(h3):
+            sib = h3.getnext()
+            while sib is not None:
+                if sib.tag == "p":
+                    add_ex(sib)
+                sib = sib.getnext()
+    for h4 in c_by_tag.get("h4", ()):
+        txts = _c_direct_texts(h4)
+        if txts:
+            if "References" in txts:
+                sib = h4.getnext()
+                while sib is not None:
+                    if sib.tag == "p":
+                        add_ex(sib)
+                    sib = sib.getnext()
+            if any("Multimedia Appendix" in s for s in txts):
+                sib = h4.getnext()
+                while sib is not None:
+                    if sib.tag == "a":
+                        add_ex(sib)
+                    sib = sib.getnext()
+    for img in c_by_tag.get("img", ()):
+        src = img.get("src")
+        if src and "supplementary_material" in src:
+            sib = img.getnext()
+            while sib is not None:
+                if sib.tag == "p":
+                    add_ex(sib)
+                sib = sib.getnext()
+    span_els = c_by_tag.get("span", ())
+    if span_els and (len(span_els) < 25 or rb is None or b"Supplemental Material" in rb):
+        for sp in span_els:
+            txts = _c_direct_texts(sp)
+            if txts and any("Supplemental Material" in s for s in txts):
+                p1 = sp.getparent()
+                if p1 is not None and p1.tag == "td":
+                    p2 = p1.getparent()
+                    if p2 is not None and p2.tag == "tr":
+                        add_ex(p2)
+
+    a_els = c_by_tag.get("a", ())
+    if excluded:
+        kept_as = []
+        kept_anc = set()
+        for a in a_els:
+            if a in excluded:
+                continue
+            cur = a.getparent()
+            trail = []
+            skip = False
+            while cur is not None:
+                if cur in excluded:
+                    skip = True
+                    break
+                if cur in kept_anc:
+                    break
+                trail.append(cur)
+                cur = cur.getparent()
+            if skip:
+                if trail:
+                    excluded.update(trail)
+            else:
+                if trail:
+                    kept_anc.update(trail)
+                kept_as.append(a)
+    else:
+        kept_as = a_els
+
     links = []
+    _str = str
+    for a in kept_as:
+        href = a.get("href")
+        if href is None:
+            continue
+        if len(a) == 0:
+            raw_text = a.text or ""
+        else:
+            raw_text = "".join(a.itertext())
+        if raw_text and not raw_text.isascii():
+            raw_text = unicodedata.normalize('NFC', raw_text)
+        link_text = raw_text.strip().lower()
+        anchor = None
+        if link_text:
+            anchor = link_text
+        else:
+            dt = a.get("data-tooltip")
+            if dt is not None and "download pdf" in dt.lower():
+                anchor = dt
+            else:
+                ti = a.get("title")
+                if ti is not None and ("download fulltext" in ti.lower() or "download pdf" in ti.lower()):
+                    anchor = "title: " + ti
+                elif "?create_pdf_query" in href.lower():
+                    anchor = "pdf_generator"
+                else:
+                    child_tags = [c for c in a if type(c.tag) is _str]
+                    if len(child_tags) == 1 and child_tags[0].tag == "img":
+                        src = child_tags[0].get("src")
+                        if src is not None and "pdf" in src:
+                            anchor = "image: " + src
+        if anchor is not None:
+            links.append(_CLinkProxy(a, anchor, href))
+
+    if all_cls_keys:
+        all_cls_lower = idx.class_names_lower
+        if "pdf-download" in all_cls_lower or "pdf-container" in all_cls_lower:
+            for a in kept_as:
+                parent = a.getparent()
+                if parent is not None:
+                    pclass = parent.get("class")
+                    if pclass:
+                        pl = pclass.lower()
+                        if "pdf-download" in pl or "pdf-container" in pl:
+                            raw_t = (a.text or "") if len(a) == 0 else "".join(a.itertext())
+                            links.append(DuckLink(href=a.get("href"), anchor=raw_t))
+
+    for btn in c_by_tag.get("button", ()):
+        onclick = btn.get("onclick")
+        if onclick and ".pdf" in onclick:
+            match = _BUTTON_PDF_RE.search(onclick)
+            if match:
+                links.append(DuckLink(href=match.group(1), anchor="<button onclick>"))
+
+    return links
+
+
+def _get_useful_links_from_soup(soup):
+    idx = soup._get_index()
+    if hasattr(idx, "_c_by_tag"):
+        return _get_useful_links_from_c_soup(soup, idx)
+    by_tag = idx.by_tag
+    by_id = idx.by_id
+    by_class = idx.by_class
+    by_attr_val = idx.by_attr_val
+    rb = soup.raw_bytes_if_safe() if soup._str_cache is None else None
+
+    excluded = set()
+    add_ex = excluded.add
+
+    for tname, tid in _EXACT_ID_BAD:
+        tags = by_id.get(tid)
+        if tags:
+            for t in tags:
+                if t.name == tname:
+                    add_ex(id(t))
+    if by_id and "dt-cite" in idx.id_names_str:
+        for kid in by_id:
+            if kid.startswith("dt-cite"):
+                for t in by_id[kid]:
+                    if t.name == "div":
+                        add_ex(id(t))
+    for tname, cls in _EXACT_CLASS_BAD:
+        tags = by_class.get(cls)
+        if tags:
+            for t in tags:
+                if t.name == tname:
+                    c = t.attrs.get("class")
+                    if c == [cls] or c == cls:
+                        add_ex(id(t))
+    all_cls_keys = idx.class_names_str if by_class else ""
+    if all_cls_keys:
+        for tname, sub in _CONTAINS_CLASS_BAD:
+            if sub in all_cls_keys:
+                for ck in by_class:
+                    if sub in ck:
+                        if tname is None:
+                            for t in by_class[ck]:
+                                add_ex(id(t))
+                        else:
+                            for t in by_class[ck]:
+                                if t.name == tname:
+                                    add_ex(id(t))
+    for role in _ROLE_BAD:
+        tags = by_attr_val.get(("role", role))
+        if tags:
+            for t in tags:
+                add_ex(id(t))
+    for tname in ("d-appendix", "dt-appendix"):
+        tags = by_tag.get(tname)
+        if tags:
+            for t in tags:
+                add_ex(id(t))
+    if "ej-article-view" in by_id and "JCL-P" in idx.id_names_str:
+        for kid in by_id:
+            if "JCL-P" in kid:
+                for t in by_id[kid]:
+                    if (
+                        t.name == "p"
+                        and _has_ancestor(t, "div", anc_class_sub="ejp-fulltext-content")
+                        and _has_ancestor(t, "article", anc_id="ej-article-view")
+                    ):
+                        add_ex(id(t))
+    if all_cls_keys and "ref-list" in all_cls_keys and "reference" in all_cls_keys:
+        for ck in by_class:
+            if "reference" in ck:
+                for t in by_class[ck]:
+                    if t.name == "span" and _has_ancestor(t, "span", anc_class_sub="ref-list"):
+                        add_ex(id(t))
+    p_tags = by_tag.get("p", ())
+    td_tags = by_tag.get("td", ())
+    if (len(p_tags) + len(td_tags)) >= 20:
+        has_refs = rb is None or b"References" in rb
+    else:
+        has_refs = True
+    if has_refs:
+        for p in p_tags:
+            if "References" in _tag_direct_texts(p):
+                for sib in _following_siblings(p, "p"):
+                    add_ex(id(sib))
+        for td in td_tags:
+            if "References" in _tag_direct_texts(td):
+                for sib in _following_siblings(td, "td"):
+                    add_ex(id(sib))
+    for h2 in by_tag.get("h2", ()):
+        txts = _tag_direct_texts(h2)
+        if txts:
+            if "References" in txts:
+                for sib in _following_siblings(h2, "ul"):
+                    add_ex(id(sib))
+            if "Policies and information" in txts:
+                for sib in _following_siblings(h2, "ul"):
+                    add_ex(id(sib))
+            if "Notes" in txts:
+                for sib in _following_siblings(h2, "ol"):
+                    for p in sib.find_all("p", {"class": "alinea"}):
+                        c = p.attrs.get("class")
+                        if c == ["alinea"] or c == "alinea":
+                            add_ex(id(p))
+    for h3 in by_tag.get("h3", ()):
+        if "Acknowledgements" in _tag_direct_texts(h3):
+            for sib in _following_siblings(h3, "p"):
+                add_ex(id(sib))
+    for h4 in by_tag.get("h4", ()):
+        txts = _tag_direct_texts(h4)
+        if txts:
+            if "References" in txts:
+                for sib in _following_siblings(h4, "p"):
+                    add_ex(id(sib))
+            if any("Multimedia Appendix" in s for s in txts):
+                for sib in _following_siblings(h4, "a"):
+                    add_ex(id(sib))
+    for img in by_tag.get("img", ()):
+        src = img.attrs.get("src")
+        if src and "supplementary_material" in src:
+            for sib in _following_siblings(img, "p"):
+                add_ex(id(sib))
+    span_tags = by_tag.get("span", ())
+    if span_tags and (len(span_tags) < 25 or rb is None or b"Supplemental Material" in rb):
+        for sp in span_tags:
+            txts = _tag_direct_texts(sp)
+            if txts and any("Supplemental Material" in s for s in txts):
+                p1 = sp.parent
+                if p1 is not None and p1.name == "td":
+                    p2 = p1.parent
+                    if p2 is not None and p2.name == "tr":
+                        add_ex(id(p2))
+
+    a_tags = by_tag.get("a", ())
+    if excluded:
+        kept_as = []
+        for a in a_tags:
+            if id(a) in excluded:
+                continue
+            cur = a.parent
+            skip = False
+            while cur is not None and cur is not soup:
+                if id(cur) in excluded:
+                    skip = True
+                    break
+                cur = cur.parent
+            if not skip:
+                kept_as.append(a)
+    else:
+        kept_as = a_tags
+
+    links = []
+    _Tag = Tag
+    _str = str
+    _NavStr = NavigableString
+    for a in kept_as:
+        attrs = a.attrs
+        href = attrs.get("href")
+        if href is None:
+            continue
+        a_ch = a._ch
+        if a_ch is not None:
+            n_ch = len(a_ch)
+            if n_ch == 0:
+                raw_text = ""
+            elif n_ch == 1 and (type(a_ch[0]) is _str or type(a_ch[0]) is _NavStr):
+                raw_text = a_ch[0]
+            else:
+                raw_text = _tag_text_content(a)
+        else:
+            raw_text = _tag_text_content(a)
+        if raw_text and not raw_text.isascii():
+            raw_text = unicodedata.normalize('NFC', raw_text)
+        link_text = raw_text.strip().lower()
+        anchor = None
+        if link_text:
+            anchor = link_text
+        else:
+            dt = attrs.get("data-tooltip")
+            if dt is not None and "download pdf" in dt.lower():
+                anchor = dt
+            else:
+                ti = attrs.get("title")
+                if ti is not None and ("download fulltext" in ti.lower() or "download pdf" in ti.lower()):
+                    anchor = "title: " + ti
+                elif "?create_pdf_query" in href.lower():
+                    anchor = "pdf_generator"
+                else:
+                    if a_ch is None:
+                        a_ch = a.contents
+                    child_tags = [c for c in a_ch if type(c) is _Tag or isinstance(c, _Tag)]
+                    if len(child_tags) == 1 and child_tags[0].name == "img":
+                        src = child_tags[0].attrs.get("src")
+                        if src is not None and "pdf" in src:
+                            anchor = "image: " + src
+        if anchor is not None:
+            links.append(_SoupLinkProxy(a, anchor, href))
+
+    if all_cls_keys:
+        all_cls_lower = idx.class_names_lower
+        if "pdf-download" in all_cls_lower or "pdf-container" in all_cls_lower:
+            for a in kept_as:
+                parent = a.parent
+                if parent is not None and parent is not soup:
+                    pclass = parent.attrs.get("class")
+                    if pclass:
+                        pl = (" ".join(pclass) if type(pclass) is list else str(pclass)).lower()
+                        if "pdf-download" in pl or "pdf-container" in pl:
+                            links.append(DuckLink(href=a.attrs.get("href"), anchor=_tag_text_content(a)))
+
+    for btn in by_tag.get("button", ()):
+        onclick = btn.attrs.get("onclick")
+        if onclick and ".pdf" in onclick:
+            match = _BUTTON_PDF_RE.search(onclick)
+            if match:
+                links.append(DuckLink(href=match.group(1), anchor="<button onclick>"))
+
+    return links
+
+
+def get_useful_links(page, soup=None):
+    if soup is not None and type(soup) is IndexedSoup and not soup.is_xml:
+        return _get_useful_links_from_soup(soup)
+    if type(page) is IndexedSoup and not page.is_xml:
+        return _get_useful_links_from_soup(page)
+    links = []
+    if page is None:
+        if soup is None:
+            return []
+        page = str(soup)
+    if not isinstance(page, str):
+        page = str(page)
 
     tree = get_tree(page)
     if tree is None:
         return []
 
     # remove related content sections
-
-    bad_section_finders = [
-        # references and related content sections
-
-        "//div[@class=\'relatedItem\']",  #http://www.tandfonline.com/doi/abs/10.4161/auto.19496
-        "//ol[@class=\'links-for-figure\']",  #http://www.tandfonline.com/doi/abs/10.4161/auto.19496
-        "//div[@class=\'citedBySection\']",  #10.3171/jns.1966.25.4.0458
-        "//div[@class=\'references\']",  #https://www.emeraldinsight.com/doi/full/10.1108/IJCCSM-04-2017-0089
-        "//div[@class=\'moduletable\']",  # http://vestnik.mrsu.ru/index.php/en/articles2-en/80-19-1/671-10-15507-0236-2910-029-201901-1
-        "//div[contains(@class, 'ref-list')]", #https://www.jpmph.org/journal/view.php?doi=10.3961/jpmph.16.069
-        "//div[contains(@class, 'references')]", #https://venue.ep.liu.se/article/view/1498
-        "//div[@id=\'supplementary-material\']", #https://www.jpmph.org/journal/view.php?doi=10.3961/jpmph.16.069
-        "//div[@id=\'toc\']",  # https://www.elgaronline.com/view/edcoll/9781781004326/9781781004326.xml
-        "//div[contains(@class, 'cta-guide-authors')]",  # https://www.journals.elsevier.com/physics-of-the-dark-universe/
-        "//div[contains(@class, 'footer-publication')]",  # https://www.journals.elsevier.com/physics-of-the-dark-universe/
-        "//d-appendix",  # https://distill.pub/2017/aia/
-        "//dt-appendix",  # https://distill.pub/2016/handwriting/
-        "//div[starts-with(@id, 'dt-cite')]",  # https://distill.pub/2017/momentum/
-        "//ol[contains(@class, 'ref-item')]",  # http://www.cjcrcn.org/article/html_9778.html
-        "//div[contains(@class, 'NLM_back')]",      # https://pubs.acs.org/doi/10.1021/acs.est.7b05624
-        "//div[contains(@class, 'NLM_citation')]",  # https://pubs.acs.org/doi/10.1021/acs.est.7b05624
-        "//div[@id=\'relatedcontent\']",            # https://pubs.acs.org/doi/10.1021/acs.est.7b05624
-        "//div[@id=\'author-infos\']",  # https://www.tandfonline.com/doi/full/10.1080/01639374.2019.1670767
-        "//ul[@id=\'book-metrics\']",   # https://link.springer.com/book/10.1007%2F978-3-319-63811-9
-        "//section[@id=\'article_references\']",   # https://www.nejm.org/doi/10.1056/NEJMms1702111
-        "//section[@id=\'SupplementaryMaterial\']",   # https://link.springer.com/article/10.1057%2Fs41267-018-0191-3
-        "//div[@id=\'attach_additional_files\']",   # https://digitalcommons.georgiasouthern.edu/ij-sotl/vol5/iss2/14/
-        "//span[contains(@class, 'fa-lock')]",  # https://www.dora.lib4ri.ch/eawag/islandora/object/eawag%3A15303
-        "//ul[@id=\'reflist\']",  # https://elibrary.steiner-verlag.de/article/10.25162/sprib-2019-0002
-        "//div[@class=\'listbibl\']",  # http://sk.sagepub.com/reference/the-sage-handbook-of-television-studies
-        "//div[contains(@class, 'summation-section')]",  # https://www.tandfonline.com/eprint/EHX2T4QAGTIYVPK7MJBF/full?target=10.1080/20507828.2019.1614768
-        "//ul[contains(@class, 'references')]",  # https://www.tandfonline.com/eprint/EHX2T4QAGTIYVPK7MJBF/full?target=10.1080/20507828.2019.1614768
-        "//p[text()='References']/following-sibling::p", # http://researcherslinks.com/current-issues/Effect-of-Different-Temperatures-on-Colony/20/1/2208/html
-        "//span[contains(@class, 'ref-lnk')]",  # https://www.tandfonline.com/doi/full/10.1080/19386389.2017.1285143
-        "//div[@id=\'referenceContainer\']",  # https://www.jbe-platform.com/content/journals/10.1075/ld.00050.kra
-        "//div[contains(@class, 'table-of-content')]",  # https://onlinelibrary.wiley.com/doi/book/10.1002/9781118897126
-        "//img[contains(@src, 'supplementary_material')]/following-sibling::p", # https://pure.mpg.de/pubman/faces/ViewItemOverviewPage.jsp?itemId=item_2171702
-        "//span[text()[contains(., 'Supplemental Material')]]/parent::td/parent::tr",  # https://authors.library.caltech.edu/56142/
-        "//div[@id=\'utpPrimaryNav\']",  # https://utpjournals.press/doi/10.3138/jsp.51.4.10
-        "//p[@class=\'bibentry\']",  # http://research.ucc.ie/scenario/2019/01/Voelker/12/de
-        "//a[contains(@class, 'cover-out')]",  # https://doi.org/10.5152/dir.2019.18142
-        "//div[@class=\'footnotes\']",  # https://mhealth.jmir.org/2020/4/e19359/
-        "//div[contains(@class, 'foot_notes')]",  # https://books.openedition.org/pupo/43808 — footnotes cite third-party PDFs (oxjob #786)
-        "//*[contains(@class, 'widget--buy')]",  # https://books.openedition.org/pupo/43808 — "ePub / PDF" buy button → 7switch store (oxjob #786)
-        # reference / footnote containers that cite third-party PDFs (oxjob #786, same bug as OpenEdition on other templates)
-        "//div[contains(@class, 'eletters-comment')]",  # https://www.science.org/doi/10.1126/science.add2734 — reader eLetters cite third-party PDFs
-        "//ol[contains(@class, 'articlereference')]",  # https://www.annualreviews.org/content/journals/10.1146/annurev-polisci-040723-013245
-        "//li[contains(@class, 'refbody')]",  # annualreviews.org reference bodies
-        "//ol[contains(@class, 'references')]",  # https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0316527 — WHO/UNAIDS reports cited in <ol class="references">
-        "//section[@id=\'footnotes\']",  # https://dl.acm.org/doi/10.1145/3746132 — <section id="footnotes"> cites the UN report
-        "//*[@role=\'doc-footnote\']",  # DPUB-ARIA footnote (dl.acm.org)
-        "//*[@role=\'doc-endnotes\']",  # DPUB-ARIA endnotes
-        "//*[@role=\'doc-bibliography\']",  # DPUB-ARIA bibliography (dl.acm.org <section id="bibliography">)
-        "//h2[text()='References']/following-sibling::ul",  # http://hdl.handle.net/2027/spo.17063888.0037.114
-        "//section[@id=\'article-references\']",  # https://journals.lww.com/academicmedicine/Fulltext/2015/05000/Implicit_Bias_Against_Sexual_Minorities_in.8.aspx
-        "//div[@class=\'refs\']",  # https://articles.math.cas.cz/10.21136/AM.2020.0344-19
-        "//div[@class=\'citation-content\']",  # https://cdnsciencepub.com/doi/10.1139/cjz-2019-0247
-        "//li[@class=\'refbiblio\']",  # https://www.erudit.org/fr/revues/documentation/2021-v67-n1-documentation05867/1075634ar/
-        "//div[@class=\'Citation\']", # https://mijn.bsl.nl/seksualiteit-kinderwens-vruchtbaarheidsproblemen-en-vruchtbaarhe/16090564
-        "//section[@id=\'ej-article-sam-container\']", # https://journals.lww.com/epidem/Fulltext/2014/09000/Elemental_Composition_of_Particulate_Matter_and.5.aspx
-        "//h4[text()='References']/following-sibling::p",  # https://editions.lib.umn.edu/openrivers/article/mapping-potawatomi-presences/
-        "//li[contains(@class, 'article-references')]",  # https://www.nejm.org/doi/10.1056/NEJMc2032052
-        "//section[@id=\'supplementary-materials']", # https://www.science.org/doi/pdf/10.1126/science.aan5893
-        "//td[text()='References']/following-sibling::td", # http://www.rudmet.ru/journal/2021/article/33922/?language=en
-        "//article[@id=\'ej-article-view\']//div[contains(@class, 'ejp-fulltext-content')]//p[contains(@id, 'JCL-P')]",  # https://journals.lww.com/oncology-times/Fulltext/2020/11200/UpToDate.4.aspx
-        "//span[contains(@class, 'ref-list')]//span[contains(@class, 'reference')]", #  https://www.degruyter.com/document/doi/10.1515/ijamh-2020-0111/html
-        "//div[contains(@class, 'ncbiinpagenav')]",  # https://www.ncbi.nlm.nih.gov/pmc/articles/PMC6657953/
-        "//h4[text()[contains(., 'Multimedia Appendix')]]/following-sibling::a",  # https://www.researchprotocols.org/2019/1/e11540/
-        "//section[contains(@class, 'references')]",  # http://ojs.ual.es/ojs/index.php/eea/article/view/5974
-        "//h3[text()='Acknowledgements']/following-sibling::p",  # https://www.tandfonline.com/doi/full/10.1080/02635143.2016.1248928
-        "//div[@id=\'references-list\']",  # https://www.cambridge.org/core/books/abs/juries-lay-judges-and-mixed-courts/worldwide-perspective-on-lay-participation/E0CA7057A55D03C4500371752E352571
-        "//h2[text()='Notes']/following-sibling::ol//p[@class=\'alinea\']", # https://www.erudit.org/fr/revues/im/2015-n26-im02640/1037312ar/
-        "//h2[text()='Policies and information']/following-sibling::ul",  # https://www.emerald.com/insight/content/doi/10.1108/RSR-06-2021-0025/full/html
-
-        # can't tell what chapter/section goes with what doi
-        "//div[@id=\'booktoc\']",  # https://link.springer.com/book/10.1007%2F978-3-319-63811-9
-        "//div[@id=\'tocWrapper\']",  # https://www.elgaronline.com/view/edcoll/9781786431417/9781786431417.xml
-        "//tr[@class=\'bookTocEntryRow\']",  # https://www.degruyter.com/document/doi/10.3138/9781487514976/html
-    ]
-
-    for section_finder in bad_section_finders:
-        for bad_section in tree.xpath(section_finder):
-            bad_section.clear()
+    for marker, xpath in _USEFUL_LINKS_BAD_SECTIONS:
+        if marker in page:
+            for bad_section in xpath(tree):
+                bad_section.clear()
 
     # now get the links
-    link_elements = tree.xpath("//a")
+    link_elements = _ALL_A_XPATH(tree)
 
     for link in link_elements:
         # NFC: a page may spell accents decomposed (e + U+0301, PhareSST's "Te&#769;le&#769;charger"), which never
         # equals the precomposed literals the anchor checks use ("télécharger"); oxjob #937
-        link_text = unicodedata.normalize('NFC', link.text_content()).strip().lower()
+        raw_text = (link.text or "") if not len(link) else "".join(link.itertext())
+        if not raw_text.isascii():
+            raw_text = unicodedata.normalize('NFC', raw_text)
+        link_text = raw_text.strip().lower()
+        attrib = link.attrib
         if link_text:
             link.anchor = link_text
-            if "href" in link.attrib:
-                link.href = link.attrib["href"]
-        elif "data-tooltip" in link.attrib and 'download pdf' in link.attrib['data-tooltip'].lower():
-            link.anchor = link.attrib['data-tooltip']
-            if 'href' in link.attrib:
-                link.href = link.attrib['href']
-        elif 'title' in link.attrib and ('download fulltext' in link.attrib['title'].lower() or 'download pdf' in link.attrib['title'].lower()):
-            link.anchor = 'title: {}'.format(link.attrib['title'])
-            if 'href' in link.attrib:
-                link.href = link.attrib['href']
-        elif 'href' in link.attrib and '?create_pdf_query' in link.attrib['href'].lower():
+            if "href" in attrib:
+                link.href = attrib["href"]
+        elif "data-tooltip" in attrib and 'download pdf' in attrib['data-tooltip'].lower():
+            link.anchor = attrib['data-tooltip']
+            if 'href' in attrib:
+                link.href = attrib['href']
+        elif 'title' in attrib and ('download fulltext' in attrib['title'].lower() or 'download pdf' in attrib['title'].lower()):
+            link.anchor = 'title: {}'.format(attrib['title'])
+            if 'href' in attrib:
+                link.href = attrib['href']
+        elif 'href' in attrib and '?create_pdf_query' in attrib['href'].lower():
             link.anchor = 'pdf_generator'
-            link.href = link.attrib['href']
+            link.href = attrib['href']
         else:
             # also a useful link if it has a solo image in it, and that image includes "pdf" in its filename
-            link_content_elements = [l for l in link]
-            if len(link_content_elements) == 1:
-                link_insides = link_content_elements[0]
+            if len(link) == 1:
+                link_insides = link[0]
                 if link_insides.tag == "img":
                     if "src" in link_insides.attrib and "pdf" in link_insides.attrib["src"]:
                         link.anchor = "image: {}".format(link_insides.attrib["src"])
-                        if "href" in link.attrib:
-                            link.href = link.attrib["href"]
+                        if "href" in attrib:
+                            link.href = attrib["href"]
 
         if hasattr(link, "anchor") and hasattr(link, "href"):
             links.append(link)
 
     # parent classes are used to find the pdf download links
-    for link in tree.xpath("//a"):
-        parent_classes = ' '.join(link.xpath("./parent::*[1]/@class")).lower()
-        if "pdf-download" in parent_classes or "pdf-container" in parent_classes:
-            links.append(DuckLink(href=link.attrib.get("href"), anchor=link.text_content()))
+    if "pdf-" in page or "PDF-" in page or "Pdf-" in page or "pdf-" in page.lower():
+        for link in link_elements:
+            parent = link.getparent()
+            if parent is not None:
+                pclass = parent.attrib.get("class")
+                if pclass:
+                    pl = pclass.lower()
+                    if "pdf-download" in pl or "pdf-container" in pl:
+                        links.append(DuckLink(href=link.attrib.get("href"), anchor=link.text_content()))
 
     links += get_pdf_links_from_buttons(page)
 
     return links
-
 
 def is_purchase_link(link):
     # = closed journal http://www.sciencedirect.com/science/article/pii/S0147651300920050
@@ -523,419 +1488,287 @@ def is_not_pdf_file(url):
         parsed.netloc.endswith("archive.org") and parsed.path.startswith("/compress/"))
 
 
+_HREF_WHITELIST_LOWER = (
+    '190317_maintext_figures_jnnp.pdf',
+    'using%20google%20forms%20to%20track%20library%20space%20usage%20w%20figures.pdf',
+)
+
+_HREF_WHITELIST_RE = re.compile(
+    r'(?:^|onlinelibrary\.wiley\.com)/doi/(?:pdfdirect|pdf|epdf)/10\.1002/[^?#\s"\'<>]+\.fmatter(?:[?#].*)?$'
+    r'|^https?://api\.taylorfrancis\.com/content/books/[^?#]+/download\?'
+    r'(?=[^#]*\bidentifierName=doi\b)'
+    r'(?=[^#]*\bidentifierValue=10\.)'
+    r'(?=[^#]*\btype=googlepdf\b).*$',
+    re.IGNORECASE,
+)
+
+_HREF_BLACKLIST_WORDS = (
+    "/eab/",
+    "/suppl_file/",
+    "supplementary+file",
+    "showsubscriptions",
+    "/faq",
+    "{{",
+    "cdt-flyer",
+    "figures",
+    "price-lists",
+    "aaltodoc_pdf_a.pdf",
+    "janssenmd.com",
+    "community-register",
+    "quickreference",
+    "libraryrequestform",
+    "iporeport",
+    "no_local_copy",
+    ".zip",
+    "/files-archive",
+    ".gz",
+    ".tar.",
+    "/doi/full/10.1642",
+    "hyke.org",
+    "&rendering=",
+    ".fmatter",
+    "/samples/",
+    "letter_to_publisher",
+    "first-page",
+    "lib_rec_form",
+    "ebook-flyer",
+    "accesorestringido",
+    "/productflyer/",
+    "/author_agreement",
+    "supinfo.pdf",
+    "/appendix",
+    "content_policy.pdf",
+    "booktoc.pdf",
+    "bookbackmatter.pdf",
+    "publishers-catalogue",
+    "_toc_",
+    "adobe.com/products/acrobat",
+    "featured-article-pdf",
+    "modern-slavery-act-statement.pdf",
+    "deposit_agreement",
+    "/product_flyer/",
+    "links.lww.com/jbjs/f791",
+    "ctr_media_kit",
+    "ctr_advertising_rates",
+    "format=googlepreviewpdf",
+    "type=googlepdf",
+    "guide_authors",
+    "_toc.pdf",
+    "_bookbackmatter.pdf",
+    "_booktoc.pdf",
+    "-supplement.pdf",
+    "ethicspolicy.pdf",
+    "coi_disclosure.pdf",
+    "_leaflet.pdf",
+    "user-manual.pdf",
+    "table_final.pdf",
+    "/doi/full/10.18553/jmcp.",
+    "bilkent-research-paper.pdf",
+    "guia_busquedas_avanzadas.pdf",
+    "pdfs/2017-legacy-1516816496183.pdf",
+    "termsofuse.pdf",
+    "javascript:void",
+    "/downloadsummary/",
+    "wos000382116900027.pdf",
+)
+
+_HREF_BLACKLIST_RE = re.compile("|".join(re.escape(w) for w in _HREF_BLACKLIST_WORDS))
+
+_HREF_BAD_PATTERNS_RE = re.compile(
+    r'jmir_v[a-z0-9]+_app\d+\.pdf'
+    r'|/(?:usage|downloads?)[-_]?(?:metrics|statistics|stats)(?:[/?#]|$)'
+    r'|nationalacademies\.org/projects/[^/?#]+/download-bios(?:[/?#]|$)',
+    re.IGNORECASE,
+)
+
+_ANCHOR_BLACKLIST_WORDS = (
+    "user",
+    "guide",
+    "checklist",
+    "abstracts",
+    "downloaded publications",
+    "metadata from the pdf file",
+    "récupérer les métadonnées à partir d'un fichier pdf",
+    "bulk downloads",
+    "license agreement",
+    "masthead",
+    "download statistics",
+    "supplement",
+    "figure",
+    "faq",
+    "download mods",
+    "bibtex citations",
+    "ris citations",
+    "acs activeview pdf",
+    "submission form",
+    "sample pages",
+    "download this page",
+    "download left page",
+    "download right page",
+    "author agreement",
+    "map to our office",
+    "download flyer",
+    "download extract",
+    "call for papers",
+    "view pdf flyer",
+    "full text html",
+    "submitting an item to the open research repository",
+    "download our catalogue",
+    "reprint order form",
+    "cost confirmation and order form",
+)
+
+_ANCHOR_BLACKLIST_RE = re.compile("|".join(re.escape(w) for w in _ANCHOR_BLACKLIST_WORDS))
+
+_KNOWN_BAD_HOST_RE = re.compile(
+    r'^https?://(?:repositorio\.uchile\.cl/handle|dial\.uclouvain\.be'
+    r'|(?:www)?\.goodfellowpublishers\.com|(?:www)?\.intellectbooks\.com'
+    r'|philpapers.org/rec/FISBAI|eresearch\.qmu\.ac\.uk/)'
+)
+_BAD_META_PDF_LINKS_RE = re.compile(
+    r'^https?://(?:cora\.ucc\.ie/bitstream/|zefq-journal\.com/|www\.nowpublishers\.com/)'
+    r'|^https://dsa\.fullsight\.org/api/v1/'
+)
+_BAD_META_PDF_SITES_RE = re.compile(
+    r'^https?://(?:researchonline\.federation\.edu\.au/vital/access/manager/Repository/'
+    r'|www.dora.lib4ri.ch/[^/]*/islandora/object/'
+    r'|ifs\.org\.uk/publications/'
+    r'|ogma\.newcastle\.edu\.au'
+    r'|cjon\.ons\.org'
+    r'|nowpublishers\.com'
+    r'|dspace\.library\.uu\.nl)'
+)
+
+
 def has_bad_href_word(href):
     if is_not_pdf_file(href):  # skip to the next candidate link, not to no PDF at all
         return True
-    href_blacklist = [
-        # = closed 10.1021/acs.jafc.6b02480
-        # editorial and advisory board
-        "/eab/",
-
-        # = closed 10.1021/acs.jafc.6b02480
-        "/suppl_file/",
-
-        # https://lirias.kuleuven.be/handle/123456789/372010
-        "supplementary+file",
-
-        # http://www.jstor.org/action/showSubscriptions
-        "showsubscriptions",
-
-        # 10.7763/ijiet.2014.v4.396
-        "/faq",
-
-        # 10.1515/fabl.1988.29.1.21
-        "{{",
-
-        # 10.2174/1389450116666150126111055
-        "cdt-flyer",
-
-        # 10.1111/fpa.12048
-        "figures",
-
-        # https://www.crossref.org/iPage?doi=10.3138%2Fecf.22.1.1
-        "price-lists",
-
-        # https://aaltodoc.aalto.fi/handle/123456789/30772
-        "aaltodoc_pdf_a.pdf",
-
-        # prescribing information, see http://www.nejm.org/doi/ref/10.1056/NEJMoa1509388#t=references
-        "janssenmd.com",
-
-        # prescribing information, see http://www.nejm.org/doi/ref/10.1056/NEJMoa1509388#t=references
-        "community-register",
-
-        # prescribing information, see http://www.nejm.org/doi/ref/10.1056/NEJMoa1509388#t=references
-        "quickreference",
-
-        # 10.4158/ep.14.4.458
-        "libraryrequestform",
-
-        # http://www.nature.com/nutd/journal/v6/n7/full/nutd201620a.html
-        "iporeport",
-
-        #https://ora.ox.ac.uk/objects/uuid:06829078-f55c-4b8e-8a34-f60489041e2a
-        "no_local_copy",
-
-        ".zip",
-
-        # InvenioRDM's "Download all" button: a zip of every file in the record (https://zenodo.org/records/5807860)
-        "/files-archive",
-
-        # https://zenodo.org/record/1238858
-        ".gz",
-
-        # https://zenodo.org/record/1238858
-        ".tar.",
-
-        # http://www.bioone.org/doi/full/10.1642/AUK-18-8.1
-        "/doi/full/10.1642",
-
-        # dating site :(  10.1137/S0036142902418680 http://citeseerx.ist.psu.edu/viewdoc/summary?doi=10.1.1.144.7627
-        "hyke.org",
-
-        # is a citation http://orbit.dtu.dk/en/publications/autonomous-multisensor-microsystem-for-measurement-of-ocean-water-salinity(1dea807b-c309-40fd-a623-b6c28999f74f).html
-        "&rendering=",
-
-        ".fmatter",
-
-        "/samples/",
-
-        # http://ira.lib.polyu.edu.hk/handle/10397/78907
-        "letter_to_publisher",
-
-        # https://www.sciencedirect.com/science/article/abs/pii/S1428226796700911?via%3Dihub
-        'first-page',
-
-        # https://www.mitpressjournals.org/doi/abs/10.1162/evco_a_00219
-        'lib_rec_form',
-
-        # http://www.eurekaselect.com/107875/chapter/climate-change-and-snow-cover-in-the-european-alp
-        'ebook-flyer',
-
-        # http://digital.csic.es/handle/10261/134122
-        'accesoRestringido',
-
-        # https://www.springer.com/statistics/journal/11222
-        '/productFlyer/',
-
-        # https://touroscholar.touro.edu/nymc_fac_pubs/622/
-        '/author_agreement',
-
-        # http://orca.cf.ac.uk/115888/
-        'supinfo.pdf',
-
-        # http://orca.cf.ac.uk/619/
-        '/Appendix',
-
-        # https://digitalcommons.fairfield.edu/business-facultypubs/31/
-        'content_policy.pdf',
-
-        # http://cds.cern.ch/record/1338672
-        'BookTOC.pdf',
-        'BookBackMatter.pdf',
-
-        # https://www.goodfellowpublishers.com/academic-publishing.php?content=doi&doi=10.23912/9781911396512-3599
-        'publishers-catalogue',
-
-        # https://orbi.uliege.be/handle/2268/212705
-        "_toc_",
-
-        # https://pubs.usgs.gov/of/2004/1004/
-        "adobe.com/products/acrobat",
-
-        # https://physics.aps.org/articles/v13/31
-        "featured-article-pdf",
-
-        # http://www.jstor.org.libezproxy.open.ac.uk/stable/1446650
-        "modern-slavery-act-statement.pdf",
-
-        # https://pearl.plymouth.ac.uk/handle/10026.1/15597
-        "Deposit_Agreement",
-
-        # https://www.e-elgar.com/shop/gbp/the-elgar-companion-to-social-economics-second-edition-9781783478538.html
-        '/product_flyer/',
-
-        # https://journals.lww.com/jbjsjournal/FullText/2020/05200/Better_Late_Than_Never,_but_Is_Early_Best__.15.aspx
-        'links.lww.com/JBJS/F791',
-
-        # https://ctr.utpjournals.press/doi/10.3138/ctr.171.005
-        'ctr_media_kit',
-        'ctr_advertising_rates',
-
-        # https://www.taylorfrancis.com/books/9780429465307
-        'format=googlePreviewPdf',
-        'type=googlepdf',
-
-        # https://doaj.org/article/09fd431c6c99432490d9c4dfbfb2be98
-        'guide_authors',
-
-        # http://cds.cern.ch/record/898845/files/
-        '_TOC.pdf',
-        '_BookBackMatter.pdf',
-        '_BookTOC.pdf',
-
-        # https://www.econometricsociety.org/publications/econometrica/2019/05/01/distributional-framework-matched-employer-employee-data
-        '-supplement.pdf',
-
-        # https://www.thebhs.org/publications/the-herpetological-journal/volume-29-number-3-july-2019/1935-06-observations-of-threatened-asian-box-turtles-i-cuora-i-spp-on-trade-in-vietnam
-        'ethicspolicy.pdf',
-
-        # https://journals.lww.com/annalsofsurgery/Abstract/9000/Frailty_in_Older_Patients_Undergoing_Emergency.95070.aspx
-        'coi_disclosure.pdf',
-
-        # https://doi.org/10.1504/ijbge.2020.10028180
-        '_leaflet.pdf',
-
-        # https://search.mandumah.com/Record/1037229
-        'User-manual.pdf',
-
-        # https://dspace.stir.ac.uk/handle/1893/27593
-        'table_final.pdf',
-
-        # https://www.jmcp.org/doi/full/10.18553/jmcp.2019.25.7.817
-        '/doi/full/10.18553/jmcp.',
-
-        # http://repository.bilkent.edu.tr/handle/11693/75891
-        'Bilkent-research-paper.pdf',
-
-        # http://repositorio.conicyt.cl/handle/10533/172208
-        'guia_busquedas_avanzadas.pdf',
-
-        # https://journals.physiology.org/doi/abs/10.1152/ajplegacy.1910.26.6.413
-        'PDFs/2017-Legacy-1516816496183.pdf',
-
-        # https://opendocs.ids.ac.uk/opendocs/handle/20.500.12413/14067
-        'TermsOfUse.pdf',
-
-        # https://www.techscience.com/cmc/v70n3/44999
-        'javascript:void',
-
-        # https://www.nowpublishers.com/article/Details/FIN-015
-        '/DownloadSummary/',
-
-        # https://repositorio.unesp.br/handle/11449/161850
-        'WOS000382116900027.pdf',
-    ]
-
-    href_whitelist = [
-        # https://zenodo.org/record/3831263
-        '190317_MainText_Figures_JNNP.pdf',
-        # https://archive.nyu.edu/handle/2451/34777?mode=full
-        'Using%20Google%20Forms%20to%20Track%20Library%20Space%20Usage%20w%20figures.pdf',
-    ]
-    href_whitelist_patterns = [
-        # Wiley book front-matter landing pages expose the article PDF via
-        # citation_pdf_url and /doi/pdf/10.1002/...fmatter anchors. The global
-        # ".fmatter" blacklist is meant to avoid unrelated book front matter,
-        # not to suppress a DOI-scoped Wiley PDF for the current row.
-        r'(?:^|onlinelibrary\.wiley\.com)/doi/(?:pdfdirect|pdf|epdf)/10\.1002/[^?#\s"\'<>]+\.fmatter(?:[?#].*)?$',
-        # TaylorFrancis book pages expose DOI-scoped PDF downloads through the
-        # api.taylorfrancis.com content endpoint. The global "type=googlepdf"
-        # blacklist suppresses catalog previews; keep the real DOI download.
-        r'^https?://api\.taylorfrancis\.com/content/books/[^?#]+/download\?'
-        r'(?=[^#]*\bidentifierName=doi\b)'
-        r'(?=[^#]*\bidentifierValue=10\.)'
-        r'(?=[^#]*\btype=googlepdf\b).*$',
-    ]
-
-    for good_word in href_whitelist:
-        if good_word.lower() in href.lower():
+    href_lower = href.lower()
+    for good_word in _HREF_WHITELIST_LOWER:
+        if good_word in href_lower:
             return False
 
-    for good_pattern in href_whitelist_patterns:
-        if re.search(good_pattern, href, re.IGNORECASE):
-            return False
+    if _HREF_WHITELIST_RE.search(href):
+        return False
 
-    for bad_word in href_blacklist:
-        if bad_word.lower() in href.lower():
-            return True
+    if _HREF_BLACKLIST_RE.search(href_lower):
+        return True
 
-    bad_patterns = [
-        r'jmir_v[a-z0-9]+_app\d+\.pdf',  # https://www.jmir.org/2019/9/e15011
-        # A usage-statistics route shows how often the file was downloaded; it is not the file (#2239):
-        # https://repository.hkust.edu.hk/ir/usage-metrics/download/1783.1-136951, anchor "Full-text downloads".
-        # Only a path part named so: a file called "...non-linear metrics contribution.pdf" is still a file.
-        r'/(?:usage|downloads?)[-_]?(?:metrics|statistics|stats)(?:[/?#]|$)',
-        # A National Academies study's project page lists "Download all bios" (the committee members' biographies,
-        # an 8-page dompdf file) before the report's own "Download PDF"; 160 NAP reports served the bios file as
-        # their PDF (oxjob #1152, ZD 28305, 10.17226/28582 via projects/HMD-FNB-23-06/publication/28582).
-        r'nationalacademies\.org/projects/[^/?#]+/download-bios(?:[/?#]|$)',
-    ]
-
-    for bad_pattern in bad_patterns:
-        if re.findall(bad_pattern, href, re.IGNORECASE):
-            return True
+    if _HREF_BAD_PATTERNS_RE.search(href):
+        return True
 
     return False
 
 
 def has_bad_anchor_word(anchor_text):
-    anchor_blacklist = [
-        # = closed repo https://works.bepress.com/ethan_white/27/
-        "user",
-        "guide",
-
-        # = closed 10.1038/ncb3399
-        "checklist",
-
-        # wrong link
-        "abstracts",
-
-        # http://orbit.dtu.dk/en/publications/autonomous-multisensor-microsystem-for-measurement-of-ocean-water-salinity(1dea807b-c309-40fd-a623-b6c28999f74f).html
-        "downloaded publications",
-
-        # https://hal.archives-ouvertes.fr/hal-00085700
-        "metadata from the pdf file",
-        "récupérer les métadonnées à partir d'un fichier pdf",
-
-        # = closed http://europepmc.org/abstract/med/18998885
-        "bulk downloads",
-
-        # http://www.utpjournals.press/doi/pdf/10.3138/utq.35.1.47
-        "license agreement",
-
-        # = closed 10.1021/acs.jafc.6b02480
-        "masthead",
-
-        # closed http://eprints.soton.ac.uk/342694/
-        "download statistics",
-
-        # no examples for these yet
-        "supplement",
-        "figure",
-        "faq",
-
-        # https://www.biodiversitylibrary.org/bibliography/829
-        "download MODS",
-        "BibTeX citations",
-        "RIS citations",
-
-        'ACS ActiveView PDF',
-
-        # https://doi.org/10.11607/jomi.4336
-        'Submission Form',
-
-        # https://doi.org/10.1117/3.651915
-        'Sample Pages',
-
-        # https://babel.hathitrust.org/cgi/pt?id=uc1.e0000431916&view=1up&seq=24
-        'Download this page',
-        'Download left page',
-        'Download right page',
-
-        # https://touroscholar.touro.edu/nymc_fac_pubs/622/
-        'author agreement',
-
-        # https://www.longwoods.com/content/25849
-        'map to our office',
-
-        # https://www.e-elgar.com/shop/the-art-of-mooting
-        'download flyer',
-
-        # https://www.nowpublishers.com/article/Details/ENT-062
-        'download extract',
-
-        # https://utpjournals.press/doi/full/10.3138/jsp.48.3.137
-        'Call for Papers',
-
-        # https://brill.com/view/title/14711
-        'View PDF Flyer',
-
-        # https://doi.org/10.17582/journal.pjz/20190204150214
-        'Full Text HTML',
-
-        # https://openresearch-repository.anu.edu.au/password-login
-        'Submitting an item to the Open Research repository',
-
-        # https://www.wageningenacademic.com/doi/10.3920/BM2020.0057
-        'Download our catalogue',
-
-        # https://onlinelibrary.wiley.com/toc/15213994/1877/89/22
-        'Reprint Order Form',
-        'Cost Confirmation and Order Form',
-    ]
-    for bad_word in anchor_blacklist:
-        if bad_word.lower() in anchor_text.lower():
-            return True
-
-    return False
+    return bool(_ANCHOR_BLACKLIST_RE.search(anchor_text.lower()))
 
 
 def is_known_bad_link(resolved_url, link: DuckLink):
-    if re.search(r'^https?://repositorio\.uchile\.cl/handle', resolved_url):
-        # these are abstracts
-        return re.search(r'item_\d+\.pdf', link.href or '')
-
-    if re.search(r'^https?://dial\.uclouvain\.be', resolved_url):
-        # disclaimer parameter is an unstable key
-        return re.search(r'downloader\.php\?.*disclaimer=', link.href or '')
-
-    if re.search(r'^https?://(?:www)?\.goodfellowpublishers\.com', resolved_url):
-        return re.search(r'free_files/', link.href or '', re.IGNORECASE)
-
-    if re.search(r'^https?://(?:www)?\.intellectbooks\.com', resolved_url):
-        return re.search(r'_nfc', link.href or '', re.IGNORECASE)
-
-    if re.search(r'^https?://philpapers.org/rec/FISBAI', resolved_url):
-        return link.href and link.href.endswith('FISBAI.pdf')
-
-    if re.search(r'^https?://eresearch\.qmu\.ac\.uk/', resolved_url):
-        return link.href and 'appendix.pdf' in link.href
-
-    bad_meta_pdf_links = [
-        r'^https?://cora\.ucc\.ie/bitstream/',
-        # https://cora.ucc.ie/handle/10468/3838
-        r'^https?://zefq-journal\.com/',
-        # https://zefq-journal.com/article/S1865-9217(09)00200-1/pdf
-        r'^https?://www\.nowpublishers\.com/',
-        # https://www.nowpublishers.com/article/Details/ENT-062
-        r'^https://dsa\.fullsight\.org/api/v1/'
-    ]
+    if _KNOWN_BAD_HOST_RE.search(resolved_url):
+        if re.search(r'^https?://repositorio\.uchile\.cl/handle', resolved_url):
+            return re.search(r'item_\d+\.pdf', link.href or '')
+        if re.search(r'^https?://dial\.uclouvain\.be', resolved_url):
+            return re.search(r'downloader\.php\?.*disclaimer=', link.href or '')
+        if re.search(r'^https?://(?:www)?\.goodfellowpublishers\.com', resolved_url):
+            return re.search(r'free_files/', link.href or '', re.IGNORECASE)
+        if re.search(r'^https?://(?:www)?\.intellectbooks\.com', resolved_url):
+            return re.search(r'_nfc', link.href or '', re.IGNORECASE)
+        if re.search(r'^https?://philpapers.org/rec/FISBAI', resolved_url):
+            return link.href and link.href.endswith('FISBAI.pdf')
+        if re.search(r'^https?://eresearch\.qmu\.ac\.uk/', resolved_url):
+            return link.href and 'appendix.pdf' in link.href
 
     if link.anchor == '<meta citation_pdf_url>':
-        for url_pattern in bad_meta_pdf_links:
-            if re.search(url_pattern, link.href or ''):
-                return True
-
-    bad_meta_pdf_sites = [
-        # https://researchonline.federation.edu.au/vital/access/manager/Repository/vital:11142
-        r'^https?://researchonline\.federation\.edu\.au/vital/access/manager/Repository/',
-        r'^https?://www.dora.lib4ri.ch/[^/]*/islandora/object/',
-        r'^https?://ifs\.org\.uk/publications/',
-        # https://ifs.org.uk/publications/14795
-        r'^https?://ogma\.newcastle\.edu\.au',
-        # https://nova.newcastle.edu.au/vital/access/manager/Repository/uon:6800/ATTACHMENT01
-        r'^https?://cjon\.ons\.org',
-        # https://cjon.ons.org/file/laursenaugust2020cjonpdf/download
-        r'^https?://nowpublishers\.com',
-        # https://nowpublishers.com/article/Details/ENT-085-2
-        r'^https?://dspace\.library\.uu\.nl',
-        # a better link with no redirect is in the page body
-    ]
-
-    if link.anchor == '<meta citation_pdf_url>':
-        for url_pattern in bad_meta_pdf_sites:
-            if re.search(url_pattern, resolved_url or ''):
-                return True
+        if _BAD_META_PDF_LINKS_RE.search(link.href or ''):
+            return True
+        if _BAD_META_PDF_SITES_RE.search(resolved_url or ''):
+            return True
 
     if link.href == 'https://dsq-sds.org/article/download/298/345':
         return True
 
     return False
 
-def get_pdf_from_javascript(page):
-    patterns = [
-        r'"pdfUrl":"(.*?)"',
-        r'"exportPdfDownloadUrl": ?"(.*?)"',
-        r'"downloadPdfUrl":"(.*?)"',
-        r'"fullTextPdfUrl":"(.*?)"'
-    ]
-    matches = []
-    for pattern in patterns:
-        matches += re.findall(pattern, page)
-    if matches:
-        return DuckLink(href=decode_escaped_href(matches[0]), anchor="JavaScript PDF")
+_JS_PDF_PATTERNS = (
+    ('"pdfUrl":"', re.compile(r'"pdfUrl":"(.*?)"')),
+    ('"exportPdfDownloadUrl":', re.compile(r'"exportPdfDownloadUrl": ?"(.*?)"')),
+    ('"downloadPdfUrl":"', re.compile(r'"downloadPdfUrl":"(.*?)"')),
+    ('"fullTextPdfUrl":"', re.compile(r'"fullTextPdfUrl":"(.*?)"')),
+)
+_JS_PDF_BYTE_HINTS = (
+    b'"pdfUrl":"',
+    b'"exportPdfDownloadUrl":',
+    b'"downloadPdfUrl":"',
+    b'"fullTextPdfUrl":"',
+)
+_JS_PDF_STR_HINTS = (
+    '"pdfUrl":"',
+    '"exportPdfDownloadUrl":',
+    '"downloadPdfUrl":"',
+    '"fullTextPdfUrl":"',
+)
+
+
+def get_pdf_from_javascript(page, soup=None):
+    if page is None:
+        if soup is None:
+            return None
+        if type(soup) is IndexedSoup:
+            if not soup.raw_might_contain_any_bytes(_JS_PDF_BYTE_HINTS):
+                return None
+            if soup._str_cache is None:
+                # BS4 escapes '"' to '&quot;' inside attribute values, so literal
+                # '"pdfUrl":"' etc. in str(soup) can only appear in text/script/comment nodes.
+                h0, h1, h2, h3 = _JS_PDF_STR_HINTS
+                found_hint = False
+                if soup._c_mode and soup._c_root is not None:
+                    for el in soup._c_root.iter():
+                        t = el.text
+                        if t and '"' in t and (h0 in t or h1 in t or h2 in t or h3 in t):
+                            found_hint = True
+                            break
+                        tl = el.tail
+                        if tl and '"' in tl and (h0 in tl or h1 in tl or h2 in tl or h3 in tl):
+                            found_hint = True
+                            break
+                else:
+                    _str = str
+                    _Tag = Tag
+                    stack = [soup._ch if soup._ch is not None else soup.contents]
+                    while stack:
+                        for node in stack.pop():
+                            tn = type(node)
+                            if tn is _Tag:
+                                sub = node._ch
+                                if sub is None:
+                                    sub = node.contents
+                                if sub:
+                                    stack.append(sub)
+                            elif isinstance(node, _str):
+                                if '"' in node and (h0 in node or h1 in node or h2 in node or h3 in node):
+                                    found_hint = True
+                                    break
+                        if found_hint:
+                            break
+                if not found_hint:
+                    return None
+        page = str(soup)
+    for hint, pattern in _JS_PDF_PATTERNS:
+        if hint in page:
+            m = pattern.search(page)
+            if m:
+                return DuckLink(href=decode_escaped_href(m.group(1)), anchor="JavaScript PDF")
     return None
+
+
+_SD_META_PII_RE = re.compile(r'<meta\s+content="([^"]+)"\s+name="citation_pii"')
+_SD_JSON_PII_RE = re.compile(r'"pii":"([^"]+)"')
+_SD_JSON_MD5_RE = re.compile(r'"md5":"([^"]+)"')
+_SD_JSON_PID_RE = re.compile(r'"pid":"([^"]+)"')
+_SD_PDF_URL_RE = re.compile(
+    r'(https://www\.sciencedirect\.com/science/article/pii/[A-Za-z0-9]+/pdf(?:ft)?(?:\?[^"\'&\s]+)?)'
+)
 
 
 def find_sciencedirect_pdf_link(resolved_url, soup, page_with_scripts=None):
@@ -953,13 +1786,38 @@ def find_sciencedirect_pdf_link(resolved_url, soup, page_with_scripts=None):
         if href and href.startswith('http'):
             return DuckLink(href=href, anchor="View PDF")
 
+    if type(soup) is IndexedSoup and soup._str_cache is None:
+        meta_pii = soup.find('meta', attrs={'name': 'citation_pii'})
+        if meta_pii is not None:
+            m_attrs = meta_pii.attrs
+            pii_val = m_attrs.get('content')
+            if (
+                isinstance(pii_val, str)
+                and pii_val
+                and '"' not in pii_val
+                and '&' not in pii_val
+                and '<' not in pii_val
+                and '>' not in pii_val
+                and not any('content' < k < 'name' for k in m_attrs)
+                and not soup.raw_might_contain('"md5":"')
+            ):
+                return DuckLink(
+                    href=f"https://www.sciencedirect.com/science/article/pii/{pii_val}/pdf",
+                    anchor="ScienceDirect PDF",
+                )
+        elif (
+            not soup.raw_might_contain('"pii":"')
+            and not soup.raw_might_contain('sciencedirect.com/science/article/pii/')
+        ):
+            return None
+
     # If no direct link, construct the PDF URL from page metadata
     page_str = str(soup)
 
     # Extract the pii value (article identifier)
-    pii_match = re.search(r'<meta\s+content="([^"]+)"\s+name="citation_pii"', page_str)
+    pii_match = _SD_META_PII_RE.search(page_str)
     if not pii_match:
-        pii_match = re.search(r'"pii":"([^"]+)"', page_str)
+        pii_match = _SD_JSON_PII_RE.search(page_str)
 
     if pii_match:
         pii = pii_match.group(1)
@@ -969,8 +1827,8 @@ def find_sciencedirect_pdf_link(resolved_url, soup, page_with_scripts=None):
         # https://www.sciencedirect.com/science/article/pii/{PII}/pdfft?md5={MD5_HASH}&pid={PID}
 
         # First, try to find these values in the page
-        md5_match = re.search(r'"md5":"([^"]+)"', page_str)
-        pid_match = re.search(r'"pid":"([^"]+)"', page_str)
+        md5_match = _SD_JSON_MD5_RE.search(page_str)
+        pid_match = _SD_JSON_PID_RE.search(page_str)
 
         if md5_match and pid_match:
             md5 = md5_match.group(1)
@@ -984,8 +1842,7 @@ def find_sciencedirect_pdf_link(resolved_url, soup, page_with_scripts=None):
             return DuckLink(href=pdf_url, anchor="ScienceDirect PDF")
 
     # Look for PDF links with specific patterns in the URL
-    pdf_url_pattern = re.search(
-        r'(https://www\.sciencedirect\.com/science/article/pii/[A-Za-z0-9]+/pdf(?:ft)?(?:\?[^"\'&\s]+)?)', page_str)
+    pdf_url_pattern = _SD_PDF_URL_RE.search(page_str)
     if pdf_url_pattern:
         return DuckLink(href=pdf_url_pattern.group(1), anchor="ScienceDirect PDF")
 
@@ -1018,6 +1875,15 @@ def find_suigeneris_book_pdf_link(resolved_url, soup):
     return True, DuckLink(href=link['href'].strip(), anchor='OA-PDF')
 
 
+_OCLC_URL_RE = re.compile(r'^https?://(www\.)?oclc\.org')
+_RUDMET_URL_RE = re.compile(r'^https?://(www\.)?rudmet\.ru/journal/')
+_RUDMET_HREF_RE = re.compile(r'^https?://(www\.)?rudmet\.net/media/articles/.*\.pdf$')
+_UU_DSPACE_URL_RE = re.compile(r'^https?://dspace\.library\.uu\.nl/')
+_VERSION_LABEL_RE = re.compile(
+    r'^(?:submitted|accepted|published) version(?:\s+\([0-9.,gmkb ]+\))?$'
+)
+
+
 def find_pdf_link(resolved_url, soup, page_with_scripts=None) -> DuckLink:
     from parseland_lib.publisher.parsers.utp import UniversityOfTorontoPress
     # before looking in links, look in meta for the pdf link
@@ -1025,9 +1891,6 @@ def find_pdf_link(resolved_url, soup, page_with_scripts=None) -> DuckLink:
     # = open journal http://doi.org/10.1002/meet.2011.14504801327
     # = open repo http://hdl.handle.net/10088/17542
     # = open http://handle.unsw.edu.au/1959.4/unsworks_38708 cc-by
-
-    # logger.info(page)
-    page = str(soup)
 
     if "sciencedirect.com" in resolved_url:
         sd_link = find_sciencedirect_pdf_link(resolved_url, soup, page_with_scripts)
@@ -1038,27 +1901,89 @@ def find_pdf_link(resolved_url, soup, page_with_scripts=None) -> DuckLink:
     if is_sg_book_page:
         return sg_link
 
-    links = [get_pdf_in_meta(page)] + [get_pdf_from_javascript(page_with_scripts or page)] + get_useful_links(page)
-    links = [link for link in links if link is not None]
-
-    # Prioritize PDF-shaped candidates before applying the 50-link safety cap.
-    # On busy publisher pages (e.g. www.jacc.org, www.auajournals.org), the
-    # actual PDF anchor sits past 50+ navigation / sidebar / related-articles
-    # links — the unsorted cap was silently clipping them. Sorting PDF-shaped
-    # links to the front keeps the 50-cap as a hard upper bound while ensuring
-    # every plausible PDF link is evaluated.
     def _is_pdf_shaped(l) -> bool:
         h = (l.href or "").lower()
-        return any(
-            t in h
-            for t in ("/pdf", "/epdf", "pdfft", ".pdf", "downloadpdf")
+        return (
+            "/pdf" in h
+            or "/epdf" in h
+            or "pdfft" in h
+            or ".pdf" in h
+            or "downloadpdf" in h
         )
+
+    meta_link = get_pdf_in_meta(None, soup=soup)
+    if meta_link is not None and _is_pdf_shaped(meta_link):
+        if (
+            not is_known_bad_link(resolved_url, meta_link)
+            and not is_purchase_link(meta_link)
+            and not has_bad_anchor_word(meta_link.anchor)
+            and not has_bad_href_word(meta_link.href)
+            and not (meta_link.href and "\n" in meta_link.href and 'securityanddefence.pl' not in meta_link.href)
+            and not meta_link.href.startswith('#')
+            and meta_link.anchor and "pdf" in meta_link.anchor.lower()
+            and not ("epdf" in meta_link.href and UniversityOfTorontoPress(soup).is_publisher_specific_parser())
+        ):
+            return meta_link
+
+    js_link = get_pdf_from_javascript(page_with_scripts, soup=soup)
+    links = [l for l in (meta_link, js_link) if l is not None] + get_useful_links(None, soup=soup)
 
     pdf_shaped = [l for l in links if _is_pdf_shaped(l)]
     others = [l for l in links if not _is_pdf_shaped(l)]
     links = (pdf_shaped + others)[:50]  # limit to 50 links
 
+    is_utp = None
+    allow_fulltext_anchor = None
+    is_oclc = bool(_OCLC_URL_RE.search(resolved_url)) if 'oclc.org' in resolved_url else False
+    is_aida = "aida-itea.org" in resolved_url
+    is_rudmet = bool(_RUDMET_URL_RE.search(resolved_url)) if 'rudmet.ru' in resolved_url else False
+    is_uu_dspace = bool(_UU_DSPACE_URL_RE.search(resolved_url)) if 'dspace.library.uu.nl' in resolved_url else False
+
     for link in links:
+        href = link.href or ''
+        if href.startswith('#'):
+            continue
+        anchor = link.anchor or ''
+        al = anchor.lower() if anchor else ''
+        # Fast positive gate: skip expensive blacklist/whitelist checks when this link
+        # cannot match any positive PDF condition below.
+        could_match = (
+            ("pdf" in al)
+            or (("download" in anchor or "télécharger" in anchor) and "citation" not in anchor)
+            or ("/bitstreams/" in href and href.rstrip("/").endswith("/download"))
+            or ("full text" in al or 'текст статьи' in al)
+            or (is_oclc and href.endswith('.pdf') and ('download' in al or 'read' in al))
+            or (is_aida and "pdf" in href)
+            or (is_rudmet and bool(_RUDMET_HREF_RE.search(href)))
+            or (is_uu_dspace and 'open access version via utrecht university repository' in al)
+        )
+        if not could_match:
+            for img in link.findall(".//img"):
+                try:
+                    if "pdf" in img.attrib["src"].lower() or "pdf" in img.attrib["class"].lower():
+                        could_match = True
+                        break
+                except KeyError:
+                    pass
+        if not could_match:
+            if type(link) is _SoupLinkProxy:
+                tval = link._tag.attrs.get("title")
+                if tval is not None:
+                    tstr = tval if type(tval) is str else (" ".join(tval) if type(tval) is list else str(tval))
+                    if "pdf" in tstr.lower() or "download/pdf" in href:
+                        could_match = True
+            else:
+                try:
+                    if "pdf" in link.attrib["title"].lower() or "download/pdf" in href:
+                        could_match = True
+                except KeyError:
+                    pass
+        if not could_match and al and 'version' in al and '.pdf' in href.lower():
+            href_l = href.lower()
+            if (href_l.endswith('.pdf') or '.pdf?' in href_l) and _VERSION_LABEL_RE.match(al):
+                could_match = True
+        if not could_match:
+            continue
 
         if is_known_bad_link(resolved_url, link):
             continue
@@ -1089,13 +2014,12 @@ def find_pdf_link(resolved_url, soup, page_with_scripts=None) -> DuckLink:
         # = open repo http://dro.dur.ac.uk/1241/
         if link.anchor and "pdf" in link.anchor.lower():
             # handle https://utpjournals.press/doi/full/10.3138/tjt-2021-0016
-            if (
-                UniversityOfTorontoPress(soup).is_publisher_specific_parser()
-                and "epdf" in link.href
-            ):
-                continue
-            else:
-                return link
+            if "epdf" in link.href:
+                if is_utp is None:
+                    is_utp = UniversityOfTorontoPress(soup).is_publisher_specific_parser()
+                if is_utp:
+                    continue
+            return link
 
         # button says download
         # = open repo https://works.bepress.com/ethan_white/45/
@@ -1114,41 +2038,45 @@ def find_pdf_link(resolved_url, soup, page_with_scripts=None) -> DuckLink:
 
         # want it to match for this one https://doi.org/10.2298/SGS0603181L
         # but not this one: 10.1097/00003643-201406001-00238
-        if (
-            not soup.find('meta', {'name': lambda x: x and 'wkhealth' in x})
-            and not UniversityOfTorontoPress(soup).is_publisher_specific_parser()
-        ):
-            if link.anchor and "full text" in link.anchor.lower():
-                return link
-
-            # "article text"
-            if link.anchor and 'текст статьи' in link.anchor.lower():
-                return link
+        if link.anchor:
+            al = link.anchor.lower()
+            if "full text" in al or 'текст статьи' in al:
+                if allow_fulltext_anchor is None:
+                    if is_utp is None:
+                        is_utp = UniversityOfTorontoPress(soup).is_publisher_specific_parser()
+                    has_wkhealth = False
+                    if not is_utp:
+                        metas = soup._get_index().by_tag.get("meta", ()) if type(soup) is IndexedSoup else soup.find_all("meta")
+                        for m in metas:
+                            mn = m.attrs.get("name")
+                            if mn and "wkhealth" in mn:
+                                has_wkhealth = True
+                                break
+                    allow_fulltext_anchor = not is_utp and not has_wkhealth
+                if allow_fulltext_anchor:
+                    return link
 
         # https://www.oclc.org/research/publications/2020/resource-discovery-twenty-first-century-library.html
         if (
-            re.search(r'^https?://(www\.)?oclc\.org', resolved_url)
+            is_oclc
             and link.href and link.href.endswith('.pdf')
             and link.anchor and ('download' in link.anchor.lower() or 'read' in link.anchor.lower())
         ):
             return link
 
         # https://www.aida-itea.org/index.php/revista-itea/contenidos?idArt=911&lang=esp
-        if "aida-itea.org" in resolved_url and "pdf" in link.href:
+        if is_aida and "pdf" in link.href:
             return link
 
         # http://www.rudmet.ru/journal/2021/article/33922/?language=en
-        if (
-            re.search(r'^https?://(www\.)?rudmet\.ru/journal/', resolved_url)
-            and link.href and re.search(r'^https?://(www\.)?rudmet\.net/media/articles/.*\.pdf$', link.href)
-        ):
+        if is_rudmet and link.href and _RUDMET_HREF_RE.search(link.href):
             return link
 
         # https://dspace.library.uu.nl/handle/1874/354530
         # https://dspace.library.uu.nl/handle/1874/383562
         if (
-            re.search(r'^https?://dspace\.library\.uu\.nl/', resolved_url)
-            and link.anchor and  'open access version via utrecht university repository' in link.anchor.lower()
+            is_uu_dspace
+            and link.anchor and 'open access version via utrecht university repository' in link.anchor.lower()
         ):
             return link
 
@@ -1169,15 +2097,13 @@ def find_pdf_link(resolved_url, soup, page_with_scripts=None) -> DuckLink:
         except KeyError:
             pass
 
-        anchor = link.anchor or ''
         href = link.href or ''
-        version_labels = ['submitted version', 'accepted version', 'published version']
-
-        if (
-            any(re.match(r'^{}(?:\s+\([0-9.,gmkb ]+\))?$'.format(label), anchor.lower()) for label in version_labels)
-            and (href.lower().endswith('.pdf') or '.pdf?' in href.lower())
-        ):
-            return link
+        if '.pdf' in href.lower():
+            href_l = href.lower()
+            if href_l.endswith('.pdf') or '.pdf?' in href_l:
+                anchor = link.anchor or ''
+                if anchor and 'version' in anchor.lower() and _VERSION_LABEL_RE.match(anchor.lower()):
+                    return link
 
     return None
 
@@ -1190,8 +2116,9 @@ def get_link_target(url, base_url, strip_jsessionid=True):
     return url
 
 
-def clean_pdf_url(pdf_url, pdf_download_link):
-    replacements = [
+_CLEAN_PDF_URL_REPLACEMENTS = tuple(
+    (re.compile(pat), old, new)
+    for pat, old, new in (
         (r'https?://recyt\.fecyt\.es/index\.php/EPI/article/view/', '/article/view/', '/article/download/'),
         (r'https?://(www\.)?(mitpressjournals\.org|journals\.uchicago\.edu)/doi/full/10\.+', '/doi/full/', '/doi/pdf/'),
         (r'https?://(www\.)?ascopubs\.org/doi/full/10\.+', '/doi/full/', '/doi/pdfdirect/'),
@@ -1201,14 +2128,18 @@ def clean_pdf_url(pdf_url, pdf_download_link):
         (r'https?://(www\.)?(tandfonline\.com|ajronline\.org|pubs\.acs\.org|royalsocietypublishing\.org)/doi/epdf/10\..+', '/doi/epdf/', '/doi/pdf/'),
         (r'https?://(www\.)?onlinelibrary\.wiley\.com/doi/epdf/10\..+', '/epdf/', '/pdfdirect/'),
         (r'https?://(journals\.)?healio\.com/doi/epdf/10\..+', '/doi/epdf/', '/doi/pdf/'),
-        (r'https?://(pubs\.)?rsna\.org/doi/epdf/10\..+', '/doi/epdf/', '/doi/pdf/')
-    ]
+        (r'https?://(pubs\.)?rsna\.org/doi/epdf/10\..+', '/doi/epdf/', '/doi/pdf/'),
+    )
+)
 
-    for pattern, old, new in replacements:
-        if re.match(pattern, pdf_url):
-            pdf_url = pdf_url.replace(old, new)
-            pdf_download_link.href = pdf_download_link.href.replace(old, new)
-            break
+
+def clean_pdf_url(pdf_url, pdf_download_link):
+    if '/doi/' in pdf_url or 'recyt.fecyt.es' in pdf_url:
+        for pattern, old, new in _CLEAN_PDF_URL_REPLACEMENTS:
+            if pattern.match(pdf_url):
+                pdf_url = pdf_url.replace(old, new)
+                pdf_download_link.href = pdf_download_link.href.replace(old, new)
+                break
 
     return pdf_url, pdf_download_link
 
@@ -1229,20 +2160,47 @@ def discard_pdf_url(pdf_url, landing_url):
     return False
 
 def get_pdf_links_from_buttons(page):
+    if page is None:
+        return []
+    if not isinstance(page, str):
+        page = str(page)
+    if ".pdf" not in page:
+        return []
+    page_l = page.lower()
+    if "<button" not in page_l or "onclick" not in page_l:
+        return []
     tree = get_tree(page)
     pdf_links = []
     if tree is not None:
-        button_elements = tree.xpath("//button[@onclick]")
-        for button in button_elements:
+        for button in _BUTTON_ONCLICK_XPATH(tree):
             onclick = button.attrib.get("onclick", "")
-            match = re.search(r"(https?:\/\/[^\s'\"]+\.pdf)", onclick)
+            match = _BUTTON_PDF_RE.search(onclick)
             if match:
                 pdf_links.append(DuckLink(href=match.group(1), anchor="<button onclick>"))
     return pdf_links
 
 
-def find_doc_download_link(page):
-    for link in get_useful_links(page):
+def find_doc_download_link(page, soup=None):
+    if page is None:
+        if soup is None:
+            return None
+        if type(soup) is IndexedSoup and not soup.raw_might_contain_ci(b".doc"):
+            return None
+    else:
+        if not isinstance(page, str):
+            page = str(page)
+        if ".doc" not in page and ".DOC" not in page and ".Doc" not in page:
+            try:
+                if b".doc" not in page.encode("utf-8").translate(_TRANS_LOWER):
+                    return None
+            except UnicodeEncodeError:
+                if ".doc" not in page.lower():
+                    return None
+    for link in get_useful_links(page, soup=soup):
+        # = open repo https://lirias.kuleuven.be/handle/123456789/372010
+        if ".doc" not in link.href and ".doc" not in link.anchor:
+            continue
+
         # there are some links that are FOR SURE not the download for this article
         if has_bad_href_word(link.href):
             continue
@@ -1250,9 +2208,7 @@ def find_doc_download_link(page):
         if has_bad_anchor_word(link.anchor):
             continue
 
-        # = open repo https://lirias.kuleuven.be/handle/123456789/372010
-        if ".doc" in link.href or ".doc" in link.anchor:
-            return link
+        return link
 
     return None
 

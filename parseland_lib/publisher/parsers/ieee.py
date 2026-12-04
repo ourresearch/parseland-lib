@@ -2,6 +2,7 @@ import json
 import re
 
 from parseland_lib.elements import AuthorAffiliations
+from parseland_lib.fast_soup import IndexedSoup
 from parseland_lib.publisher.parsers.parser import PublisherParser
 
 
@@ -33,7 +34,25 @@ class IEEE(PublisherParser):
         return {"authors": authors, "abstract": self.get_abstract()}
 
     def get_json_data(self):
-        raw_script = re.search("xplGlobal.document.metadata=.*", str(self.soup))
+        if hasattr(self, "_cached_json_data"):
+            return self._cached_json_data
+        soup = self.soup
+        raw_script = None
+        if type(soup) is IndexedSoup:
+            if not soup.raw_might_contain("xplGlobal.document.metadata="):
+                self._cached_json_data = None
+                return None
+            idx = soup._get_index()
+            c_by_tag = getattr(idx, "_c_by_tag", None)
+            if c_by_tag is not None:
+                for sc in c_by_tag.get("script", ()):
+                    st = sc.text
+                    if st and "xplGlobal.document.metadata=" in st:
+                        raw_script = re.search("xplGlobal.document.metadata=.*", st)
+                        if raw_script:
+                            break
+        if raw_script is None:
+            raw_script = re.search("xplGlobal.document.metadata=.*", str(soup))
 
         if raw_script:
             raw_json = raw_script.group()
@@ -43,6 +62,7 @@ class IEEE(PublisherParser):
             json_data = json.loads(trimmed_json)
         else:
             json_data = None
+        self._cached_json_data = json_data
         return json_data
 
     def get_abstract(self):

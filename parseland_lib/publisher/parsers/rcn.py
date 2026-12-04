@@ -1,5 +1,6 @@
 import re
 
+from parseland_lib.fast_soup import IndexedSoup
 from parseland_lib.publisher.parsers.parser import PublisherParser
 from parseland_lib.publisher.parsers.utils import email_matches_name, strip_suffix
 
@@ -27,6 +28,11 @@ class RoyalCollegeOfNursing(PublisherParser):
         # Cached: the dispatcher calls authors_found() and then this on the same instance.
         claim = self.__dict__.get("_claim")
         if claim is None:
+            if type(self.soup) is IndexedSoup:
+                metas = self.soup._get_index().by_tag.get("meta", ())
+                if not any("rcni.com" in (m.attrs.get("content") or "") for m in metas):
+                    self._claim = False
+                    return False
             scope = self.soup.head or self.soup
             claim = self._claim = scope.select_one('meta[content*="rcni.com"]') is not None
         return claim

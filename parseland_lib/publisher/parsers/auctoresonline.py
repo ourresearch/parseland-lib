@@ -21,6 +21,7 @@ from urllib.parse import urlsplit
 
 from bs4 import NavigableString, Tag
 
+from parseland_lib.fast_soup import IndexedSoup
 from parseland_lib.publisher.parsers.parser import PublisherParser
 from parseland_lib.publisher.parsers.utils import same_person, squash
 
@@ -51,6 +52,28 @@ def _clean(text):
 def _head_urls(soup):
     """og:url and the canonical link, read from <head>'s direct children only. Every parser's claim runs on every DOI
     page (#2239: under 0.5 ms a page it does not claim), so nothing here walks the whole tree."""
+    if type(soup) is IndexedSoup:
+        bav = soup._get_index().by_attr_val
+        cands = (
+            bav.get(("property", "og:url")),
+            bav.get(("name", "og:url")),
+            bav.get(("rel", "canonical")),
+        )
+        if not any(cands):
+            return []
+        has_hit = False
+        for lst in cands:
+            if not lst:
+                continue
+            for tag in lst:
+                val = tag.attrs.get("content") if tag.name == "meta" else tag.attrs.get("href")
+                if val and "auctoresonline." in val.lower():
+                    has_hit = True
+                    break
+            if has_hit:
+                break
+        if not has_hit:
+            return []
     html = soup.find("html", recursive=False)
     head = (html or soup).find("head", recursive=False)
     if head is None:
@@ -65,6 +88,8 @@ def _head_urls(soup):
 
 
 def _on_site(url):
+    if not url or "auctoresonline." not in url.lower():
+        return False
     try:
         host = (urlsplit(url.strip()).hostname or "").lower()
     except ValueError:

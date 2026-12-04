@@ -4,6 +4,7 @@ from urllib.parse import unquote
 
 from bs4 import Tag
 
+from parseland_lib.fast_soup import IndexedSoup
 from parseland_lib.publisher.parsers.generic import GenericPublisherParser
 from parseland_lib.publisher.parsers.parser import PublisherParser
 from parseland_lib.publisher.parsers.utils import squash
@@ -41,6 +42,9 @@ class CAIRN(PublisherParser):
         selects cost: every PublisherParser is asked authors_found() on every DOI page, so this is paid on every page
         (oxjob #2239's per-page CPU budget). It can't be a <head>-only test: div.auteur is also the byline on
         non-Cairn (Lodel) pages, which this parser has always claimed."""
+        if type(self.soup) is IndexedSoup:
+            idx = self.soup._get_index()
+            return "auteur" in idx.by_class or self.is_publisher_specific_parser()
         for el in self.soup.descendants:
             if not isinstance(el, Tag) or not el.attrs:
                 continue

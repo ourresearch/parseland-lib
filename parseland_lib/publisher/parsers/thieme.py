@@ -6,6 +6,7 @@ from urllib.parse import unquote
 from bs4 import BeautifulSoup, NavigableString, Tag
 
 from parseland_lib.elements import Author, AuthorAffiliations, Affiliation
+from parseland_lib.fast_soup import IndexedSoup
 from parseland_lib.publisher.parsers.parser import PublisherParser
 from parseland_lib.publisher.parsers.utils import squash
 
@@ -39,6 +40,11 @@ def _has_thieme_mark(soup):
 def _has_byline_mark(soup):
     """An element of class "authors" or a citation_author meta tag anywhere in the page (the old CSS selects
     '.authors' and 'meta[name="citation_author"]'), in one walk that ends at the first one."""
+    if type(soup) is IndexedSoup:
+        idx = soup._get_index()
+        return bool(idx.by_class.get("authors")) or any(
+            t.name == "meta" for t in idx.by_attr_val.get(("name", "citation_author"), ())
+        )
     for tag in soup.descendants:
         attrs = getattr(tag, "attrs", None)
         if attrs and ("authors" in (attrs.get("class") or ()) or (

@@ -3,6 +3,7 @@ import unicodedata
 
 from bs4 import NavigableString
 
+from parseland_lib.fast_soup import IndexedSoup
 from parseland_lib.publisher.parsers.parser import PublisherParser
 from parseland_lib.publisher.parsers.utils import is_h_tag, squash
 
@@ -38,6 +39,14 @@ class Karger(PublisherParser):
         return self.domain_in_meta_og_url('karger.com')
 
     def authors_found(self):
+        if type(self.soup) is IndexedSoup:
+            by_class = self.soup._get_index().by_class
+            if by_class.get("al-author-name"):
+                return True
+            autoren = by_class.get("autoren")
+            if autoren:
+                return any(t.name == "span" for t in autoren)
+            return False
         # Asked on every DOI page (#2239: under 0.5 ms a page it does not claim). Same answer as the CSS selects
         # 'span.autoren' or '.al-author-name' anywhere in the page, in one plain walk of the tree that reads each
         # tag's class list (~0.2 ms a page against ~1.4 ms for the two selects; oxjob #2330).
@@ -155,7 +164,7 @@ class Karger(PublisherParser):
             author['is_corresponding'] = id(author) in marked
 
     def parse_abstract(self):
-        if abs_heading := self.soup.find(lambda tag: is_h_tag(tag) and 'abstract' in tag.text.lower()):
+        if abs_heading := next((t for t in self.soup.find_all(('h1', 'h2', 'h3', 'h4', 'h5', 'h6')) if 'abstract' in t.text.lower()), None):
             return abs_heading.find_next_sibling('p').text
 
     def parse(self):

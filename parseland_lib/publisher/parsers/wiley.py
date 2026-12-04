@@ -398,9 +398,10 @@ class Wiley(PublisherParser):
 
     def get_abstract(self):
         # Primary: h2/h3 "Abstract" or "Summary" heading -> next sibling text.
-        if abs_headings := self.soup.find_all(
-            lambda tag: is_h_tag(tag) and (tag.text.lower().strip() == 'abstract' or tag.text.lower() == 'summary')
-        ):
+        if abs_headings := [
+            tag for tag in self.soup.find_all(('h1', 'h2', 'h3', 'h4', 'h5', 'h6'))
+            if tag.text.lower().strip() == 'abstract' or tag.text.lower() == 'summary'
+        ]:
             for abstract_heading in abs_headings:
                 # if graphical abstract is the only abstract, then take it, otherwise try to find actual abstract
                 if any(['graphical' in cls for cls in abstract_heading.get('class') or []]) and len(abs_headings) > 1:

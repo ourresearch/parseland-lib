@@ -6,6 +6,11 @@ from bs4 import Comment
 from parseland_lib.publisher.parsers.parser import PublisherParser
 
 
+_ACTAHORT_OWN_RE = re.compile(r"^https?://www\.actahort\.org/")
+_ACTAHORT_SERIES_RE = re.compile(r"^\s*ISHS Acta Horticulturae\s+\d+\s*:")
+_ACTAHORT_DOI_RE = re.compile(r"^https?://(dx\.)?doi\.org/10\.17660/ActaHortic\.", re.I)
+
+
 class ActaHorticulturae(PublisherParser):
     """Acta Horticulturae (actahort.org, ISHS) article records (oxjob #2210).
 
@@ -22,11 +27,10 @@ class ActaHorticulturae(PublisherParser):
     def is_publisher_specific_parser(self):
         # all three: the series line, the record's own Acta Horticulturae DOI, and the site's own links or search form
         # (a page elsewhere that cites an Acta Horticulturae DOI has neither of the others)
-        own = re.compile(r"^https?://www\.actahort\.org/")
         return bool(
-            self.soup.find("b", string=re.compile(r"^\s*ISHS Acta Horticulturae\s+\d+\s*:"))
-            and self.soup.find("a", href=re.compile(r"^https?://(dx\.)?doi\.org/10\.17660/ActaHortic\.", re.I))
-            and (self.soup.find("a", href=own) or self.soup.find("form", action=own)))
+            self.soup.find("b", string=_ACTAHORT_SERIES_RE)
+            and self.soup.find("a", href=_ACTAHORT_DOI_RE)
+            and (self.soup.find("a", href=_ACTAHORT_OWN_RE) or self.soup.find("form", action=_ACTAHORT_OWN_RE)))
 
     def _row_value(self, *labels):
         """The cell after a bold row label such as "Authors:" in the record table, or None."""

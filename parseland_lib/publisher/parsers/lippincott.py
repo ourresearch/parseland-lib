@@ -477,7 +477,7 @@ class Lippincott(PublisherParser):
         are told apart by the note's first-named person ("Correspondence to Carol L. Shields"). A note naming several
         authors ("... to Ashlea A. Lem ..., or Misty Schwartz") marks each.
         """
-        tag = self.soup.find(lambda t: t.name == 'p' and 'correspondence' in t.text.lower())
+        tag = next((t for t in self.soup.find_all('p') if 'correspondence' in t.text.lower()), None)
         if tag is None:
             return []
         text = re.sub(r"\s+", " ", tag.get_text(" ", strip=True))

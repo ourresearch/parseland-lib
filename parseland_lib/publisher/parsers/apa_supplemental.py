@@ -6,6 +6,7 @@ shows no abstract, affiliation, correspondence mark, acknowledgments, funding st
 """
 import re
 
+from parseland_lib.fast_soup import IndexedSoup
 from parseland_lib.publisher.parsers.parser import PublisherParser
 
 SUFFIXES = {"jr", "jr.", "sr", "sr.", "ii", "iii", "iv"}
@@ -28,6 +29,10 @@ class APASupplementalMaterial(PublisherParser):
     def is_publisher_specific_parser(self):
         # APA's header logo plus the note every supp.apa.org page carries ("This content was submitted by the author
         # as supplemental material for an article published in APA's PsycARTICLES" / "APA PsycArticles")
+        if type(self.soup) is IndexedSoup:
+            idx = self.soup._get_index()
+            if "disclaimer" not in idx.by_class or "img" not in idx.by_tag:
+                return False
         if not self.soup.find("img", alt="APA's header logo"):
             return False
         return any("submitted by the author as supplemental" in " ".join(d.get_text().split())

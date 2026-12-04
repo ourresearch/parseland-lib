@@ -22,6 +22,7 @@ import re
 
 from bs4 import Tag
 
+from parseland_lib.fast_soup import IndexedSoup
 from parseland_lib.publisher.parsers.generic import GenericPublisherParser
 from parseland_lib.publisher.parsers.parser import PublisherParser
 from parseland_lib.publisher.parsers.utils import squash
@@ -105,6 +106,11 @@ class EditorialSystem(PublisherParser):
 
     def is_publisher_specific_parser(self):
         if (claim := getattr(self, "_claim", None)) is None:  # computed once: authors_found() asks too
+            if type(self.soup) is IndexedSoup:
+                idx = self.soup._get_index()
+                if "articleDetailsId" not in idx.by_id or "magAbstractAuthors" not in idx.by_class:
+                    self._claim = False
+                    return False
             claim = self._claim = _has_template_assets(self.soup) and bool(self._byline()) \
                 and self.soup.select_one("div#articleDetailsId") is not None
         return claim

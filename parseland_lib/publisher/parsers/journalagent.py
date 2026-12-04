@@ -22,6 +22,7 @@ mid-name and the rest of the page is gone. Reading such pages right belongs in p
 import copy
 import re
 
+from parseland_lib.fast_soup import IndexedSoup
 from parseland_lib.publisher.parsers.parser import PublisherParser
 from parseland_lib.publisher.parsers.utils import _letters_key, same_person, squash
 
@@ -54,6 +55,14 @@ class JournalAgent(PublisherParser):
         that."""
         if self._byline is False:
             self._byline = None
+            if type(self.soup) is IndexedSoup:
+                cands = self.soup._get_index().by_class.get(_BYLINE_CLASS)
+                if cands:
+                    for el in cands:
+                        if el.name == "span":
+                            self._byline = el
+                            break
+                return self._byline
             for el in self.soup.descendants:
                 if el.name == "span":
                     classes = el.get("class")

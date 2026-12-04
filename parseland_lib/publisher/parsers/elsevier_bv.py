@@ -4,6 +4,7 @@ from bs4 import BeautifulSoup, NavigableString, Tag
 
 from parseland_lib.abstract_language import is_english
 from parseland_lib.elements import AuthorAffiliations
+from parseland_lib.fast_soup import IndexedSoup
 from parseland_lib.publisher.parsers.parser import PublisherParser, frontmatter_abstract
 from parseland_lib.publisher.parsers.utils import _letters_key, cross_ref_footnotes, is_h_tag
 
@@ -317,10 +318,54 @@ class ElsevierBV(PublisherParser):
         return "reference" in name or name.startswith(("dc.relation", "dcterms.relation"))
 
     def _has_elsevier_signal(self):
+        is_indexed = type(self.soup) is IndexedSoup
+        if is_indexed:
+            cached = self.soup._cache.get("_elsevier_signal")
+            if cached is not None:
+                return cached
+        res = self._compute_elsevier_signal(is_indexed)
+        if is_indexed:
+            self.soup._cache["_elsevier_signal"] = res
+        return res
+
+    def _compute_elsevier_signal(self, is_indexed):
         if self.domain_in_canonical_link("sciencedirect.com"):
             return True
         if self.domain_in_meta_og_url("sciencedirect.com"):
             return True
+
+        if is_indexed:
+            idx = self.soup._get_index()
+            bav = idx.by_attr_val
+            for tname, k, v in (
+                ("meta", "name", "citation_publisher"),
+                ("meta", "name", "dc.publisher"),
+                ("meta", "property", "og:site_name"),
+                ("meta", "name", "og:site_name"),
+                ("meta", "property", "og:url"),
+                ("meta", "name", "og:url"),
+                ("link", "rel", "canonical"),
+            ):
+                tags = bav.get((k, v))
+                if not tags:
+                    continue
+                for tag in tags:
+                    if tag.name != tname:
+                        continue
+                    if tname == "link":
+                        rel = tag.attrs.get("rel")
+                        if isinstance(rel, list) and len(rel) != 1:
+                            continue
+                    if self._is_elsevier_value(tag.attrs.get("content") or tag.attrs.get("href")):
+                        return True
+            if any(t.name == "link" for t in bav.get(("rel", "canonical"), ())) or any(
+                t.name == "meta" for t in bav.get(("property", "og:url"), ())
+            ):
+                return False
+            for tag in idx.by_tag.get("meta", ()):
+                if not self._is_reference_tag(tag) and self._is_elsevier_value(tag.attrs.get("content")):
+                    return True
+            return False
 
         for selector in (
             'meta[name="citation_publisher"]',
@@ -769,7 +814,7 @@ class ElsevierBV(PublisherParser):
         # parse() can test the body for noise exactly as before the markers were dropped.
         paragraph_text = citation_free_text if citation_free else (lambda tag: tag.text)
 
-        if abs_header := self.soup.find(lambda tag: is_h_tag(tag) and tag.text.lower().strip() == 'abstract'):
+        if abs_header := next((t for t in self.soup.find_all(('h1', 'h2', 'h3', 'h4', 'h5', 'h6')) if t.text.lower().strip() == 'abstract'), None):
             if abs_tag := abs_header.find_next_sibling('div', class_='section-paragraph'):
                 return paragraph_text(abs_tag)
         if abs_tag := self.soup.select_one('h2[data-left-hand-nav="Summary"] + div.section-paragraph'):

@@ -122,12 +122,35 @@ class OAText(PublisherParser):
         return claimed
 
     def _site_keywords(self):
-        root = next((c for c in self.soup.contents if getattr(c, "name", None) == "html"), None)
-        head = next((c for c in root.contents if getattr(c, "name", None) == "head"), None) if root else None
-        for tag in head.contents if head is not None else ():
-            if getattr(tag, "name", None) == "meta" and (tag.get("name") or "").lower() == "keywords":
-                content = tag.get("content") or ""
-                return all(word in content for word in _SITE_KEYWORDS)
+        ch = getattr(self.soup, "_ch", None)
+        if ch is None:
+            ch = self.soup.contents
+        root = None
+        for c in ch:
+            if type(c) is not str and getattr(c, "name", None) == "html":
+                root = c
+                break
+        if root is None:
+            return False
+        rch = getattr(root, "_ch", None)
+        if rch is None:
+            rch = root.contents
+        head = None
+        for c in rch:
+            if type(c) is not str and getattr(c, "name", None) == "head":
+                head = c
+                break
+        if head is None:
+            return False
+        hch = getattr(head, "_ch", None)
+        if hch is None:
+            hch = head.contents
+        for tag in hch:
+            if type(tag) is not str and getattr(tag, "name", None) == "meta":
+                name_val = tag.attrs.get("name")
+                if name_val and name_val.lower() == "keywords":
+                    content = tag.attrs.get("content") or ""
+                    return all(word in content for word in _SITE_KEYWORDS)
         return False
 
     def authors_found(self):

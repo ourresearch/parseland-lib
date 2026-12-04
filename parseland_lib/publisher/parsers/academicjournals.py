@@ -20,6 +20,7 @@ names as the page has citation_author tags is left to the generic parser.
 """
 import re
 
+from parseland_lib.fast_soup import IndexedSoup
 from parseland_lib.publisher.parsers.generic import GenericPublisherParser
 from parseland_lib.publisher.parsers.parser import PublisherParser
 
@@ -50,6 +51,14 @@ class AcademicJournals(PublisherParser):
         claim = self.__dict__.get("_claim")
         if claim is None:
             claim = False
+            if type(self.soup) is IndexedSoup:
+                pubs = self.soup._get_index().by_attr_val.get(("name", "citation_publisher"))
+                if not pubs or not any(
+                    t.name == "meta" and _clean(t.attrs.get("content")) == "Academic Journals"
+                    for t in pubs
+                ):
+                    self._claim = False
+                    return False
             head = self.soup.head
             tag = head.find("meta", attrs={"name": "citation_publisher"}) if head is not None else None
             if tag is not None and _clean(tag.get("content")) == "Academic Journals":
