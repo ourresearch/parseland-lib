@@ -7,7 +7,6 @@ from urllib.parse import urlparse, urljoin, unquote_plus
 
 from bs4 import BeautifulSoup, Comment
 
-from parseland_lib.headed_references import headed_reference_list
 from parseland_lib.site_references import keyed_citation_tags, site_references
 from parseland_lib.back_matter import _YEAR, _DATED, _numbering_whole, headed_back_matter, literatum_back_matter, \
     ojs_back_matter, plain_citation_tags, scielo_back_matter, springer_nature_back_matter, without_coi, \
@@ -1105,9 +1104,6 @@ def parse_page(lp_content, namespace, resolved_url=None):
             _has(lp_content, "cambridge.org") and is_cambridge_core_page(soup)) and not _has(
             lp_content, "single-article purchase is required"):
         back_matter = {**back_matter, **keyed_citation_tags(soup)}
-    # else a list printed under its own "References" heading (small publishers' templates)
-    if "references" not in back_matter:
-        back_matter = {**back_matter, **headed_reference_list(soup)}
     # then any page's own "Acknowledgments" / "Funding" sections, for the keys still empty
     if not ("acknowledgments" in back_matter and "funding_statement" in back_matter):
         back_matter = {**headed_back_matter(soup, lp_content), **back_matter}

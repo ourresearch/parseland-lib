@@ -252,7 +252,9 @@ def jama_references(soup):
             return {}
         number = entry.select_one("a.reference-number")
         labels.append(squash(number.get_text()) if number is not None else None)
-        refs.append({"raw": text, "doi": _pick_doi(_doi_link(entry, "a.crossref-doi"), _printed_doi(text))})
+        # the DOI link printed in the entry before the Crossref button, whose href can stop early ("10.5811/westjem")
+        refs.append({"raw": text, "doi": _pick_doi(_doi_link(content, 'a[href*="doi.org/10."]'),
+                                                    _doi_link(entry, "a.crossref-doi"), _printed_doi(text))})
     return _result(refs, _numbering_whole(labels))
 
 
@@ -409,38 +411,14 @@ def jats_ref_layer_references(soup):
     return _result(refs, _numbering_whole(labels))
 
 
-# eLife: <ul class="reference-list"><li class="reference-list__item"> holding an <ol class="reference__authors_list"> of
-# author names, then the year, title and origin each in a span of its own, then a DOI / Google Scholar link line
-def elife_references(soup):
-    refs = []
-    # the article's list, under its "References" heading (the data availability section prints datasets the same way)
-    lists = [lst for lst in soup.select("ul.reference-list, ol.reference-list") if (heading := lst.find_previous(
-        re.compile(r"^h[1-4]$"))) is not None and squash(heading.get_text(" ")).lower() == "references"]
-    if len(lists) != 1:
-        return {}
-    for entry in lists[0].select(":scope > li.reference-list__item"):
-        entry = copy.copy(entry)
-        authors = entry.select_one("ol.reference__authors_list")
-        names = [squash(li.get_text(" ")) for li in authors.find_all("li", recursive=False)] if authors else []
-        if authors is not None:
-            authors.decompose()
-        doi = _doi_link(entry, "a[href*='doi.org/10.']")
-        for link in entry.select("a.reference__external_link, span.reference__doi a[href*='scholar.google']"):
-            link.decompose()
-        rest = squash(entry.get_text(" "))
-        text = squash(", ".join(n for n in names if n) + " " + rest)
-        text = re.sub(r"\s+([,.;:)\]])", r"\1", text)
-        if not text:
-            return {}
-        refs.append({"raw": text, "doi": _pick_doi(_printed_doi(text), doi)})
-    return _result(refs, True)
-
-
 # PubFactory (ASTMH, AMS, Brill, Bristol UP ...): <div class="content-references-list"><ul class="List"><li><div
 # class="reference"><span class="enumerator">1.</span><p class="citationText">...</p><ul class="citationActions">
 def pubfactory_references(soup):
     refs, labels = [], []
-    for entry in soup.select("div.content-references-list li div.reference"):
+    # the first list only: a page can print it again in another tab
+    if (container := soup.select_one("div.content-references-list")) is None:
+        return {}
+    for entry in container.select("li div.reference"):
         cite = entry.select_one("p.citationText")
         if cite is None:
             return {}
@@ -457,8 +435,6 @@ def site_references(soup, lp_content):
     if raw_has(lp_content, "content-references-list") and raw_has(lp_content, "citationText") and not soup.find(
             "meta", attrs={"name": "citation_reference"}):
         return pubfactory_references(soup)
-    if raw_has(lp_content, "reference-list__item") and raw_has(lp_content, "reference__authors_list"):
-        return elife_references(soup)
     if raw_has(lp_content, 'name="jats-ref-pub"') and raw_has(lp_content, 'class="ref_layer"'):
         return jats_ref_layer_references(soup)
     if raw_has(lp_content, "referencespapers?referenceid="):

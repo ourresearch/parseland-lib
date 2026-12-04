@@ -30,7 +30,10 @@ _ENCODED_SPACE_END = re.compile(r"(?:%20)+$")
 # "...3_17#Sec4" (a "#" alone ends SICI DOIs)
 _DOI_PAGE = re.compile(r"/(?:full|abstract|abs|pdf|epdf|html)/?$|#[A-Za-z][\w.-]*$")
 _GLUED_NAME = re.compile(r"(?<=\d)[A-Z][a-zà-ÿ]{2,}$")  # "...2012.11001Brini": the next reference, printed without a space
+# link labels and notes printed against a DOI's last digit: "...00667-4MathSciNetzbMATH", "...108509.Epub 2020 Jun 12"
+_GLUED_LABELS = re.compile(r"(?<=\d)(?:\.?(?:Epub|eCollection|MathSciNet|zbMATH|PubMed|Cross[Rr]ef|Google ?Scholar|Scopus|ADS|CAS|WoS))+$")
 _CLOSERS = {")": "(", "]": "[", ">": "<"}
+_SECOND_DOI = re.compile(r"(?<=.)\.?(?<!\d)10\.\d{4,9}/.*$")
 
 
 def _clean_doi(value, printed=False):
@@ -50,8 +53,9 @@ def _clean_doi(value, printed=False):
     while doi and (doi[-1] in ".,;\"'" or (doi[-1] in _CLOSERS and doi.count(doi[-1]) > doi.count(_CLOSERS[doi[-1]]))):
         doi = doi[:-1]  # a closing bracket only when the DOI doesn't open it: "10.1061/(asce)0733-9429(1988)114:8(877)"
     doi = _DOI_PAGE.sub("", doi)
+    doi = _SECOND_DOI.sub("", doi)  # "10.1029/2006jd007938.10.1029/2006JD007938": the link and its text run together
     if printed:
-        doi = _GLUED_NAME.sub("", doi)
+        doi = _GLUED_NAME.sub("", _GLUED_LABELS.sub("", doi))
     return doi if "/" in doi and not doi.endswith(("/", "-", "_", "(")) else None
 
 
