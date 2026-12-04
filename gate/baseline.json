@@ -1,10 +1,10 @@
 {
 "cells": {
 "*|abstract": {
-"cand_present": 1111,
+"cand_present": 1110,
 "gold_present": 1170,
 "n": 1990,
-"right": 1784,
+"right": 1785,
 "true_pos": 1017
 },
 "*|acknowledgments": {
@@ -15,11 +15,11 @@
 "true_pos": 97
 },
 "*|affiliations": {
-"cand_present": 921,
+"cand_present": 923,
 "gold_present": 1016,
 "n": 1990,
-"right": 1796,
-"true_pos": 839
+"right": 1798,
+"true_pos": 841
 },
 "*|authors": {
 "cand_present": 1425,
@@ -58,17 +58,17 @@
 },
 "*|references": {
 "cand_present": 231,
-"gold_present": 546,
+"gold_present": 553,
 "n": 1973,
-"right": 1627,
+"right": 1620,
 "true_pos": 202
 },
 "*|references_safe": {
 "cand_present": 231,
-"gold_present": 546,
+"gold_present": 553,
 "n": 1973,
 "right": 1962,
-"true_pos": 537
+"true_pos": 544
 },
 "acm.org|abstract": {
 "cand_present": 8,
@@ -2228,23 +2228,23 @@
 },
 "iop.org|references": {
 "cand_present": 0,
-"gold_present": 11,
+"gold_present": 16,
 "n": 25,
-"right": 14,
+"right": 9,
 "true_pos": 0
 },
 "iop.org|references_safe": {
 "cand_present": 0,
-"gold_present": 11,
+"gold_present": 16,
 "n": 25,
 "right": 25,
-"true_pos": 11
+"true_pos": 16
 },
 "jamanetwork.com|abstract": {
-"cand_present": 5,
+"cand_present": 4,
 "gold_present": 4,
 "n": 15,
-"right": 14,
+"right": 15,
 "true_pos": 4
 },
 "jamanetwork.com|acknowledgments": {
@@ -2255,11 +2255,11 @@
 "true_pos": 0
 },
 "jamanetwork.com|affiliations": {
-"cand_present": 8,
+"cand_present": 10,
 "gold_present": 10,
 "n": 15,
-"right": 13,
-"true_pos": 8
+"right": 15,
+"true_pos": 10
 },
 "jamanetwork.com|authors": {
 "cand_present": 11,
@@ -2298,17 +2298,17 @@
 },
 "jamanetwork.com|references": {
 "cand_present": 0,
-"gold_present": 9,
+"gold_present": 10,
 "n": 15,
-"right": 6,
+"right": 5,
 "true_pos": 0
 },
 "jamanetwork.com|references_safe": {
 "cand_present": 0,
-"gold_present": 9,
+"gold_present": 10,
 "n": 15,
 "right": 15,
-"true_pos": 9
+"true_pos": 10
 },
 "jhu.edu|abstract": {
 "cand_present": 3,
@@ -3838,17 +3838,17 @@
 },
 "tail|references": {
 "cand_present": 86,
-"gold_present": 184,
+"gold_present": 185,
 "n": 593,
-"right": 488,
+"right": 487,
 "true_pos": 79
 },
 "tail|references_safe": {
 "cand_present": 86,
-"gold_present": 184,
+"gold_present": 185,
 "n": 593,
 "right": 591,
-"true_pos": 182
+"true_pos": 183
 },
 "tandfonline.com|abstract": {
 "cand_present": 14,
@@ -4761,9 +4761,9 @@
 "true_pos": 2
 }
 },
-"commit": "370bb07",
-"computed_at": "2026-12-01T17:14:30+00:00",
-"corpus": "v2.0",
+"commit": "e5b0c07",
+"computed_at": "2026-12-04T11:47:35+00:00",
+"corpus": "v2.1",
 "other_paper": {
 "crash": 0,
 "emits": {
