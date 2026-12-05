@@ -24,10 +24,10 @@ def test_select_follows_the_installed_soupsieve_on_template_contents():
     # Soup Sieve 4 leaves a <template>'s contents out of select(); 2.x matched them: the index answers as installed
     soup = BeautifulSoup(TEMPLATE_PAGE, "lxml")
     for css in ("div.u-list", "div.article-details div.u-list", "li", "template li", "p", "div:has(li)", "sup a"):
-        assert _sx.select(soup, css) == soup.select(css), css
+        assert [id(t) for t in _sx.select(soup, css)] == [id(t) for t in soup.select(css)], css
         assert _sx.select_one(soup, css) is soup.select_one(css), css
     template = soup.find("template")
-    assert _sx.select(template, "li") == template.select("li")
+    assert [id(t) for t in _sx.select(template, "li")] == [id(t) for t in template.select("li")]
 
 
 def test_page_with_a_template_parses():
