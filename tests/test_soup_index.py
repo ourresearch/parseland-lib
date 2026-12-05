@@ -28,6 +28,22 @@ def test_select_follows_the_installed_soupsieve_on_template_contents():
         assert _sx.select_one(soup, css) is soup.select_one(css), css
     template = soup.find("template")
     assert [id(t) for t in _sx.select(template, "li")] == [id(t) for t in template.select("li")]
+    for css in ("template", "template#t", "body > template"):  # the template itself is in the document
+        assert [id(t) for t in _sx.select(soup, css)] == [id(t) for t in soup.select(css)], css
+    inner = soup.find("div", class_="article-details")  # a scope inside the template
+    assert [id(t) for t in _sx.select(inner, "li")] == [id(t) for t in inner.select("li")]
+    nested = BeautifulSoup("<template><div><template><b>x</b></template><b>y</b></div></template><b>z</b>", "lxml")
+    for scope in (nested, nested.find("div")):
+        assert [id(t) for t in _sx.select(scope, "b")] == [id(t) for t in scope.select("b")]
+
+
+def test_entry_text_fast_read_needs_single_compound_selectors():
+    # back_matter._entry_text_read matches _LITERATUM_NOT_TEXT on the entry in the page, the copy path on a detached
+    # copy: they agree only while each selector is one compound (no combinator, no :root)
+    from parseland_lib.back_matter import _LITERATUM_NOT_TEXT
+    for part in _LITERATUM_NOT_TEXT.split(","):
+        part = part.strip()
+        assert part and not any(c in part for c in " >+~") and ":root" not in part, part
 
 
 def test_page_with_a_template_parses():
