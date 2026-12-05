@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 import json
 import re
 
@@ -33,7 +34,9 @@ class IEEE(PublisherParser):
         return {"authors": authors, "abstract": self.get_abstract()}
 
     def get_json_data(self):
-        raw_script = re.search("xplGlobal.document.metadata=.*", str(self.soup))
+        # (asked on every page: a page without the word anywhere in its markup has no such script)
+        raw_script = re.search("xplGlobal.document.metadata=.*", _sx.markup(self.soup)) if _sx.markup_may_contain(
+            self.soup, "xplGlobal") else None
 
         if raw_script:
             raw_json = raw_script.group()
@@ -46,7 +49,7 @@ class IEEE(PublisherParser):
         return json_data
 
     def get_abstract(self):
-        if og_description := self.soup.find("meta", {"property": "og:description"}):
+        if og_description := _sx.find(self.soup, "meta", {"property": "og:description"}):
             if description := og_description.get("content").strip():
                 return self._clean_abstract(description)
 

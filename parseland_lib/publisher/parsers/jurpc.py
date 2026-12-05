@@ -8,6 +8,7 @@ work's abstract, and no other reader finds it: the page has no abstract meta tag
 citation_author tag: the court for a decision, the writer for an essay). Pages without a headnote (essays, the
 facsimile-only 1986-1996 pages) are left to the generic parser, so nothing else on them changes.
 """
+from parseland_lib import soup_index as _sx
 import re
 
 from bs4 import Comment, NavigableString
@@ -46,8 +47,8 @@ class JurPC(PublisherParser):
 
     def is_publisher_specific_parser(self):
         # One scan of <head> on another site's page (#2239: the claim runs on every DOI page)
-        head = self.soup.head
-        tag = head.find("meta", attrs={"name": "citation_journal_title"}) if head is not None else None
+        head = _sx.child(self.soup, "head")
+        tag = _sx.find(head, "meta", attrs={"name": "citation_journal_title"}) if head is not None else None
         return tag is not None and (tag.get("content") or "").strip().casefold() == "jurpc"
 
     def authors_found(self):
@@ -59,7 +60,7 @@ class JurPC(PublisherParser):
         return self._headnote_text
 
     def _read_headnote(self):
-        for heading in self.soup.find_all(("h3", "h4")):
+        for heading in _sx.find_all(self.soup, ("h3", "h4")):
             if not _HEADNOTE_HEADING.match(" ".join(heading.get_text(" ", strip=True).split())):
                 continue
             # the first blue cell after the heading, before the next heading ("Gründe", "Tatbestand")

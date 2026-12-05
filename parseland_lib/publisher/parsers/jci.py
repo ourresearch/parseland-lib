@@ -17,6 +17,7 @@ numbered reference list (div#references > ol > li.reference value="N", each entr
 via" links, the CrossRef one a doi.org link to the cited work). On The Journal of Clinical Investigation's pages the
 authors and abstract stay the generic reader's, as before.
 """
+from parseland_lib import soup_index as _sx
 import copy
 import html
 import re
@@ -68,15 +69,15 @@ def jci_affiliations(soup):
     unnumbered is everyone's; several unnumbered (older articles) don't say who is where, so they go only to a sole
     author."""
     pairs = []
-    links = soup.select("a.author-affiliation[data-dropdown]")
-    boxes = {div["id"]: div for div in soup.select('div[id^="author-affiliation-"]')}
+    links = _sx.select(soup, "a.author-affiliation[data-dropdown]")
+    boxes = {div["id"]: div for div in _sx.select(soup, 'div[id^="author-affiliation-"]')}
     read = {}  # every pop-up holds the same list: read each distinct one once
     for link in links:
         box = boxes.get(link["data-dropdown"])
-        blocks = box.select("p.affiliations") if box is not None else []
+        blocks = _sx.select(box, "p.affiliations") if box is not None else []
         if not blocks:
             continue
-        labels = [lbl.strip() for sup in link.find_all("sup") for lbl in sup.get_text().split(",") if lbl.strip()]
+        labels = [lbl.strip() for sup in _sx.find_all(link, "sup") for lbl in sup.get_text().split(",") if lbl.strip()]
         block_html = " ".join(str(b) for b in blocks)
         if block_html not in read:
             read[block_html] = (_labelled(block_html), [t for t in (_text(str(b)) for b in blocks) if t])
@@ -96,12 +97,12 @@ def _jci_head(soup):
     """jci.org's own article page: the American Society for Clinical Investigation's publisher tag and a
     citation_html_url on jci.org (a copy elsewhere, PubMed Central's, keeps the publisher tag). Read from <head>'s
     direct children only: every parser's claim runs on every DOI page (#2239: under 0.5 ms a page it does not claim)."""
-    root = soup.find("html", recursive=False)
+    root = _sx.find(soup, "html", recursive=False)
     head = (root or soup).find("head", recursive=False)
     if head is None:
         return False
     publisher = html_url = None
-    for meta in head.find_all("meta", recursive=False):
+    for meta in _sx.find_all(head, "meta", recursive=False):
         name = meta.get("name")
         if name == "citation_publisher":
             publisher = meta.get("content")
@@ -112,10 +113,10 @@ def _jci_head(soup):
 
 def _acknowledgments(soup):
     """The Acknowledgments accordion's paragraphs, newline-joined, without the correspondence note; None without one."""
-    block = soup.find("div", id="acknowledgments")
+    block = _sx.find(soup, "div", id="acknowledgments")
     if block is None:
         return None
-    paragraphs = [text for p in block.find_all("p") if (text := squash(p.get_text()))
+    paragraphs = [text for p in _sx.find_all(block, "p") if (text := squash(p.get_text()))
                   and not _CORRESPONDENCE_NOTE.match(text)]
     return "\n".join(paragraphs) or None
 
@@ -125,20 +126,20 @@ def _references(soup):
     value="N" labels run 1..n, every entry has text, and nothing outside the entries or a "show more" says otherwise."""
     # imported here: back_matter imports parsers.utils, whose package imports every parser, this one included
     from parseland_lib.back_matter import _linked_doi, _numbering_whole
-    block = soup.find("div", id="references")
-    lists = block.find_all("ol") if block is not None else []
-    items = [li for ol in lists for li in ol.find_all("li", class_="reference")]
+    block = _sx.find(soup, "div", id="references")
+    lists = _sx.find_all(block, "ol") if block is not None else []
+    items = [li for ol in lists for li in _sx.find_all(ol, "li", class_="reference")]
     if not items:
         return None, False
     references = []
     for item in items:
         entry = copy.copy(item)  # the other parsers still read this soup
-        for links in entry.select("div.reference_linkouts"):
+        for links in _sx.select(entry, "div.reference_linkouts"):
             links.decompose()
         if raw := squash(entry.get_text()):
             references.append({"position": len(references) + 1, "raw": raw, "doi": _linked_doi(item)})
     ol = lists[0]
-    loose_text = any(squash(t) for node in (block, ol) for t in node.find_all(string=True, recursive=False))
+    loose_text = any(squash(t) for node in (block, ol) for t in _sx.find_all(node, string=True, recursive=False))
     complete = (len(lists) == 1 and (ol.get("start") or "1").strip() == "1" and len(references) == len(items)
                 and _numbering_whole([li.get("value") for li in items]) and not loose_text
                 and not _MORE_MARKER.search(block.get_text(" ")))
@@ -165,14 +166,14 @@ class JCI(PublisherParser):
         if not self.is_publisher_specific_parser():
             return False
         if self._is_insight():
-            return bool(self.soup.select_one('.author-list'))
+            return bool(_sx.select_one(self.soup, '.author-list'))
         parsed = self.parse()
         return bool(parsed.get('authors') or parsed.get('abstract'))
 
     def parse_affs_map(self):
         affs_map = {}
-        for tag in self.soup.select('p.affiliations'):
-            if id_tag := tag.select_one('sup'):
+        for tag in _sx.select(self.soup, 'p.affiliations'):
+            if id_tag := _sx.select_one(tag, 'sup'):
                 _id = id_tag.text.strip()
                 id_tag.decompose()
                 inst = tag.text.strip()
@@ -182,9 +183,9 @@ class JCI(PublisherParser):
     def parse_authors(self):
         authors = []
         affs_map = self.parse_affs_map()
-        for tag in self.soup.select('a.author-affiliation'):
+        for tag in _sx.select(self.soup, 'a.author-affiliation'):
             aff_ids = []
-            if aff_ids_tag := tag.select_one('sup'):
+            if aff_ids_tag := _sx.select_one(tag, 'sup'):
                 aff_ids = aff_ids_tag.text.strip().split(',')
                 aff_ids_tag.decompose()
             name = tag.text.strip(' ,\t\n')

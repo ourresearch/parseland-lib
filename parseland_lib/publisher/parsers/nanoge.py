@@ -6,6 +6,7 @@ copy ("..."), the page has no citation_abstract, so no reader took the abstract:
 citation_author tags give (the generic parser's; the works already have their authors and affiliations, so the
 byline would gain no work), and the reference list some authors print at the end of the block is cut off.
 """
+from parseland_lib import soup_index as _sx
 import re
 
 from bs4 import Comment, NavigableString, Tag
@@ -89,8 +90,8 @@ class NanoGe(PublisherParser):
         # stored nanoGe contribution page has one naming nanoge.org; its proceedings listings have none.
         claim = self.__dict__.get("_claim")
         if claim is None:
-            head = self.soup.head
-            tag = head.find("meta", attrs={"property": "og:url"}) if head is not None else None
+            head = _sx.child(self.soup, "head")
+            tag = _sx.find(head, "meta", attrs={"property": "og:url"}) if head is not None else None
             claim = self._claim = bool(tag is not None and "nanoge.org" in (tag.get("content") or "").lower())
         return claim
 
@@ -99,7 +100,7 @@ class NanoGe(PublisherParser):
 
     def _abstract(self):
         if "_abstract_text" not in self.__dict__:
-            content = self.soup.find("div", id="abst-content")
+            content = _sx.find(self.soup, "div", id="abst-content")
             text = None
             if content is not None:
                 blocks = _cut_references(_blocks(content))

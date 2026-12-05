@@ -10,6 +10,7 @@ Only the byline is read here. The page marks no affiliation and no corresponding
 the generic heading reader, which already reads it (#2338 sizing: the abstract gap is under the 1,000-works floor),
 and the page shows no acknowledgments, funding statement or reference list.
 """
+from parseland_lib import soup_index as _sx
 import re
 
 from parseland_lib.publisher.parsers.parser import PublisherParser
@@ -39,8 +40,8 @@ class Geoscan(PublisherParser):
 
     def is_publisher_specific_parser(self):
         if getattr(self, "_claim", None) is None:  # cheap: the first <title> inside <head>, nothing else
-            head = self.soup.head
-            title = head.find("title") if head is not None else None
+            head = _sx.child(self.soup, "head")
+            title = _sx.find(head, "title") if head is not None else None
             self._claim = title is not None and title.get_text().strip().startswith(TITLE)
         return self._claim
 
@@ -57,7 +58,7 @@ class Geoscan(PublisherParser):
         return self._cache
 
     def _read_byline(self):
-        th = self.soup.find("th", string=lambda s: s and s.strip() == "Author")
+        th = _sx.find(self.soup, "th", string=lambda s: s and s.strip() == "Author")
         td = th.find_next_sibling("td") if th is not None else None
         if td is None:
             return []

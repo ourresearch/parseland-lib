@@ -13,6 +13,7 @@ sampled work with such a page already has affiliations, so reading them gains no
 moved to Springer Link are Springer's pages, not this template (their citation_abstract_html_url is on
 link.springer.com).
 """
+from parseland_lib import soup_index as _sx
 import re
 
 from parseland_lib.publisher.parsers.generic import GenericPublisherParser
@@ -27,10 +28,10 @@ class AtlantisPress(PublisherParser):
 
     def is_publisher_specific_parser(self):
         # Cheap on every other page: the <head>'s own children only, never a search of the whole document.
-        head = self.soup.head
+        head = _sx.child(self.soup, "head")
         if head is None:
             return False
-        tag = head.find("meta", attrs={"name": "citation_abstract_html_url"}, recursive=False)
+        tag = _sx.find(head, "meta", attrs={"name": "citation_abstract_html_url"}, recursive=False)
         return tag is not None and bool(_ABSTRACT_URL.match(tag.get("content") or ""))
 
     def authors_found(self):
@@ -38,7 +39,7 @@ class AtlantisPress(PublisherParser):
         return self.is_publisher_specific_parser() and self._abstract_value() is not None
 
     def _abstract_value(self):
-        label = self.soup.find("dt", id=_ABSTRACT_LABEL)
+        label = _sx.find(self.soup, "dt", id=_ABSTRACT_LABEL)
         if label is None or label.get_text(strip=True) != "Abstract":
             return None
         return label.find_next_sibling()  # the <dd> right after the label

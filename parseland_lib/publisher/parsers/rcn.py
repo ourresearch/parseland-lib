@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 import re
 
 from parseland_lib.publisher.parsers.parser import PublisherParser
@@ -27,34 +28,34 @@ class RoyalCollegeOfNursing(PublisherParser):
         # Cached: the dispatcher calls authors_found() and then this on the same instance.
         claim = self.__dict__.get("_claim")
         if claim is None:
-            scope = self.soup.head or self.soup
-            claim = self._claim = scope.select_one('meta[content*="rcni.com"]') is not None
+            scope = _sx.child(self.soup, "head") or self.soup
+            claim = self._claim = _sx.select_one(scope, 'meta[content*="rcni.com"]') is not None
         return claim
 
     def _byline(self):
-        return self.soup.select_one('h1 + .mar-bot-15')
+        return _sx.select_one(self.soup, 'h1 + .mar-bot-15')
 
     def authors_found(self):
         # the byline, or on a news item that credits no one, its abstract
-        return self.is_publisher_specific_parser() and bool(self._byline() or self.soup.find("abstract"))
+        return self.is_publisher_specific_parser() and bool(self._byline() or _sx.find(self.soup, "abstract"))
 
     def parse_authors(self):
         byline = self._byline()
         if byline is None:
             return []
         corr_email = ''
-        if corr_email_tag := self.soup.select_one('meta[name=correspondence]'):
+        if corr_email_tag := _sx.select_one(self.soup, 'meta[name=correspondence]'):
             corr_email = corr_email_tag.get('content') or ''
         authors = []
-        for author_tag in byline.find_all(recursive=False):
-            name_tag = author_tag.find('strong')
+        for author_tag in _sx.find_all(byline, recursive=False):
+            name_tag = _sx.find(author_tag, 'strong')
             if name_tag is None:
                 continue  # an empty row (<h6><br></h6>)
             name = _squash(strip_suffix(r'@\w+', name_tag.get_text().strip()))
             if not name:
                 continue
             # the text beside the name, read without editing the page (the soup is shared with the other parsers)
-            aff = _squash("".join(s for s in author_tag.find_all(string=True)
+            aff = _squash("".join(s for s in _sx.find_all(author_tag, string=True)
                                   if not any(p is name_tag for p in s.parents)))
             aff = aff.strip(" ,;")
             authors.append({'name': name, 'affiliations': [aff] if aff else [],
@@ -63,8 +64,8 @@ class RoyalCollegeOfNursing(PublisherParser):
 
     def parse_abstract(self):
         blocks = []
-        for tag in self.soup.find_all('abstract'):
-            paras = [_squash(p.get_text()) for p in tag.find_all('p')] or [_squash(tag.get_text())]
+        for tag in _sx.find_all(self.soup, 'abstract'):
+            paras = [_squash(p.get_text()) for p in _sx.find_all(tag, 'p')] or [_squash(tag.get_text())]
             if (text := "\n".join(p for p in paras if p)) and text not in blocks:
                 blocks.append(text)
         # Two blocks are a standfirst ("Simon Rippon and Malcolm Rae outline ...") and the opening paragraph; the page
@@ -76,11 +77,11 @@ class RoyalCollegeOfNursing(PublisherParser):
         return "\n".join(blocks) or None
 
     def _is_opinion(self):
-        tag = self.soup.find('meta', attrs={'name': 'dcterms:subject'})
+        tag = _sx.find(self.soup, 'meta', attrs={'name': 'dcterms:subject'})
         return tag is not None and _OPINION.match(_squash(tag.get('content') or '')) is not None
 
     def parse_acknowledgments(self):
-        for label in self.soup.find_all('strong', string=_ACKNOWLEDGMENTS):
+        for label in _sx.find_all(self.soup, 'strong', string=_ACKNOWLEDGMENTS):
             if (note := label.find_next_sibling()) is not None and note.name == 'p':
                 if text := _squash(note.get_text()):
                     return text

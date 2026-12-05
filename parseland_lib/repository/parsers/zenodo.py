@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 import json
 import re
 
@@ -48,12 +49,12 @@ class Zenodo(RepositoryParser):
         return self.domain_in_meta_og_url("zenodo.org/")
 
     def authors_found(self):
-        return self.soup.find("script", {"type": "application/ld+json"})
+        return _sx.find(self.soup, "script", {"type": "application/ld+json"})
 
     def parse(self):
         authors = []
 
-        for ld_json in self.soup.find_all("script", {"type": "application/ld+json"}):
+        for ld_json in _sx.find_all(self.soup, "script", {"type": "application/ld+json"}):
             article_metadata = json.loads(ld_json.text)
             for creator in _as_list(article_metadata.get("creator")):
                 if isinstance(creator, dict) and creator.get("@type") == "Person" and creator.get("name") and (

@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 import re
 
 from parseland_lib.publisher.parsers.parser import PublisherParser
@@ -14,20 +15,20 @@ class AmericanSocietyOfCivilEngineers(PublisherParser):
         return self.domain_in_meta_og_url('ascelibrary.org')
 
     def authors_found(self):
-        return bool(self.soup.select('.author-block')) or bool(self.core_author_blocks())
+        return bool(_sx.select(self.soup, '.author-block')) or bool(self.core_author_blocks())
 
     def core_author_blocks(self):
         """The 2022 Literatum "core" template's author blocks (oxjob #2288)."""
-        return self.soup.select('div[property=author]:has(span)')
+        return _sx.select(self.soup, 'div[property=author]:has(span)')
 
     def parse_authors(self):
-        author_tags = self.soup.select('.author-block')
+        author_tags = _sx.select(self.soup, '.author-block')
         authors = []
         for author_tag in author_tags:
-            name = author_tag.select_one('.authorName').text
+            name = _sx.select_one(author_tag, '.authorName').text
             is_corresponding = 'corresponding author' in author_tag.text.lower()
-            affs_tag = author_tag.select_one('.authorAffiliation')
-            for email_tag in affs_tag.select('a[href*=email-protection]'):
+            affs_tag = _sx.select_one(author_tag, '.authorAffiliation')
+            for email_tag in _sx.select(affs_tag, 'a[href*=email-protection]'):
                 email_tag.decompose()
             affs = [strip_suffix('\W', aff.split('Email')[0].replace('(corresponding author)', '')) for aff in affs_tag.text.split(';')]
             affs = [aff.strip('(). ').replace(' . ', '. ') for aff in affs if len(aff) > 3]
@@ -46,22 +47,22 @@ class AmericanSocietyOfCivilEngineers(PublisherParser):
         if any(labelled):
             marked = labelled  # a label on every author marks them all
         else:
-            emailed = [bool(tag.select_one(_EMAIL)) or 'Email:' in tag.get_text() for tag in blocks]
+            emailed = [bool(_sx.select_one(tag, _EMAIL)) or 'Email:' in tag.get_text() for tag in blocks]
             marked = emailed if len(blocks) == 1 or not all(emailed) else [False] * len(blocks)
-        return [{'name': f"{tag.select_one('span[property=givenName]').text} "
-                         f"{tag.select_one('span[property=familyName]').text}",
-                 'affiliations': [aff_tag.text for aff_tag in tag.select('div[property=affiliation]')],
+        return [{'name': f"{_sx.select_one(tag, 'span[property=givenName]').text} "
+                         f"{_sx.select_one(tag, 'span[property=familyName]').text}",
+                 'affiliations': [aff_tag.text for aff_tag in _sx.select(tag, 'div[property=affiliation]')],
                  'is_corresponding': is_marked}
                 for tag, is_marked in zip(blocks, marked)]
 
     def parse_abstract(self):
-        if abs_tag := self.soup.select_one('div[class*=Abstract] p'):
+        if abs_tag := _sx.select_one(self.soup, 'div[class*=Abstract] p'):
             return abs_tag.text
         return None
 
     def parse(self):
-        if self.soup.select('.author-block'):
+        if _sx.select(self.soup, '.author-block'):
             return {'authors': self.parse_authors(), 'abstract': self.parse_abstract()}
         # the core template's abstract block, as the AAAS parser read it (oxjob #2288)
-        abs_tag = self.soup.select_one('section#abstract div')
+        abs_tag = _sx.select_one(self.soup, 'section#abstract div')
         return {'authors': self.parse_core_authors(), 'abstract': abs_tag.text if abs_tag else None}

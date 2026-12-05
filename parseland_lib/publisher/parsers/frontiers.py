@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 import re
 
 from parseland_lib.elements import Author, Affiliation
@@ -14,9 +15,9 @@ def frontiers_corresponding_names(soup):
     the fallback when the byline marks no one. Only on Frontiers-platform pages (an og:url holding a 10.3389 DOI:
     frontiersin.org and partners such as ssph-journal.org).
     """
-    if not any("/10.3389/" in (m.get("content") or "") for m in soup.find_all("meta", attrs={"property": "og:url"})):
+    if not any("/10.3389/" in (m.get("content") or "") for m in _sx.find_all(soup, "meta", attrs={"property": "og:url"})):
         return []
-    byline = soup.find("div", class_="authors")
+    byline = _sx.find(soup, "div", class_="authors")
     names = _starred_byline_names(byline) if byline is not None else []
     return names or _correspondence_note_names(soup)
 
@@ -30,7 +31,7 @@ def _starred_byline_names(byline):
             last = re.sub(r"\s+", " ", buf).strip(" ,; ")
         buf = ""
 
-    for s in byline.find_all(string=True):
+    for s in _sx.find_all(byline, string=True):
         if s.find_parent("sup") is not None:
             finish()  # a <sup> ends the name before it
             if "*" in s and last and last not in names:
@@ -54,12 +55,12 @@ def _starred_byline_names(byline):
 
 
 def _correspondence_note_names(soup):
-    for p in soup.find_all("p"):
-        label = p.find("span")
+    for p in _sx.find_all(soup, "p"):
+        label = _sx.find(p, "span")
         if label is None or "*" not in label.get_text() or "orrespondence" not in p.get_text():
             continue
         # the note's own text, without the e-mail links (mailto or base64 "encmail")
-        text = " ".join(t for t in p.find_all(string=True) if t.find_parent("a") is None)
+        text = " ".join(t for t in _sx.find_all(p, string=True) if t.find_parent("a") is None)
         text = re.sub(r"\s+", " ", text)
         m = re.search(r"Correspondence:?\s*(.*)$", text)
         if not m:
@@ -109,11 +110,11 @@ class Frontiers(PublisherParser):
         """
         meta = self.__dict__.get("_meta")
         if meta is None:
-            head, url, site = self.soup.head, None, None
+            head, url, site = _sx.child(self.soup, "head"), None, None
             if head is not None:
-                tag = head.find("meta", property="og:url") or head.find("meta", attrs={"name": "og:url"})
+                tag = _sx.find(head, "meta", property="og:url") or _sx.find(head, "meta", attrs={"name": "og:url"})
                 url = tag.get("content") if tag is not None else None
-                tag = head.find("meta", property="og:site_name")
+                tag = _sx.find(head, "meta", property="og:site_name")
                 site = tag.get("content") if tag is not None else None
             meta = self._meta = (url or "", (site or "").strip())
         return meta
@@ -189,10 +190,10 @@ class Frontiers(PublisherParser):
             conf = None
             url, site = self._head_meta()
             if not url and site == "Frontiers":
-                box = self.soup.find("div", class_="JournalAbstract")
-                byline = box.find("div", class_="authors") if box is not None else None
-                if byline is not None and any(_CONF_AUTHOR_ID in (a.get("id") or "") for a in byline.find_all("a")):
-                    loose = "".join(t for t in byline.find_all(string=True) if t.find_parent(["a", "sup"]) is None)
+                box = _sx.find(self.soup, "div", class_="JournalAbstract")
+                byline = _sx.find(box, "div", class_="authors") if box is not None else None
+                if byline is not None and any(_CONF_AUTHOR_ID in (a.get("id") or "") for a in _sx.find_all(byline, "a")):
+                    loose = "".join(t for t in _sx.find_all(byline, string=True) if t.find_parent(["a", "sup"]) is None)
                     if _BYLINE_GLUE.fullmatch(loose):
                         conf = byline
             self._conf = conf
@@ -204,10 +205,10 @@ class Frontiers(PublisherParser):
         The '*' counts only when the page explains it ("* Correspondence: ..."): a bare mark is no corresponding
         author by the labelling rubric.
         """
-        note = self.soup.find("p", id=re.compile("_pCorrespondence$"))  # in the article-info block below the abstract
+        note = _sx.find(self.soup, "p", id=re.compile("_pCorrespondence$"))  # in the article-info block below the abstract
         explained = note is not None and "*" in note.get_text() and "orrespondence" in note.get_text()
         authors = []
-        for a in byline.find_all("a"):
+        for a in _sx.find_all(byline, "a"):
             name = re.sub(r"\s+", " ", a.get_text(" ")).strip(" ,")
             if not name:
                 continue
@@ -229,7 +230,7 @@ class Frontiers(PublisherParser):
         reference list, neither of which is abstract. A first line repeating the page's h1 is dropped, and the text
         stops at a line opening with a references heading ("References", "References:[1] ...") (oxjob #2289).
         """
-        span = box.find("span", id=re.compile("_litAbstract$"))
+        span = _sx.find(box, "span", id=re.compile("_litAbstract$"))
         if span is None:
             return None
         lines = [re.sub(r"\s+", " ", line).strip() for line in span.get_text().splitlines()]
@@ -238,7 +239,7 @@ class Frontiers(PublisherParser):
             if _REFS_HEADING.match(line):
                 lines = lines[:i]
                 break
-        h1 = box.find("h1")
+        h1 = _sx.find(box, "h1")
         if lines and h1 is not None and _fold(lines[0]) == _fold(h1.get_text()):
             lines = lines[1:]
         # Some paste a whole short paper: "Abstract", its paragraph, "Key words: ...", "Introducción", the methods ...
@@ -253,8 +254,8 @@ class Frontiers(PublisherParser):
 
     def get_authors(self):
         authors = []
-        author_soup = self.soup.find("div", class_="authors")
-        author_soup = author_soup.findAll("img", class_="pr5")
+        author_soup = _sx.find(self.soup, "div", class_="authors")
+        author_soup = _sx.find_all(author_soup, "img", class_="pr5")
         for author in author_soup:
             # set name
             name_soup = author.next_sibling
@@ -289,15 +290,15 @@ class Frontiers(PublisherParser):
         """
         if not hasattr(self, "_v4"):  # authors_found runs on every page of every publisher: look once
             # one pass over h1 tags is much cheaper than a CSS [class*=] select across the whole page
-            title = next((h for h in self.soup.find_all("h1") if "ArticleDetails" in " ".join(h.get("class") or ())),
+            title = next((h for h in _sx.find_all(self.soup, "h1") if "ArticleDetails" in " ".join(h.get("class") or ())),
                          None)
             people = title.find_next("div", class_="PeopleList") if title else None
-            self._v4 = people if people is not None and people.select_one("p.PeopleListItem__name") else None
+            self._v4 = people if people is not None and _sx.select_one(people, "p.PeopleListItem__name") else None
         return self._v4
 
     def _old_template(self):
         if not hasattr(self, "_old"):
-            self._old = self.soup.find("div", class_="authors")
+            self._old = _sx.find(self.soup, "div", class_="authors")
         return self._old
 
     def get_v4(self):
@@ -310,18 +311,18 @@ class Frontiers(PublisherParser):
         """
         people = self._v4_people_list()
         authors = []
-        for tag in people.select("p.PeopleListItem__name"):
+        for tag in _sx.select(people, "p.PeopleListItem__name"):
             # read without mutating: every parser shares this soup
-            sups = [s.get_text("", strip=True) for s in tag.find_all("sup")]
-            name = " ".join(t for t in tag.find_all(string=True) if t.find_parent("sup") is None)
+            sups = [s.get_text("", strip=True) for s in _sx.find_all(tag, "sup")]
+            name = " ".join(t for t in _sx.find_all(tag, string=True) if t.find_parent("sup") is None)
             name = re.sub(r"\s+", " ", name).strip(" ,")
             if not name:
                 continue
             aff_ids = self.format_ids(",".join(sups))
             authors.append(Author(name=name, aff_ids=aff_ids, is_corresponding=any("*" in s for s in sups)))
         affiliations = []
-        aff_list = people.find("div", class_="AffiliationList")
-        for item in aff_list.select(".AffiliationList__name") if aff_list else []:
+        aff_list = _sx.find(people, "div", class_="AffiliationList")
+        for item in _sx.select(aff_list, ".AffiliationList__name") if aff_list else []:
             text = re.sub(r"\s+", " ", item.get_text(" ", strip=True))
             m = re.match(r"^(\d+)\.\s*(.*)$", text)
             if m:
@@ -335,9 +336,9 @@ class Frontiers(PublisherParser):
 
         results = []
         if aff_soup:
-            affiliations = aff_soup.findAll("li")
+            affiliations = _sx.find_all(aff_soup, "li")
             for aff_raw in affiliations:
-                aff_id_raw = aff_raw.find("sup")
+                aff_id_raw = _sx.find(aff_raw, "sup")
                 if aff_id_raw:
                     aff_id = aff_id_raw.text
                 else:

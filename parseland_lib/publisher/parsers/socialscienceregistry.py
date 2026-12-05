@@ -7,6 +7,7 @@ affiliation field; the abstract is the trial's own "Abstract" row (<div class="r
 fieldset prints a later paper's abstract under the same label, and every investigator has a "Contact" button, which
 label-v1 does not read as a corresponding-author mark.
 """
+from parseland_lib import soup_index as _sx
 import copy
 
 from parseland_lib.publisher.parsers.parser import PublisherParser
@@ -23,10 +24,10 @@ def _is_registry_page(soup):
     """The site header's tagline, "The American Economic Association's registry for randomized controlled trials".
     Every parser's claim runs on every DOI page (#2239: under 0.5 ms a page it does not claim), so the header is
     reached through direct children only (html > body > div#header) and nothing walks the whole tree before it."""
-    html = soup.find("html", recursive=False)
+    html = _sx.find(soup, "html", recursive=False)
     body = (html or soup).find("body", recursive=False)
-    header = body.find("div", id="header", recursive=False) if body is not None else None
-    tagline = header.find("p", class_="tagline") if header is not None else None
+    header = _sx.find(body, "div", id="header", recursive=False) if body is not None else None
+    tagline = _sx.find(header, "p", class_="tagline") if header is not None else None
     return tagline is not None and _TAGLINE in tagline.get_text().lower()
 
 
@@ -55,12 +56,12 @@ class AEARCTRegistry(PublisherParser):
         if hasattr(self, "_authors"):
             return self._authors
         authors = []
-        for fieldset in self.soup.find_all("fieldset"):
-            heading = fieldset.find(["h3", "legend"])
+        for fieldset in _sx.find_all(self.soup, "fieldset"):
+            heading = _sx.find(fieldset, ["h3", "legend"])
             if heading is None or _label(heading) not in _INVESTIGATOR_HEADINGS:
                 continue
             current = None
-            for label_tag in fieldset.find_all("div", class_="field-label"):
+            for label_tag in _sx.find_all(fieldset, "div", class_="field-label"):
                 label = _label(label_tag)
                 if label in _NAME_LABELS:
                     current = None
@@ -73,13 +74,13 @@ class AEARCTRegistry(PublisherParser):
         return authors
 
     def _abstract(self):
-        row = self.soup.find("div", class_="abstract")  # <div class="row abstract">: the trial's own, never a paper's
-        label_tag = row.find("div", class_="field-label") if row is not None else None
+        row = _sx.find(self.soup, "div", class_="abstract")  # <div class="row abstract">: the trial's own, never a paper's
+        label_tag = _sx.find(row, "div", class_="field-label") if row is not None else None
         field = label_tag.find_next_sibling("div", class_="field") if label_tag is not None else None
         if field is None or _label(label_tag) != "abstract":
             return None
         field = copy.copy(field)  # never edit the page: the readers after this parser see the same soup
-        for br in field.find_all("br"):
+        for br in _sx.find_all(field, "br"):
             br.replace_with(_LINE)
         lines = (squash(line) for line in field.get_text().split(_LINE))
         return "\n".join(line for line in lines if line) or None

@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 import re
 
 from parseland_lib.publisher.parsers.parser import PublisherParser
@@ -15,38 +16,38 @@ class RSC(PublisherParser):
 
     def authors_found(self):
         return bool(
-            self.soup.select('.article__author-link')
+            _sx.select(self.soup, '.article__author-link')
             or self._citation_abstract()
-            or self.soup.select_one('.article-abstract__heading + div p')
-            or self.soup.select_one('[class*="abstract"] p')
+            or _sx.select_one(self.soup, '.article-abstract__heading + div p')
+            or _sx.select_one(self.soup, '[class*="abstract"] p')
         )
 
     def parse_affiliations(self):
-        aff_tags = self.soup.select('.article__author-affiliation')
+        aff_tags = _sx.select(self.soup, '.article__author-affiliation')
         affs = {}
         for aff_tag in aff_tags:
             if 'Corresponding authors' in aff_tag.text:
                 continue
-            sup = aff_tag.find('sup')
+            sup = _sx.find(aff_tag, 'sup')
             sup_letter = sup.text.strip('\n\r ')
             sup.decompose()
-            affs[sup_letter] = next(aff_tag.find(
+            affs[sup_letter] = next(_sx.find(aff_tag, 
                 lambda tag: bool(tag.text.strip())).children).text.strip(
                 '\n\r ')
         return affs
 
     def parse_authors(self):
-        author_tags = self.soup.select('.article__author-link')
+        author_tags = _sx.select(self.soup, '.article__author-link')
         if not author_tags:
             return self.parse_author_meta_tags()
         affs = self.parse_affiliations()
         authors = []
         for author_tag in author_tags:
-            name = re.sub('[\n\r]', ' ', author_tag.find('a').text)
+            name = re.sub('[\n\r]', ' ', _sx.find(author_tag, 'a').text)
             name = re.sub(' +', ' ', name)
             author = {'name': name, 'affiliations': [],
                       'is_corresponding': '*' in author_tag.text}
-            sups = author_tag.find_all('sup')
+            sups = _sx.find_all(author_tag, 'sup')
             sups = [sup.text.split(',') for sup in sups]
             sups = ''.join([item for sublist in sups for item in sublist])
             for letter in sups:
@@ -59,7 +60,7 @@ class RSC(PublisherParser):
         return re.sub(r'\s+', ' ', text or '').strip()
 
     def _citation_abstract(self):
-        meta = self.soup.select_one('meta[name="citation_abstract"]')
+        meta = _sx.select_one(self.soup, 'meta[name="citation_abstract"]')
         if not meta:
             return None
         abstract = self._clean_text(meta.get('content'))
@@ -68,13 +69,13 @@ class RSC(PublisherParser):
         return abstract
 
     def parse_abstract(self):
-        if self.soup.select_one('meta[name="citation_abstract"][content="No abstract available"]'):
+        if _sx.select_one(self.soup, 'meta[name="citation_abstract"][content="No abstract available"]'):
             return None
         if citation_abstract := self._citation_abstract():
             return citation_abstract
-        paragraphs = self.soup.select('.article-abstract__heading + div p')
+        paragraphs = _sx.select(self.soup, '.article-abstract__heading + div p')
         if not paragraphs:
-            paragraphs = self.soup.select('[class*="abstract"] p')
+            paragraphs = _sx.select(self.soup, '[class*="abstract"] p')
         if paragraphs:
             return " ".join(
                 self._clean_text(p.get_text(' ', strip=True))

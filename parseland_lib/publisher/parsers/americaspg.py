@@ -6,6 +6,7 @@ whose <sup> holds the affiliation number, then one numbered <li class="font-14">
 A "*" in some bylines is never explained on the page, so it is not read as a corresponding-author mark (label-v1).
 The older template (an "auth-details" block with "Affiliation :" lines) is left to the generic parser.
 """
+from parseland_lib import soup_index as _sx
 import re
 
 from bs4 import NavigableString
@@ -21,7 +22,7 @@ MORE = re.compile(r"\b(show|load|view|see) (more|all)\b", re.I)
 
 def _strings(tag, skip=None):
     """Visible text nodes under tag, in order (no comments, scripts or styles), each with its nearest block."""
-    for s in tag.find_all(string=True):
+    for s in _sx.find_all(tag, string=True):
         if type(s) is not NavigableString or (skip and skip(s)):
             continue
         yield s, s.find_parent(BLOCKS)
@@ -55,8 +56,8 @@ class AmericasPG(PublisherParser):
         return self.substr_in_citation_publisher("American Scientific Publishing Group")
 
     def _byline(self):
-        for p in self.soup.select("div.box2 p.font-16"):
-            spans = p.find_all("span", class_="font-16", recursive=False)
+        for p in _sx.select(self.soup, "div.box2 p.font-16"):
+            spans = _sx.find_all(p, "span", class_="font-16", recursive=False)
             if spans:
                 return p, spans
         return None, []
@@ -67,7 +68,7 @@ class AmericasPG(PublisherParser):
     def _affiliations(self, byline):
         affs = {}
         for li in byline.find_parent("div").find_all("li", class_="font-14"):
-            num = li.find("span", class_="left")
+            num = _sx.find(li, "span", class_="left")
             if not num or not num.get_text(strip=True).isdecimal():
                 continue
             text = _text(li, skip=lambda s, num=num: s.find_parent("span", class_="left") is num, sep=" ")
@@ -83,15 +84,15 @@ class AmericasPG(PublisherParser):
             name = _text(span, skip=lambda s: s.find_parent("sup") is not None, sep=" ").strip(" ,;*")
             if not name:
                 continue
-            sup = span.find("sup")
+            sup = _sx.find(span, "sup")
             nums = re.findall(r"\d+", sup.get_text(" ")) if sup else []
             authors.append({"name": name, "affiliations": [affs[n] for n in nums if n in affs],
                             "is_corresponding": False})
         return authors
 
     def _panel(self, heading):
-        for box in self.soup.select("div.box2"):
-            h5 = box.find("h5")
+        for box in _sx.select(self.soup, "div.box2"):
+            h5 = _sx.find(box, "h5")
             if h5 and h5.get_text(" ", strip=True).lower().startswith(heading):
                 return box, h5
         return None, None
@@ -109,7 +110,7 @@ class AmericasPG(PublisherParser):
         box, h5 = self._panel("references")
         if not box:
             return [], False
-        items = [(p, _text(p, sep=" ")) for p in box.find_all("p")]
+        items = [(p, _text(p, sep=" ")) for p in _sx.find_all(box, "p")]
         items = [(p, t) for p, t in items if t]
         if not items:
             return [], False
@@ -130,7 +131,7 @@ class AmericasPG(PublisherParser):
         whole = whole and not outside and not MORE.search(box.get_text(" "))
         refs = []
         for i, e in enumerate(entries, 1):
-            hrefs = " ".join(a.get("href", "") for t in e["tags"] for a in t.find_all("a"))
+            hrefs = " ".join(a.get("href", "") for t in e["tags"] for a in _sx.find_all(t, "a"))
             m = DOI.search(e["raw"]) or DOI.search(hrefs)
             refs.append({"position": i, "raw": e["raw"], "doi": _doi(m.group(1)) if m else None})
         return refs, whole

@@ -16,6 +16,7 @@ Two layouts hold it:
 The pages print no affiliations and no corresponding-author mark (label-v1: none). Issue tables of contents use the
 same table.mini per listed article but print no DOI in it, so they are not claimed.
 """
+from parseland_lib import soup_index as _sx
 import re
 
 from bs4 import Comment, NavigableString, Tag
@@ -75,15 +76,15 @@ class Bmstu(PublisherParser):
     def _claim(self):
         """The article's byline label, or None. The <title> test runs first; the byline and its block's
         10.18698 DOI link are looked for only on pages whose title names a BMSTU journal."""
-        head = self.soup.head
-        title = head.find("title") if head is not None else None
+        head = _sx.child(self.soup, "head")
+        title = _sx.find(head, "title") if head is not None else None
         if title is None or not _JOURNAL_IN_TITLE.search(title.get_text()):
             return None
-        labels = self.soup.find_all(["strong", "b"], string=_BYLINE_LABEL)
+        labels = _sx.find_all(self.soup, ["strong", "b"], string=_BYLINE_LABEL)
         if len(labels) != 1:
             return None  # an issue's table of contents prints one byline per article
         block = self._block(labels[0])
-        if block is None or block.find("a", href=_OWN_DOI) is None:
+        if block is None or _sx.find(block, "a", href=_OWN_DOI) is None:
             return None
         return labels[0]
 
@@ -102,7 +103,7 @@ class Bmstu(PublisherParser):
     def _names(self):
         if getattr(self, "_name_list", None) is None:
             line = self._byline.parent
-            names = [_clean(a.get_text(" ")) for a in line.find_all("a", href=_AUTHOR_LINK)]
+            names = [_clean(a.get_text(" ")) for a in _sx.find_all(line, "a", href=_AUTHOR_LINK)]
             if not names:  # a byline typed without links
                 text = _clean(line.get_text(" ")).split(":", 1)[-1]
                 names = [n.strip(" ,;") for n in text.split(",") if n.strip(" ,;")]
@@ -127,7 +128,7 @@ class Bmstu(PublisherParser):
                 if paragraphs:
                     break
                 continue
-            if node.name != "p" or _is_ref_heading(node) or node.find(_ref_label_tag) is not None:
+            if node.name != "p" or _is_ref_heading(node) or _sx.find(node, _ref_label_tag) is not None:
                 break
             text = _clean(node.get_text(" "))
             if not text:
@@ -152,7 +153,7 @@ class Bmstu(PublisherParser):
             if _is_ref_heading(node):
                 heading = node
                 break
-            found = node.find(_is_ref_heading)
+            found = _sx.find(node, _is_ref_heading)
             if found is not None:
                 heading = found
                 break
@@ -177,7 +178,7 @@ class Bmstu(PublisherParser):
                     parts.append(" ")
                     continue
                 parts.append(sib.get_text(" "))
-                links += [a.get("href") or "" for a in ([sib] if sib.name == "a" else sib.find_all("a"))]
+                links += [a.get("href") or "" for a in ([sib] if sib.name == "a" else _sx.find_all(sib, "a"))]
             raw = _clean("".join(parts))
             if not raw:
                 continue

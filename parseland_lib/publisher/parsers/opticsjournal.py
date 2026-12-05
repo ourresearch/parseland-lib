@@ -6,6 +6,7 @@ followed by an unnumbered English translation (class "uniten"); the gold keeps t
 does on other bilingual Chinese journal pages. A bare "*" in the byline has no legend on the page, so it is not read as
 a corresponding-author mark (label-v1).
 """
+from parseland_lib import soup_index as _sx
 import copy
 import re
 
@@ -27,17 +28,17 @@ class OpticsJournal(PublisherParser):
         return bool(self.domain_in_meta_og_url(DOMAIN) or self.domain_in_canonical_link(DOMAIN))
 
     def _article(self):
-        return self.soup.select_one("div.ArticleContent div.article")
+        return _sx.select_one(self.soup, "div.ArticleContent div.article")
 
     def authors_found(self):
         art = self._article()
-        return bool(art and art.select_one("div.authors a.au-link") and self.is_publisher_specific_parser())
+        return bool(art and _sx.select_one(art, "div.authors a.au-link") and self.is_publisher_specific_parser())
 
     def _affiliations(self, art):
         """{number: text} for numbered lines, and the unnumbered lines (English translations dropped)."""
         numbered, plain = {}, []
-        for item in art.select("div.authors-dpt div.items div.item"):
-            sup = item.find("sup")
+        for item in _sx.select(art, "div.authors-dpt div.items div.item"):
+            sup = _sx.find(item, "sup")
             if sup:
                 mark = sup.get_text(strip=True)
                 text = _text(item)
@@ -54,11 +55,11 @@ class OpticsJournal(PublisherParser):
     def _authors(self, art):
         numbered, plain = self._affiliations(art)
         authors = []
-        for span in art.select("div.authors > span"):
-            link = span.select_one("a.au-link")
+        for span in _sx.select(art, "div.authors > span"):
+            link = _sx.select_one(span, "a.au-link")
             if not link or not (name := _text(link)):
                 continue
-            sup = span.find("sup")
+            sup = _sx.find(span, "sup")
             # "1,2,*" or "2,3,*†": affiliation numbers, then marks without a legend ("*", "**", "†")
             keys = [re.sub(r"[^0-9A-Za-z]", "", k) for k in re.split(r"[,，]", sup.get_text())] if sup else []
             affs = [numbered[k] for k in keys if k in numbered]
@@ -69,40 +70,40 @@ class OpticsJournal(PublisherParser):
 
     def _abstract(self, art):
         blocks = {}
-        for block in art.select("div.abstract-cn"):
-            title, con = block.select_one("div.abstract-cn-tit"), block.select_one("div.abstract-cn-con")
+        for block in _sx.select(art, "div.abstract-cn"):
+            title, con = _sx.select_one(block, "div.abstract-cn-tit"), _sx.select_one(block, "div.abstract-cn-con")
             if title and con:
                 blocks.setdefault(_text(title).lower(), con)
         con = blocks.get("abstract") or blocks.get("摘要")
         if con is None:
             return None
         con = copy.copy(con)  # never edit the page other parsers read
-        for junk in con.find_all(["audio", "button", "script", "style"]):
+        for junk in _sx.find_all(con, ["audio", "button", "script", "style"]):
             junk.decompose()
-        for link in con.find_all("a", href=re.compile(r"^javascript", re.I)):
+        for link in _sx.find_all(con, "a", href=re.compile(r"^javascript", re.I)):
             link.decompose()
-        for label in con.find_all("title"):  # structured abstract: "Objective", "Methods" ... kept inline
+        for label in _sx.find_all(con, "title"):  # structured abstract: "Objective", "Methods" ... kept inline
             label.replace_with(f"\n{label.get_text(strip=True)} ")
         text = "\n".join(re.sub(r"[ \t\r\f\v]+", " ", line).strip() for line in con.get_text().split("\n"))
         return text.strip() or None
 
     def parse_references(self):
         """(references, complete): the numbered list; an unnumbered line is the previous entry's translation."""
-        container = self.soup.select_one("div.art-reference div.con-text")
+        container = _sx.select_one(self.soup, "div.art-reference div.con-text")
         if container is None:
             return None, False
         refs = []
-        for p in container.find_all("p", recursive=False):
-            num = p.select_one("span.ref-number")
+        for p in _sx.find_all(container, "p", recursive=False):
+            num = _sx.select_one(p, "span.ref-number")
             if num is None:
                 if refs and (extra := _text(p)):
                     refs[-1]["raw"] += " " + extra
                 continue
             m = re.fullmatch(r"\[(\d+)\]", num.get_text(strip=True))
             raw = copy.copy(p)
-            raw.select_one("span.ref-number").decompose()
+            _sx.select_one(raw, "span.ref-number").decompose()
             doi = None
-            for a in p.find_all("a", href=True):
+            for a in _sx.find_all(p, "a", href=True):
                 if "doi.org" in a["href"] and (d := DOI.search(a["href"])):
                     doi = d.group(0).rstrip(".,;")
                     break

@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 from parseland_lib.publisher.parsers.nejm_unformatted_utils import \
     parse_affs_by_unformatted_text
 from parseland_lib.publisher.parsers.parser import PublisherParser
@@ -14,7 +15,7 @@ class Radiology(PublisherParser):
 
     def parse_authors(self):
         authors = self.parse_author_meta_tags()
-        if unformatted_affs_tag := self.soup.select_one('ul.affList li'):
+        if unformatted_affs_tag := _sx.select_one(self.soup, 'ul.affList li'):
             return parse_affs_by_unformatted_text(authors, unformatted_affs_tag.text.strip())
         return authors
 

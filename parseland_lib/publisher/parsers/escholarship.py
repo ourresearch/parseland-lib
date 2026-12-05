@@ -20,6 +20,7 @@ inside <div class="react-head-temp"> in <head>, which lxml moves to the start of
 are read too. Other sites' pages cost a look at <head>'s children and the body's first element, never a tree walk.
 Pages stored without the page state (server-rendered without it, about one in eight) are left to the generic parser.
 """
+from parseland_lib import soup_index as _sx
 import copy
 import html
 import json
@@ -80,19 +81,19 @@ class EScholarship(PublisherParser):
     def _claim(self):
         """The canonical link names an item page. It is a child of <head>, or of the <div class="react-head-temp">
         the site prints in <head> and lxml moves to the start of <body>: only those two blocks' own children are read."""
-        head, body = self.soup.head, self.soup.body
-        link = head.find("link", rel="canonical", recursive=False) if head is not None else None
+        head, body = _sx.child(self.soup, "head"), _sx.child(self.soup, "body")
+        link = _sx.find(head, "link", rel="canonical", recursive=False) if head is not None else None
         if link is None and body is not None:
             first = next((c for c in body.children if isinstance(c, Tag)), None)
             if first is not None and first.name == "div" and "react-head-temp" in (first.get("class") or []):
-                link = first.find("link", rel="canonical", recursive=False)
+                link = _sx.find(first, "link", rel="canonical", recursive=False)
         return bool(link and _ITEM_URL.match(link.get("href") or ""))
 
     def _state_authors(self):
         if getattr(self, "_authors", None) is None:
             self._authors = []
-            body = self.soup.body
-            for script in body.find_all("script", recursive=False) if body is not None else []:
+            body = _sx.child(self.soup, "body")
+            for script in _sx.find_all(body, "script", recursive=False) if body is not None else []:
                 text = script.string or ""
                 if text.startswith(_STATE):
                     try:

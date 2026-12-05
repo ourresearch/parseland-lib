@@ -1,8 +1,13 @@
+from parseland_lib import soup_index as _sx
 import json
 import re
 
 from parseland_lib.publisher.parsers.generic import GenericPublisherParser
 from parseland_lib.publisher.parsers.parser import PublisherParser
+
+
+# (string.lstrip().startswith(FLIGHT_START) without copying the script: \s is what str.isspace() takes)
+_FLIGHT_OPENS = re.compile(r"\s*\(?self\.__next_f").match
 
 
 class Ubiquity(PublisherParser):
@@ -52,7 +57,7 @@ class Ubiquity(PublisherParser):
     def is_publisher_specific_parser(self):
         if self.page_data():
             return True
-        if self.soup.select_one(f'script[src*="{self.ASSET_HOST}"]'):
+        if _sx.select_one(self.soup, f'script[src*="{self.ASSET_HOST}"]'):
             return True
         return self.ASSET_HOST in self.flight_text()
 
@@ -65,7 +70,7 @@ class Ubiquity(PublisherParser):
 
     def _top_level(self):
         """The direct children of <head> and <body>: where Next.js puts its scripts and __NEXT_DATA__."""
-        for scope in (self.soup.head, self.soup.body):
+        for scope in (_sx.child(self.soup, "head"), _sx.child(self.soup, "body")):
             if scope is not None:
                 yield from (c for c in scope.children if getattr(c, "name", None))
 
@@ -75,7 +80,7 @@ class Ubiquity(PublisherParser):
         if self._flight_marked is None:
             self._flight_marked = any(
                 (c.name == "script" and (self.ASSET_HOST in (c.get("src") or "")
-                                         or (c.string or "").lstrip().startswith(self.FLIGHT_START)))
+                                         or _FLIGHT_OPENS(c.string or "") is not None))
                 or (c.name == "link" and self.ASSET_HOST in (c.get("href") or ""))
                 for c in self._top_level())
         return self._flight_marked
@@ -85,7 +90,7 @@ class Ubiquity(PublisherParser):
         list, else {}."""
         if self._page_data is None:
             self._page_data = {}
-            body = self.soup.body
+            body = _sx.child(self.soup, "body")
             tag = next((c for c in body.children if getattr(c, "name", None) == "script"
                         and c.get("id") == "__NEXT_DATA__"), None) if body is not None else None
             text = tag.string if tag is not None else None
@@ -103,7 +108,7 @@ class Ubiquity(PublisherParser):
         """Concatenated string payload of every ``self.__next_f.push([1, "..."])``."""
         if self._flight is None:
             parts = []
-            for script in self.soup.find_all("script"):
+            for script in _sx.find_all(self.soup, "script"):
                 m = self.FLIGHT_PUSH.match(script.string or "")
                 if not m:
                     continue
@@ -118,7 +123,7 @@ class Ubiquity(PublisherParser):
 
     def meta_names(self):
         return [m.get("content", "").strip() for m in
-                self.soup.select('meta[name="citation_author"]')
+                _sx.select(self.soup, 'meta[name="citation_author"]')
                 if m.get("content", "").strip()]
 
     @staticmethod

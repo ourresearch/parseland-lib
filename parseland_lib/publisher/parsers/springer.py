@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 import json
 import re
 from collections import defaultdict
@@ -13,6 +14,25 @@ _NATURE_BACK_SECTIONS = {
     "supplementary information", "change history", "funding", "author contributions", "competing interests",
     "code availability", "notes", "further reading", "this article is cited by",
 }
+def _text_head(tag, size):
+    """The start of tag.text, at least `size` characters of it (all of it when shorter), read from its first strings.
+
+    A phrase in tag.text.lower()[:size] is one in _text_head(tag, size).lower()[:size]: lower() turns each character
+    into one or more, so the first `size` lowered characters come from the first `size` characters, and those turn
+    out the same either way but for a capital sigma (its small form hangs on what follows: no phrase looked for here
+    has one)."""
+    parts = []
+    length = 0
+    for string in tag.strings:
+        parts.append(string)
+        length += len(string)
+        if length >= size:
+            break
+    return "".join(parts)
+
+
+_P_NAME = {'p'}.__contains__
+_P_DIV_SECTION_NAME = {'p', 'div', 'section'}.__contains__
 
 
 class Springer(PublisherParser):
@@ -37,7 +57,7 @@ class Springer(PublisherParser):
         return True
 
     def _has_springer_materials_marker(self):
-        title = self.soup.find("title")
+        title = _sx.find(self.soup, "title")
         if title and "springermaterials" in title.get_text(" ", strip=True).lower():
             return True
         return bool(self.substr_in_citation_publisher("SpringerMaterials"))
@@ -58,14 +78,14 @@ class Springer(PublisherParser):
         return None
 
     def parse_authors_method_3(self):
-        author_tags = self.soup.select('li.c-article-authors-listing__item')
+        author_tags = _sx.select(self.soup, 'li.c-article-authors-listing__item')
         authors = []
         for tag in author_tags:
-            name_tag = tag.select_one('span[class*=search-name]')
+            name_tag = _sx.select_one(tag, 'span[class*=search-name]')
             name = name_tag.text.strip()
-            is_corr = bool(name_tag.select_one('a[id*=corresp]'))
+            is_corr = bool(_sx.select_one(name_tag, 'a[id*=corresp]'))
             affs = [aff_tag.text.strip() for aff_tag in
-                    tag.select('ol[class*=affiliation__list] li p')]
+                    _sx.select(tag, 'ol[class*=affiliation__list] li p')]
             authors.append({
                 'name': name,
                 'affiliations': affs,
@@ -190,7 +210,7 @@ class Springer(PublisherParser):
     def _parse_short_author_list(self):
         names = []
         seen = set()
-        for tag in self.soup.select(
+        for tag in _sx.select(self.soup, 
             'ul.c-article-author-list [data-test="author-name"]'
         ):
             name = tag.get_text(' ', strip=True).replace('\xa0', ' ').strip(' ,')
@@ -213,8 +233,8 @@ class Springer(PublisherParser):
     def _editor_text_norm(self):
         try:
             section = (
-                self.soup.find(id="editor-information-section")
-                or self.soup.find(id="editor-information-content")
+                _sx.find(self.soup, id="editor-information-section")
+                or _sx.find(self.soup, id="editor-information-content")
             )
             if section is None:
                 return ''
@@ -235,11 +255,11 @@ class Springer(PublisherParser):
         the co-authors alone. The other notes of that list ("These authors contributed equally") have no such <p>.
         """
         addresses = {}
-        for note in self.soup.select('ol.c-article-author-information__list > li'):
-            names_tag = note.select_one('p[class*=authors-list]')
+        for note in _sx.select(self.soup, 'ol.c-article-author-information__list > li'):
+            names_tag = _sx.select_one(note, 'p[class*=authors-list]')
             if not names_tag:
                 continue
-            for address_tag in note.select('p.js-present-address'):
+            for address_tag in _sx.select(note, 'p.js-present-address'):
                 text = re.sub(r'\s+', ' ', address_tag.get_text(' ', strip=True))
                 address = self._PRESENT_ADDRESS_LABEL.sub('', text).strip(' ,;')
                 if not address:
@@ -361,10 +381,10 @@ class Springer(PublisherParser):
 
     def _is_book_part(self):
         """A chapter, reference-work entry or protocol page (it belongs to a book, whose editors it may list)."""
-        if self.soup.find("meta", {"name": "citation_inbook_title"}):
+        if _sx.find(self.soup, "meta", {"name": "citation_inbook_title"}):
             return True
-        for tag in (self.soup.find("link", {"rel": "canonical"}),
-                    self.soup.find("meta", {"property": "og:url"})):
+        for tag in (_sx.find(self.soup, "link", {"rel": "canonical"}),
+                    _sx.find(self.soup, "meta", {"property": "og:url"})):
             url = (tag.get("href") or tag.get("content") or "") if tag else ""
             if re.search(r"/(chapter|referenceworkentry|rwe|protocol)/", url):
                 return True
@@ -389,14 +409,14 @@ class Springer(PublisherParser):
         # <li id="Aff1">), so without this filter a reference entry that names no author got the book's
         # editors as its authors: 152K Springer entries in OpenAlex, 30 Oct 2026 (oxjob #1943).
         author_tags = [
-            tag for tag in self.soup.select('ol.c-article-author-affiliation__list li[id*=A]')
+            tag for tag in _sx.select(self.soup, 'ol.c-article-author-affiliation__list li[id*=A]')
             if not self._in_editor_section(tag)
         ]
         authors_by_key = {}
         author_order = []
         for author_tag in author_tags:
-            aff_tag = author_tag.select_one('p[class*=affiliation__address]')
-            authors_tag = author_tag.select_one('p[class*=authors-list]')
+            aff_tag = _sx.select_one(author_tag, 'p[class*=affiliation__address]')
+            authors_tag = _sx.select_one(author_tag, 'p[class*=authors-list]')
             if not aff_tag or not authors_tag:
                 continue
 
@@ -415,12 +435,12 @@ class Springer(PublisherParser):
         return [authors_by_key[key] for key in author_order]
 
     def _parse_springer_materials_authors(self):
-        authors_section = self.soup.select_one("dd#authors")
+        authors_section = _sx.select_one(self.soup, "dd#authors")
         if not authors_section:
             return []
 
         affiliations_by_id = {}
-        for tag in self.soup.select("dd.author-affiliation li"):
+        for tag in _sx.select(self.soup, "dd.author-affiliation li"):
             text = tag.get_text(" ", strip=True).replace("\xa0", " ")
             text = re.sub(r"\s+", " ", text).strip()
             match = re.match(r"^([A-Za-z0-9_]+)\s+(.+)$", text)
@@ -431,8 +451,8 @@ class Springer(PublisherParser):
                 affiliations_by_id[aff_id] = [affiliation]
 
         authors = []
-        for tag in authors_section.select("li"):
-            sup = tag.find("sup")
+        for tag in _sx.select(authors_section, "li"):
+            sup = _sx.find(tag, "sup")
             aff_id = ""
             if sup:
                 aff_id = sup.get_text(" ", strip=True).strip("() ")
@@ -468,7 +488,7 @@ class Springer(PublisherParser):
         article_metadatas = self.parse_article_metadatas()
         abstract = self._try_find_abstract_in_metadatas(article_metadatas)
         authors_affiliations = None
-        if self.soup.select('li.c-article-authors-listing__item'):
+        if _sx.select(self.soup, 'li.c-article-authors-listing__item'):
             authors_affiliations = self.parse_authors_method_3()
 
         if not authors_affiliations:
@@ -578,10 +598,11 @@ class Springer(PublisherParser):
     def _correspondence_paragraph(self):
         """The page's "Correspondence to" paragraph, or None (looked up once per page)."""
         if not hasattr(self, '_corr_p'):
-            self._corr_p = self.soup.find(lambda tag: (
+            found = lambda tag: (  # noqa: E731
                 tag.name == 'p' and
-                'correspondence to' in tag.text.lower()[:30]
-            ))
+                'correspondence to' in _text_head(tag, 30).lower()[:30]
+            )
+            self._corr_p = _sx.find_where(self.soup, _P_NAME, found, found)
         return self._corr_p
 
     def _get_correspondence_name(self):
@@ -613,13 +634,14 @@ class Springer(PublisherParser):
                 return name
 
         # Also check for "Corresponding author" section
-        corr_section = self.soup.find(lambda tag: (
+        found = lambda tag: (  # noqa: E731
             tag.name in ('p', 'div', 'section') and
-            'corresponding author' in tag.text.lower()[:30]
-        ))
+            'corresponding author' in _text_head(tag, 30).lower()[:30]
+        )
+        corr_section = _sx.find_where_text(self.soup, 'corresponding author', True, found, found, _P_DIV_SECTION_NAME)
         if corr_section:
             # Try to find email link to identify corresponding author
-            email_link = corr_section.find('a', href=lambda x: x and 'mailto:' in x)
+            email_link = _sx.find(corr_section, 'a', href=lambda x: x and 'mailto:' in x)
             if email_link:
                 # Return the text before the email as potential name
                 text = corr_section.text.split('@')[0]
@@ -751,8 +773,8 @@ class Springer(PublisherParser):
             return authors
         try:
             section = (
-                self.soup.find(id="editor-information-section")
-                or self.soup.find(id="editor-information-content")
+                _sx.find(self.soup, id="editor-information-section")
+                or _sx.find(self.soup, id="editor-information-content")
             )
             if section is None:
                 return authors
@@ -1010,7 +1032,7 @@ class Springer(PublisherParser):
             authors_in_meta: list[str] = []
             emailed_authors: list[str] = []
             current_author = None
-            for meta in self.soup.find_all(
+            for meta in _sx.find_all(self.soup, 
                 "meta",
                 attrs={"name": ["citation_author", "citation_author_email"]},
             ):
@@ -1054,7 +1076,7 @@ class Springer(PublisherParser):
             # available, otherwise against the ld+json author count.
             ld_authors = 0
             ld_emailed: list[str] = []
-            for s in self.soup.find_all("script", {"type": "application/ld+json"}):
+            for s in _sx.find_all(self.soup, "script", {"type": "application/ld+json"}):
                 if not s.text:
                     continue
                 try:
@@ -1168,14 +1190,14 @@ class Springer(PublisherParser):
         return description[len(dom):][:80] not in section
 
     def parse_abstract(self):
-        if abstract_soup := self.soup.find("section", class_="Abstract"):
+        if abstract_soup := _sx.find(self.soup, "section", class_="Abstract"):
             self._abstract_section_compact = self._compact(abstract_soup.get_text())
-            if abstract_heading := abstract_soup.find(
+            if abstract_heading := _sx.find(abstract_soup, 
                     class_="Heading", string="Abstract"
             ):
                 abstract_heading.decompose()
 
-            for citation in abstract_soup.find_all("span",
+            for citation in _sx.find_all(abstract_soup, "span",
                                                    class_="CitationRef"):
                 citation.decompose()
 
@@ -1187,22 +1209,22 @@ class Springer(PublisherParser):
         # shape where the abstract is split into 4-6 enumerated paragraphs
         # under the same section. Iterate every <p> instead and join with
         # blank lines preserved between paragraphs.
-        if abs_section := self.soup.select_one('section[data-title=Abstract]'):
-            ps = abs_section.select('div[class*=c-article-section] p')
+        if abs_section := _sx.select_one(self.soup, 'section[data-title=Abstract]'):
+            ps = _sx.select(abs_section, 'div[class*=c-article-section] p')
             if not ps:
-                ps = abs_section.find_all('p')
+                ps = _sx.find_all(abs_section, 'p')
             # A graphical abstract's figure sits in the section with its caption in a (visually hidden) <p>: a figure
             # caption, not abstract text (#2239 round 8c)
             ps = [p for p in ps if p.find_parent('figure') is None]
             # Old book chapters print machine-chosen keywords and their disclaimer ("These keywords were added by
             # machine and not by the authors ...") in the same section, under an <h3>Keywords</h3>: the abstract
             # ends there (#2239 phase 2: 142 of 33,557 sampled pages).
-            if keywords := abs_section.find('h3', string=re.compile(r'^\s*Keywords\s*$')):
+            if keywords := _sx.find(abs_section, 'h3', string=re.compile(r'^\s*Keywords\s*$')):
                 after = {id(p) for p in keywords.find_next_siblings('p')}
                 ps = [p for p in ps if id(p) not in after]
             # Pediatric Research prints an "Impact" / "Impact Statement" list of bullet points after the abstract,
             # in its section: highlights, not abstract text (#2239 phase 2)
-            if impact := abs_section.find('h3', string=re.compile(r'^\s*Impact(?: Statement)?\s*$')):
+            if impact := _sx.find(abs_section, 'h3', string=re.compile(r'^\s*Impact(?: Statement)?\s*$')):
                 after = {id(p) for p in impact.find_all_next('p')}
                 ps = [p for p in ps if id(p) not in after]
             if ps:
@@ -1210,7 +1232,7 @@ class Springer(PublisherParser):
                 chunks = [c for c in chunks if c]
                 if chunks:
                     self._abstract_section_compact = self._compact(''.join(
-                        t for t in abs_section.find_all(string=True) if t.find_parent('figure') is None))
+                        t for t in _sx.find_all(abs_section, string=True) if t.find_parent('figure') is None))
                     return "\n".join(chunks)
 
         # Book-chapter fallback (modern SpringerLink template).
@@ -1223,8 +1245,8 @@ class Springer(PublisherParser):
         # text. Use Introduction's first <p> only when no Abstract section
         # was found; journal articles always carry a real Abstract so this
         # branch never fires for them.
-        if intro_section := self.soup.select_one('section[data-title=Introduction]'):
-            first_p = intro_section.find('p')
+        if intro_section := _sx.select_one(self.soup, 'section[data-title=Introduction]'):
+            first_p = _sx.find(intro_section, 'p')
             if first_p:
                 text = first_p.get_text(" ", strip=True)
                 if text:
@@ -1238,13 +1260,13 @@ class Springer(PublisherParser):
         # Scan the first few ``Section1`` sections, take the first whose
         # ``<h2>`` text is Introduction (or Abstract / Summary, which the
         # legacy template also uses), and return its first <p>.
-        for sec in self.soup.select('section.Section1, section[class*=Section1]')[:5]:
-            h2 = sec.find('h2')
+        for sec in _sx.select(self.soup, 'section.Section1, section[class*=Section1]')[:5]:
+            h2 = _sx.find(sec, 'h2')
             if not h2:
                 continue
             head = (h2.get_text(" ", strip=True) or "").lower()
             if head in ('introduction', 'abstract', 'summary'):
-                first_p = sec.find('p')
+                first_p = _sx.find(sec, 'p')
                 if first_p:
                     text = first_p.get_text(" ", strip=True)
                     if text:
@@ -1267,10 +1289,10 @@ class Springer(PublisherParser):
         # every DOM section probe came up empty. Require >=80 chars so we
         # don't lock in a one-line catalog blurb.
         meta_texts = []
-        og = self.soup.find("meta", attrs={"property": "og:description"})
+        og = _sx.find(self.soup, "meta", attrs={"property": "og:description"})
         if og and og.get("content"):
             meta_texts.append(og["content"].strip())
-        desc = self.soup.find("meta", attrs={"name": "description"})
+        desc = _sx.find(self.soup, "meta", attrs={"name": "description"})
         if desc and desc.get("content"):
             meta_texts.append(desc["content"].strip())
         meta_texts = [t for t in meta_texts if len(t) >= 80]
@@ -1282,7 +1304,7 @@ class Springer(PublisherParser):
     def _parse_springer_materials_abstract(self):
         if not self._has_springer_materials_marker():
             return None
-        root = self.soup.select_one("div.main-content")
+        root = _sx.select_one(self.soup, "div.main-content")
         if root is None:
             return None
         text = re.sub(r"\s+", " ", root.get_text(" ", strip=True)).strip()
@@ -1304,7 +1326,7 @@ class Springer(PublisherParser):
             or self.domain_in_meta_og_url("link.springer.com/referencework")
         ):
             return None
-        for node in self.soup.select("div.c-article-section__content"):
+        for node in _sx.select(self.soup, "div.c-article-section__content"):
             text = re.sub(r"\s+", " ", node.get_text(" ", strip=True)).strip()
             text = re.sub(r"^n\s+", "", text)
             lower = text.lower()
@@ -1370,7 +1392,7 @@ class Springer(PublisherParser):
 
     @staticmethod
     def _section_heading(section):
-        heading = section.find(["h1", "h2", "h3"])
+        heading = _sx.find(section, ["h1", "h2", "h3"])
         return (
             section.get("data-title")
             or (heading.get_text(" ", strip=True) if heading else "")
@@ -1379,10 +1401,10 @@ class Springer(PublisherParser):
 
     @staticmethod
     def _section_text(section):
-        for bad in section.select("span.CitationRef, sup, .CitationRef"):
+        for bad in _sx.select(section, "span.CitationRef, sup, .CitationRef"):
             bad.decompose()
         chunks = []
-        nodes = section.find_all(["p", "li"])
+        nodes = _sx.find_all(section, ["p", "li"])
         if not nodes:
             text = section.get_text(" ", strip=True)
             return text.strip() if text else None
@@ -1401,7 +1423,7 @@ class Springer(PublisherParser):
             "resumen",
             "riassunto",
         }
-        for section in self.soup.select("section")[:12]:
+        for section in _sx.select(self.soup, "section")[:12]:
             if self._section_heading(section) not in abstract_headings:
                 continue
             text = self._section_text(section)
@@ -1422,7 +1444,7 @@ class Springer(PublisherParser):
             "conclusions",
         }
         chunks = []
-        for section in self.soup.select("section")[:12]:
+        for section in _sx.select(self.soup, "section")[:12]:
             if self._section_heading(section) in structured_headings:
                 text = self._section_text(section)
                 if text:
@@ -1436,7 +1458,7 @@ class Springer(PublisherParser):
 
     def parse_article_metadatas(self):
         metadatas = []
-        for ld_json in self.soup.find_all("script",
+        for ld_json in _sx.find_all(self.soup, "script",
                                           {"type": "application/ld+json"}):
             article_metadata = json.loads(ld_json.text)
             if 'mainEntity' in article_metadata:
@@ -1497,17 +1519,17 @@ class Springer(PublisherParser):
         section_id = (
             "editorsandaffiliations" if try_editors else "authorsandaffiliations"
         )
-        section = self.soup.find(id=section_id)
+        section = _sx.find(self.soup, id=section_id)
 
         if not section:
             return None
 
         author_itemprop = "editor" if try_editors else "author"
-        author_soup = section.findAll("li", {"itemprop": author_itemprop})
+        author_soup = _sx.find_all(section, "li", {"itemprop": author_itemprop})
 
         for author in author_soup:
             ref_ids = []
-            references = author.find("ul", {"data-role": "AuthorsIndexes"})
+            references = _sx.find(author, "ul", {"data-role": "AuthorsIndexes"})
             if references:
                 for reference in references:
                     ref_ids.append(int(reference.text))
@@ -1522,14 +1544,14 @@ class Springer(PublisherParser):
         section_id = (
             "editorsandaffiliations" if try_editors else "authorsandaffiliations"
         )
-        section = self.soup.find(id=section_id)
+        section = _sx.find(self.soup, id=section_id)
 
-        aff_soup = section.findAll("li", class_="affiliation")
+        aff_soup = _sx.find_all(section, "li", class_="affiliation")
         for aff in aff_soup:
             aff_id = int(aff["data-affiliation-highlight"][-1])
 
             # get affiliations
-            spans = aff.findAll("span")
+            spans = _sx.find_all(aff, "span")
             affiliation_data = []
             for span in spans:
                 if span.has_attr("itemprop") and span["itemprop"] != "address":
@@ -1823,10 +1845,10 @@ def springer_corresponding_names(soup):
     note and the meta tags (surname-first Chinese names, roles in parentheses), and pages with only an og:url are
     won by another parser. Read before the parsers run; link.springer.com pages only.
     """
-    page_url = soup.find('link', rel='canonical') or soup.find('meta', property='og:url')
+    page_url = _sx.find(soup, 'link', rel='canonical') or _sx.find(soup, 'meta', property='og:url')
     page_url = (page_url.get('href') or page_url.get('content') or '') if page_url else ''
-    byline = soup.find('ul', class_='c-article-author-list')
+    byline = _sx.find(soup, 'ul', class_='c-article-author-list')
     if 'link.springer.com/' not in page_url or not byline:
         return []
     return [tag.get('data-author-search') or tag.get_text(' ', strip=True)
-            for tag in byline.find_all(attrs={'data-test': 'author-name', 'data-corresp-id': True})]
+            for tag in _sx.find_all(byline, attrs={'data-test': 'author-name', 'data-corresp-id': True})]

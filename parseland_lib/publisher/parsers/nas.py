@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 from parseland_lib.publisher.parsers.parser import PublisherParser
 
 
@@ -8,32 +9,32 @@ class NationalAcademyOfScience(PublisherParser):
         return self.domain_in_meta_og_url('pnas.org')
 
     def authors_found(self):
-        return bool(self.soup.select(
+        return bool(_sx.select(self.soup, 
             'div[id*=author-popups] > div[class*=author-tooltip-]'))
 
     def parse_affiliations(self):
         affs = {}
-        aff_tags = self.soup.select('.affiliation-list address')
+        aff_tags = _sx.select(self.soup, '.affiliation-list address')
         for aff_tag in aff_tags:
-            sup = aff_tag.find('sup').text.strip()
-            aff_tag.find('sup').decompose()
+            sup = _sx.find(aff_tag, 'sup').text.strip()
+            _sx.find(aff_tag, 'sup').decompose()
             aff = aff_tag.text.strip()
             affs[sup] = aff
         return affs
 
     def parse_authors(self):
-        author_tags = self.soup.select(
+        author_tags = _sx.select(self.soup, 
             'div[id*=author-popups] > div[class*=author-tooltip-]')
         authors = []
         for author_tag in author_tags:
-            name = author_tag.select_one('.author-tooltip-name').text
-            aff_tags = author_tag.select('.author-affiliation')
+            name = _sx.select_one(author_tag, '.author-tooltip-name').text
+            aff_tags = _sx.select(author_tag, '.author-affiliation')
             affs = []
             for aff_tag in aff_tags:
-                aff_tag.select_one('[class*=sup]').decompose()
+                _sx.select_one(aff_tag, '[class*=sup]').decompose()
                 affs.append(aff_tag.text)
             is_corresponding = bool(
-                author_tag.select_one('.author-corresp-email-link'))
+                _sx.select_one(author_tag, '.author-corresp-email-link'))
             author = {'name': name, 'affiliations': affs,
                       'is_corresponding': is_corresponding}
             authors.append(author)
@@ -41,7 +42,7 @@ class NationalAcademyOfScience(PublisherParser):
         return authors
 
     def parse_abstract(self):
-        if abs_tag := self.soup.select_one('div.abstract p'):
+        if abs_tag := _sx.select_one(self.soup, 'div.abstract p'):
             return abs_tag.text
         return None
 

@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 import json
 import re
 
@@ -39,9 +40,9 @@ class Oxford(PublisherParser):
     )
 
     def is_publisher_specific_parser(self):
-        if self.soup.find(
+        if _sx.find(self.soup, 
                 "div", class_="explanation-message"
-        ) and "help us confirm that you are not a robot and we will take you to your content" in str(
+        ) and "help us confirm that you are not a robot and we will take you to your content" in _sx.markup(
             self.soup
         ):
             raise UnusualTrafficError(
@@ -59,7 +60,7 @@ class Oxford(PublisherParser):
 
     def authors_found(self):
         return (
-            self.soup.find("div", class_="at-ArticleAuthors")
+            _sx.find(self.soup, "div", class_="at-ArticleAuthors")
             or bool(self._extract_schema_author_meta())
             or bool(self._extract_product_author_bios())
             or bool(self._extract_author_affiliations_from_citation_title())
@@ -67,14 +68,14 @@ class Oxford(PublisherParser):
 
     def parse(self):
         results = []
-        if author_soup := self.soup.find("div", class_="at-ArticleAuthors"):
-            authors = author_soup.findAll("div", class_="info-card-author")
+        if author_soup := _sx.find(self.soup, "div", class_="at-ArticleAuthors"):
+            authors = _sx.find_all(author_soup, "div", class_="info-card-author")
             # not every correspondence block is a mark: a "Present address" note, an e-mail on every author (#2239)
             corresponding_cards = {id(card) for card in silverchair_corresponding_cards(authors)}
             source_by_author = []
 
             for author in authors:
-                name_tag = author.find("div", class_="info-card-name")
+                name_tag = _sx.find(author, "div", class_="info-card-name")
                 if not name_tag:
                     continue
                 name = self._clean_author_name(name_tag.get_text(" ", strip=True))
@@ -124,7 +125,7 @@ class Oxford(PublisherParser):
             "http://schema.org/author",
             "https://schema.org/author",
         }
-        for meta in self.soup.find_all("meta"):
+        for meta in _sx.find_all(self.soup, "meta"):
             key = (
                 meta.get("name")
                 or meta.get("property")
@@ -190,13 +191,13 @@ class Oxford(PublisherParser):
         it has them, sits in ``div.at-ChapterAuthors``. Each card's ``div.aff`` strings go to the one meta-tag author
         with that name, if that author has none yet (oxjob #1809).
         """
-        block = self.soup.find("div", class_="at-ChapterAuthors")
+        block = _sx.find(self.soup, "div", class_="at-ChapterAuthors")
         if not block:
             return
         fill_affiliations_by_name(results, (
             (self._clean_author_name(name_tag.get_text(" ", strip=True)), self._structured_card_affiliations(card))
-            for card in block.find_all("div", class_="info-card-author")
-            if (name_tag := card.find("div", class_="info-card-name"))
+            for card in _sx.find_all(block, "div", class_="info-card-author")
+            if (name_tag := _sx.find(card, "div", class_="info-card-name"))
         ))
 
     def _structured_card_affiliations(self, author_card):
@@ -206,10 +207,10 @@ class Oxford(PublisherParser):
             "div.info-card-affilitation",
             "div.info-card-affiliation",
         ):
-            affiliation_section = author_card.select_one(selector)
+            affiliation_section = _sx.select_one(author_card, selector)
             if not affiliation_section:
                 continue
-            for aff in affiliation_section.select("div.aff"):
+            for aff in _sx.select(affiliation_section, "div.aff"):
                 affiliation = self._clean_affiliation_text(
                     aff.get_text(" ", strip=True),
                     require_signal=False,
@@ -229,7 +230,7 @@ class Oxford(PublisherParser):
         card_text = author_card.get_text(" ", strip=True)
         if not card_text:
             return None
-        name_tag = author_card.find("div", class_="info-card-name")
+        name_tag = _sx.find(author_card, "div", class_="info-card-name")
         if name_tag:
             name = name_tag.get_text(" ", strip=True)
             card_text = card_text.replace(name, " ", 1)
@@ -323,9 +324,9 @@ class Oxford(PublisherParser):
 
     def _extract_product_author_bios(self):
         results = []
-        for author in self.soup.select('li[data-role="author"]'):
-            name_tag = author.select_one(".popoverButton")
-            bio_tag = author.select_one(".popoverAuthorBio")
+        for author in _sx.select(self.soup, 'li[data-role="author"]'):
+            name_tag = _sx.select_one(author, ".popoverButton")
+            bio_tag = _sx.select_one(author, ".popoverAuthorBio")
             if not name_tag or not bio_tag:
                 continue
             name = self._clean_author_name(name_tag.get_text(" ", strip=True))
@@ -439,11 +440,11 @@ class Oxford(PublisherParser):
         return tokens[start_index].start()
 
     def _meta_content(self, name, attr="name"):
-        meta = self.soup.find("meta", attrs={attr: name})
+        meta = _sx.find(self.soup, "meta", attrs={attr: name})
         if meta and meta.get("content"):
             return meta.get("content").strip()
         if attr == "name":
-            meta = self.soup.find("meta", attrs={"property": name})
+            meta = _sx.find(self.soup, "meta", attrs={"property": name})
             if meta and meta.get("content"):
                 return meta.get("content").strip()
         return None
@@ -463,26 +464,26 @@ class Oxford(PublisherParser):
              at ~160 chars but better than no abstract at all.
         """
         primary = '\n'.join(
-            tag.text for tag in self.soup.select('section.abstract p')
+            tag.text for tag in _sx.select(self.soup, 'section.abstract p')
             if tag.text and tag.text.strip()
         ).strip()
         if primary:
             return primary
 
         chapter_paras = '\n'.join(
-            tag.text for tag in self.soup.select('.chapter-para')
+            tag.text for tag in _sx.select(self.soup, '.chapter-para')
             if tag.text and tag.text.strip()
         ).strip()
         if chapter_paras and not self._is_low_quality_abstract_fallback(chapter_paras):
             return chapter_paras
 
-        citation_meta = self.soup.select_one('meta[name="citation_abstract"]')
+        citation_meta = _sx.select_one(self.soup, 'meta[name="citation_abstract"]')
         if citation_meta and (citation_meta.get('content') or '').strip():
             return citation_meta.get('content').strip()
 
         for selector in ('meta[property="og:description"]',
                          'meta[name="description"]'):
-            meta = self.soup.select_one(selector)
+            meta = _sx.select_one(self.soup, selector)
             if not meta:
                 continue
             content = (meta.get('content') or '').strip()
@@ -502,7 +503,7 @@ class Oxford(PublisherParser):
         A citation line when the part after the first '; ' starts like the page's title (at least 10 letters and
         digits in common); the same rule as walden's not_abstract key oupcite-v1."""
         title = self._meta_content("citation_title") or self._meta_content("og:title")
-        cut = content.find("; ", 1)
+        cut = _sx.find(content, "; ", 1)
         if not title or len(content) > 170 or cut < 0:
             return False
         rest, ttl = (re.sub(r"[\W_]+", "", s.lower()) for s in (content[cut + 2:], title))

@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 import re
 from bs4 import BeautifulSoup, NavigableString
 
@@ -8,7 +9,7 @@ class HAL(RepositoryParser):
     parser_name = "HAL"
 
     def is_correct_parser(self):
-        meta_dc_identifiers = self.soup.find_all("meta", {"name": "DC.identifier"})
+        meta_dc_identifiers = _sx.find_all(self.soup, "meta", {"name": "DC.identifier"})
 
         for meta_dc_identifier in meta_dc_identifiers:
             if content := meta_dc_identifier.get("content"):
@@ -18,18 +19,18 @@ class HAL(RepositoryParser):
         return False
 
     def authors_found(self):
-        return self.soup.find("meta", {"name": "citation_author"}) or bool(self.soup.select('div.authors a'))
+        return _sx.find(self.soup, "meta", {"name": "citation_author"}) or bool(_sx.select(self.soup, 'div.authors a'))
 
     def parse_affs(self):
         affs = {}
-        for tag in self.soup.select('div.structures span:not([class=icon-institution])'):
+        for tag in _sx.select(self.soup, 'div.structures span:not([class=icon-institution])'):
             _id = tag.text.strip()
             popup_tag = tag.next_sibling
             if isinstance(popup_tag, NavigableString):
                 popup_tag = popup_tag.next_sibling
             popup_content = popup_tag.get('data-content')
             popup_soup = BeautifulSoup(popup_content, features="lxml", parser='lxml')
-            org_tag = popup_soup.select_one('a')
+            org_tag = _sx.select_one(popup_soup, 'a')
             org = org_tag.text.strip()
             if org_tag.next_sibling.name == 'small':
                 org += ' ' + org_tag.next_sibling.text.strip()
@@ -39,7 +40,7 @@ class HAL(RepositoryParser):
     def parse_authors(self):
         authors = []
         affs = self.parse_affs()
-        for tag in self.soup.select('div.authors a'):
+        for tag in _sx.select(self.soup, 'div.authors a'):
             aff_ids_text = tag.next_sibling.text
             aff_ids = re.findall(r"\b\d+\b", aff_ids_text)
             author = {'name': tag.text.strip(),

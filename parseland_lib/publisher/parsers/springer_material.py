@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 import re
 
 from parseland_lib.exceptions import UnusualTrafficError
@@ -9,16 +10,16 @@ class SpringerMaterial(PublisherParser):
     parser_name = "springer material"
 
     def is_publisher_specific_parser(self):
-        head = self.soup.head
+        head = _sx.child(self.soup, "head")
         if head:
-            title = head.title
+            title = _sx.child(head, "title")
             if title:
                 title = title.text
                 if "SpringerMaterials" in title:
                     return True
 
     def authors_found(self):
-        return self.soup.find("dd", {"id": "authors"})
+        return _sx.find(self.soup, "dd", {"id": "authors"})
 
     def parse(self):
         authors = self.get_authors()
@@ -28,12 +29,12 @@ class SpringerMaterial(PublisherParser):
 
     def get_authors(self):
         authors = []
-        section = self.soup.find("dd", {"id": "authors"})
-        if not section and "Unusual traffic from your account" in str(self.soup):
+        section = _sx.find(self.soup, "dd", {"id": "authors"})
+        if not section and "Unusual traffic from your account" in _sx.markup(self.soup):
             raise UnusualTrafficError(
                 f"Unable to parse due to page returning error: Unusual traffic from your account"
             )
-        name_soup = section.findAll("li")
+        name_soup = _sx.find_all(section, "li")
         for name in name_soup:
             authors.append(
                 Author(
@@ -44,11 +45,11 @@ class SpringerMaterial(PublisherParser):
         return authors
 
     def get_affiliations(self):
-        aff_soup = self.soup.find("dd", class_="author-affiliation")
+        aff_soup = _sx.find(self.soup, "dd", class_="author-affiliation")
 
         results = []
         if aff_soup:
-            affiliations = aff_soup.findAll("li")
+            affiliations = _sx.find_all(aff_soup, "li")
             for aff_raw in affiliations:
                 aff_raw = aff_raw.text
                 aff_id = self.find_aff_id_in_aff(aff_raw)

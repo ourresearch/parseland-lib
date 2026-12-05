@@ -15,6 +15,7 @@ not an abstract (both labellers, 13 Nov 2026). Acknowledgments, funding and refe
 parser returns none of them. The 2026 redesign (``/revues/<journal>/doc/...``, Bootstrap markup) has no ``div.texte``
 and is left to the generic parser (2 of 57 stored article pages).
 """
+from parseland_lib import soup_index as _sx
 import re
 from urllib.parse import urlparse
 
@@ -66,26 +67,26 @@ class JLE(PublisherParser):
     parser_name = "jle"
 
     def _texte(self):
-        return self.soup.select_one("section.tab_content div.texte")
+        return _sx.select_one(self.soup, "section.tab_content div.texte")
 
     def is_publisher_specific_parser(self):
         for name in ("citation_fulltext_html_url", "citation_pdf_url", "citation_abstract_html_url"):
-            tag = self.soup.select_one(f'meta[name="{name}"]')
+            tag = _sx.select_one(self.soup, f'meta[name="{name}"]')
             if tag is not None and urlparse((tag.get("content") or "").strip()).netloc.lower() in _HOSTS:
                 return True
         return False
 
     def authors_found(self):
         texte = self._texte()
-        return bool(texte and texte.select('div.auteur a[href*="dans=auteur"]'))
+        return bool(texte and _sx.select(texte, 'div.auteur a[href*="dans=auteur"]'))
 
     # ---- byline -------------------------------------------------------------------------------------------------
 
     def _byline(self, texte):
         """[(name, [aff refs], cor ref or None)] in byline order."""
         out = []
-        for div in texte.select("div.auteur"):
-            for a in div.find_all("a"):
+        for div in _sx.select(texte, "div.auteur"):
+            for a in _sx.find_all(div, "a"):
                 href = a.get("href") or ""
                 if "dans=auteur" in href:
                     name = _squash(a.get_text())
@@ -123,11 +124,11 @@ class JLE(PublisherParser):
     def _blocks(self, texte):
         """(numbered {ref: text}, unnumbered [text], notes [div])."""
         numbered, unnumbered, notes = {}, [], []
-        for div in texte.select("div.affiliation"):
-            if div.select_one("a.xref_cor"):
+        for div in _sx.select(texte, "div.affiliation"):
+            if _sx.select_one(div, "a.xref_cor"):
                 notes.append(div)
                 continue
-            first = div.find(True)
+            first = _sx.find(div, True)
             lead = _squash(first.get_text()) if first is not None else ""
             plain = _squash(div.get_text())
             if (first is not None and first.name == "b" and lead.endswith(":") and plain.startswith(lead)) \
@@ -137,7 +138,7 @@ class JLE(PublisherParser):
             text = self._aff_text(div)
             if not re.search(r"[^\W\d_]{2}", text):  # a bare e-mail or nothing left
                 continue
-            anchor = div.select_one("a.xref_aff[name]")
+            anchor = _sx.select_one(div, "a.xref_aff[name]")
             if anchor is not None:
                 numbered[anchor["name"]] = text
             else:
@@ -153,7 +154,7 @@ class JLE(PublisherParser):
     def _mark_from_notes(self, authors, byline, notes):
         cor_notes = {}
         for div in notes:
-            anchor = div.select_one("a.xref_cor[name]")
+            anchor = _sx.select_one(div, "a.xref_cor[name]")
             text = self._note_text(div)
             if anchor is not None and text:
                 cor_notes[anchor["name"]] = text
@@ -211,7 +212,7 @@ class JLE(PublisherParser):
 
     def parse_abstract(self):
         texte = self._texte()
-        resume = texte.select_one("ul.resume")
+        resume = _sx.select_one(texte, "ul.resume")
         if resume is None:
             return None
         paras, label = [], None
@@ -220,15 +221,15 @@ class JLE(PublisherParser):
                 label = _squash(node.get_text())
                 continue
             if node.name in ("ul", "ol"):  # a list inside the abstract ("nous rappelons : - ...; - ...")
-                for item in node.find_all("li"):
-                    text = _squash("".join(t for t in item.find_all(string=True)
+                for item in _sx.find_all(node, "li"):
+                    text = _squash("".join(t for t in _sx.find_all(item, string=True)
                                            if t.find_parent("span", class_="label") is None))
                     if text:
                         paras.append(text)
                 continue
             if node.name != "p":
                 continue
-            if node.select_one('img[alt="Licence"], a.tool_PDF') or node.select_one('a[href*="creativecommons.org"]'):
+            if _sx.select_one(node, 'img[alt="Licence"], a.tool_PDF') or _sx.select_one(node, 'a[href*="creativecommons.org"]'):
                 continue
             text = _squash(node.get_text())
             if not text:

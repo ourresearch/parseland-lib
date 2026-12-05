@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 import re
 
 from parseland_lib.publisher.parsers.parser import PublisherParser
@@ -47,8 +48,8 @@ class DeGruyter(PublisherParser):
         # (2023 on) uses span.contributor-dgb inside li.contributors-<ROLE>; only AUTHOR rows are authors (a book
         # can list only its editors there). Without this the parser fell back to meta tags and lost every
         # affiliation and corresponding mark on current pages (oxjob #1808).
-        return (self.soup.select('span.contributor')
-                or self.soup.select('li.contributors-AUTHOR span.contributor-dgb'))
+        return (_sx.select(self.soup, 'span.contributor')
+                or _sx.select(self.soup, 'li.contributors-AUTHOR span.contributor-dgb'))
 
     def authors_found(self):
         return bool(self.author_tags() or self.parse_author_meta_tags())
@@ -59,11 +60,11 @@ class DeGruyter(PublisherParser):
         for author_tag in author_tags:
             # span.displayName holds the name on both templates; the tag's whole text can also carry the
             # pop-up's biography ("Panu M. Jaakkola\n\nPanu M. Jaakkola MD, PhD currently works...", oxjob #2251).
-            if display_name := author_tag.select_one('span.displayName'):
+            if display_name := _sx.select_one(author_tag, 'span.displayName'):
                 name = display_name.get_text(' ', strip=True)
             else:
                 name = author_tag.text.strip('\n ')
-            if cont_popdown := author_tag.select_one('contributor-popdown'):
+            if cont_popdown := _sx.select_one(author_tag, 'contributor-popdown'):
                 is_corresponding = bool(cont_popdown.get('email', ''))
                 affiliations = []
                 for aff in cont_popdown.get('affiliations', '').split(';'):
@@ -96,7 +97,7 @@ class DeGruyter(PublisherParser):
         names; address notes with no corresponding wording single no one out (oxjob #2251)."""
         if not authors or any(a.get('is_corresponding') for a in authors):
             return
-        for note in self.soup.find_all('div', class_='correspondingAuthor'):
+        for note in _sx.find_all(self.soup, 'div', class_='correspondingAuthor'):
             text = note.get_text(' ', strip=True)
             if not CORRESPONDING_NOTE.match(text):
                 continue
@@ -129,7 +130,7 @@ class DeGruyter(PublisherParser):
         return deduped
 
     def parse_abstract(self):
-        paragraphs = self.soup.select('section[id*=_abs_] p')
+        paragraphs = _sx.select(self.soup, 'section[id*=_abs_] p')
         if paragraphs:
             text = self.clean_abstract_text(
                 ' '.join([p.get_text(' ', strip=True) for p in paragraphs])
@@ -140,12 +141,12 @@ class DeGruyter(PublisherParser):
         if (text := self.parse_abstract_meta_tags()) and not (len(text) < 2500 and CHAPTER_LINE.match(text.strip())):
             return self.clean_abstract_text(text)
 
-        if abstract_tag := self.soup.select_one('div.abstract'):
+        if abstract_tag := _sx.select_one(self.soup, 'div.abstract'):
             text = self.clean_abstract_text(abstract_tag.get_text(' ', strip=True))
             if text:
                 return text
 
-        if text_container := self.soup.select_one('div#text-container'):
+        if text_container := _sx.select_one(self.soup, 'div#text-container'):
             raw_text = text_container.get_text(' ', strip=True)
             if re.match(
                     r'^(showing a limited preview of this publication:\s*)?'

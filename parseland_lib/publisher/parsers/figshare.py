@@ -12,6 +12,7 @@ citation_author tags, and the item's description. This parser keeps those as the
 Items show no affiliations and no corresponding author. The "ARTICLE ABSTRACT" under Related Materials is the
 supplemented article's, never the item's (oxjob #1800).
 """
+from parseland_lib import soup_index as _sx
 import re
 
 from parseland_lib.publisher.parsers.generic import GenericPublisherParser
@@ -33,8 +34,8 @@ class Figshare(PublisherParser):
         # mark is turned down before anything walks the whole tree (#2239's per-page CPU rule). Kept: authors_found()
         # and the caller both ask.
         if not hasattr(self, "_claimed"):
-            head = self.soup.head
-            app = head.find("meta", attrs={"name": "application-name"}) if head is not None else None
+            head = _sx.child(self.soup, "head")
+            app = _sx.find(head, "meta", attrs={"name": "application-name"}) if head is not None else None
             self._claimed = app is not None and squash(app.get("content")).lower() == "figshare"
         return self._claimed
 
@@ -48,8 +49,8 @@ class Figshare(PublisherParser):
 
     def _creators(self):
         names = []
-        head = self.soup.head
-        for meta in head.find_all("meta", attrs={"name": True}) if head is not None else []:
+        head = _sx.child(self.soup, "head")
+        for meta in _sx.find_all(head, "meta", attrs={"name": True}) if head is not None else []:
             name = squash(meta.get("content"))
             if meta["name"].lower() in _CREATOR_TAGS and name and name not in names:
                 names.append(name)
@@ -85,15 +86,15 @@ class Figshare(PublisherParser):
     def _funder(block):
         """One funder block's text: its heading (a grant or funder name) and its lines (the funding body), never the
         "Find out more..." link to the grant's record."""
-        if block.find(True) is None:
+        if _sx.find(block, True) is None:
             return squash(block.get_text(" "))
-        parts = (squash(child.get_text(" ")) for child in block.find_all(True, recursive=False)
-                 if child.name != "a" or child.find(["h3", "h4", "p"]) is not None)
+        parts = (squash(child.get_text(" ")) for child in _sx.find_all(block, True, recursive=False)
+                 if child.name != "a" or _sx.find(child, ["h3", "h4", "p"]) is not None)
         return ", ".join(part for part in parts if part)
 
     def _funding(self):
         from parseland_lib.back_matter import funder_list  # here: back_matter imports this package
-        for heading in self.soup.find_all("h2"):
+        for heading in _sx.find_all(self.soup, "h2"):
             if squash(heading.get_text()).lower() == "funding":
                 # "n/a" typed into a grant card is no funding statement; two or more cards that only name funders
                 # are the record's funder list, not a statement (#2239 round 8: 8 of 10 such labelled items)

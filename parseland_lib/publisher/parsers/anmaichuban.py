@@ -6,6 +6,7 @@ body: a title <h2>; the byline in a second <h2>/<h4>, or after a <br> inside the
 "[n]" paragraph per reference. The pages carry no citation_* meta tags, canonical link or og:url, so the parser claims
 them by the site's own stylesheet/icon links on www.anmaichuban.com.
 """
+from parseland_lib import soup_index as _sx
 import re
 from urllib.parse import urlsplit
 
@@ -58,7 +59,17 @@ class Anmaichuban(PublisherParser):
     parser_name = "anmaichuban"
 
     def is_publisher_specific_parser(self):
-        for link in self.soup.find_all("link", href=True):
+        # a host of HOSTS, A-Z and a-z alike, is in the address unless urlsplit() took a tab or a line break out of it
+        # (nothing else lower-cases to those letters): an address that holds neither needs no split
+        if _sx.values_absent(self.soup, ("href", "anmaichuban.com")) and not any(
+                tag.name == "link" for space in ("\t", "\r", "\n")
+                for tag in _sx.value_holders(self.soup, "href", space)):
+            return False  # (no <link> address can name a host of HOSTS)
+        for link in _sx.find_all(self.soup, "link", href=True):
+            href = link["href"]
+            if type(href) is str and "anmaichuban.com" not in href.lower() and not (
+                    "\t" in href or "\r" in href or "\n" in href):
+                continue
             try:
                 if urlsplit(link["href"].strip()).netloc.lower() in HOSTS:
                     return True
@@ -82,10 +93,10 @@ class Anmaichuban(PublisherParser):
     def _read_page(self):
         out = {"authors": [], "abstract": None, "acknowledgments": None, "funding_statement": None,
                "references": None, "references_complete": False}
-        body = self.soup.select_one("div.body_txt") or self.soup.select_one("div.container.container2")
+        body = _sx.select_one(self.soup, "div.body_txt") or _sx.select_one(self.soup, "div.container.container2")
         if body is None:
             return out
-        blocks = [b for b in body.find_all(recursive=False) if isinstance(b, Tag)]
+        blocks = [b for b in _sx.find_all(body, recursive=False) if isinstance(b, Tag)]
         texts = [_text(b) for b in blocks]
         ai = next((i for i, t in enumerate(texts) if ABSTRACT_LABEL.match(t)), None)
         if ai is None or ai == 0 or blocks[0].name not in HEADINGS:
@@ -99,8 +110,8 @@ class Anmaichuban(PublisherParser):
         title = header[0]
         if len(header) > 1 and header[1].name in HEADINGS:
             byline, aff_blocks = _text(header[1]), header[2:]
-        elif title.find("br"):
-            byline, aff_blocks = _text_after(title, title.find_all("br")[-1]), header[1:]
+        elif _sx.find(title, "br"):
+            byline, aff_blocks = _text_after(title, _sx.find_all(title, "br")[-1]), header[1:]
         else:
             return []
         authors = self._byline(byline)

@@ -19,12 +19,14 @@ marked no one; pick_ojs_corresponding ties each mark to the one parsed author wh
 
 ojs_abstract reads the abstract an OJS theme prints in its own block, for pages whose meta tags hold none (#2267).
 """
+from parseland_lib import soup_index as _sx
 import re
 
+from parseland_lib.legacy_parse_utils.strings import caseless_ascii_text
 from parseland_lib.not_abstract import is_not_abstract
 from parseland_lib.publisher.parsers.parser import _ABSTRACT_HEADING, _ident, _is_cut_preview, _text_under_label, \
     _trim_article_tail
-from parseland_lib.publisher.parsers.utils import name_position, raw_has, squash
+from parseland_lib.publisher.parsers.utils import _LOWERED as _RAW_LOWERED, name_position, raw_has, raw_has_any, squash
 
 _OJS_RAW_MARKERS = ("/lib/pkp/", "pkp_structure", 'class="pkp_', "pkp_brand_footer")
 _OJS_GENERATOR_RE = re.compile(r"open journal systems", re.I)
@@ -39,8 +41,30 @@ _MAIL_SELECTOR = ('a[href^="mailto:"]:not([href^="mailto:?"]), a[href*="/cdn-cgi
 _TRAILING_SEPARATOR_RE = re.compile(r"[\s,;.\-–—]+$")  # "Erna Prasetya Ningrum -"
 
 
+_LITERAL_ALTERNATIVES = re.compile(r"[a-z _]+(?:\|[a-z _]+)*")
+_LAST_LOWERED = []  # [page, its lower-cased form]: the page asked for last
+
+
 def _raw_search(pattern, lp_content):
     """Case-blind regex over the raw page (bytes or str), before any whole-tree search."""
+    if _LITERAL_ALTERNATIVES.fullmatch(pattern):
+        # plain lower-case words: in the lower-cased page as written (bytes: re.I folds A-Z only; str: no character
+        # but U+0130, U+0131, U+017F and U+212A matches an ASCII letter other than its own case, see
+        # caseless_ascii_text), the match object's truth all callers read
+        if _LAST_LOWERED and _LAST_LOWERED[0] is lp_content:
+            lowered = _LAST_LOWERED[1]
+        elif type(lp_content) is bytes and _RAW_LOWERED and _RAW_LOWERED[0] is lp_content:
+            lowered = _RAW_LOWERED[1]  # (raw_has_any() lowered these bytes already: bytes.lower(), the same)
+            _LAST_LOWERED[:] = [lp_content, lowered]
+        else:
+            lowered = bytes(lp_content).lower() if isinstance(lp_content, (bytes, bytearray)) \
+                else caseless_ascii_text(lp_content) if isinstance(lp_content, str) else None
+            if not isinstance(lp_content, bytearray):  # (one that can't change)
+                _LAST_LOWERED[:] = [lp_content, lowered]
+        if lowered is not None:
+            if isinstance(lowered, bytes):
+                return any(word.encode() in lowered for word in pattern.split("|"))
+            return any(word in lowered for word in pattern.split("|"))
     if isinstance(lp_content, (bytes, bytearray)):
         return re.search(pattern.encode(), lp_content, re.I)
     return re.search(pattern, lp_content, re.I)
@@ -52,17 +76,17 @@ def _text(node):
 
 def is_ojs_page(soup, lp_content):
     """An Open Journal Systems page: it loads PKP's own templates and styles, or its generator meta tag names OJS."""
-    if any(raw_has(lp_content, m) for m in _OJS_RAW_MARKERS):
+    if raw_has_any(lp_content, _OJS_RAW_MARKERS, ("pkp",)):
         return True
     if not _raw_search(r"open journal systems", lp_content):
         return False
     return any(_OJS_GENERATOR_RE.search(meta.get("content") or "")
-               for meta in soup.find_all("meta", attrs={"name": re.compile(r"^generator$", re.I)}))
+               for meta in _sx.find_all(soup, "meta", attrs={"name": re.compile(r"^generator$", re.I)}))
 
 
 def _primary_contact_items(soup):
     texts = []
-    for mark in soup.select(".primary_contact"):
+    for mark in _sx.select(soup, ".primary_contact"):
         item = mark.find_parent("li") or mark.find_parent(class_=re.compile(r"author", re.I))
         if item is not None:
             texts.append(_text(item))
@@ -70,10 +94,10 @@ def _primary_contact_items(soup):
 
 
 def _lone_mail_item(soup):
-    items = soup.select("ul.authors > li") or soup.select(".item.authors li")
+    items = _sx.select(soup, "ul.authors > li") or _sx.select(soup, ".item.authors li")
     if len(items) < 2:
         return []
-    mailed = [li for li in items if li.select_one(_MAIL_SELECTOR)]
+    mailed = [li for li in items if _sx.select_one(li, _MAIL_SELECTOR)]
     return [_text(mailed[0])] if len(mailed) == 1 else []
 
 
@@ -82,7 +106,7 @@ def _starred_byline_names(soup, lp_content):
     if not _STAR_NOTE_RE.search(re.sub(r"<[^>]+>", " ", lp_text)):
         return []
     texts = []
-    for star in soup.find_all(["sup", "span"]):
+    for star in _sx.find_all(soup, ["sup", "span"]):
         mark = star.get_text()
         if "*" not in mark or not _STAR_SUP_RE.fullmatch(squash(mark)):
             continue
@@ -103,7 +127,7 @@ def _starred_byline_names(soup, lp_content):
 
 def _about_authors_names(soup):
     texts = []
-    for label in soup.find_all(string=_FOR_CORRESPONDENCE_RE):
+    for label in _sx.find_all(soup, string=_FOR_CORRESPONDENCE_RE):
         heading = label.find_previous(["h3", "h4"])
         if heading is not None:
             texts.append(_text(heading))
@@ -197,7 +221,7 @@ def _is_list(el):
 
 def _block_body(block):
     """A heading-less abstract block's first element, past a label in another word ("Synopsis")."""
-    first = block.find(True)
+    first = _sx.find(block, True)
     if first is not None and first.name in ("h2", "h3", "h4") and "label" in (first.get("class") or []):
         first = first.find_next_sibling()
     return first
@@ -205,13 +229,13 @@ def _block_body(block):
 
 def _headings(root):
     """Elements whose whole text is an abstract label ("Abstract", "Resumen", "摘要" ...)."""
-    return [n.parent for n in root.find_all(string=_ABSTRACT_HEADING)]
+    return [n.parent for n in _sx.find_all(root, string=_ABSTRACT_HEADING)]
 
 
 def ojs_abstract_blocks(soup, lp_content):
     """The theme's own abstract blocks on an OJS page. Where a page has one, this module's reader alone decides what is
     printed in it: parse_page keeps the generic heading reader off the page (#2239 round 4)."""
-    return soup.select(_OJS_ABSTRACT_BLOCK) if raw_has(lp_content, "bstract") else []
+    return _sx.select(soup, _OJS_ABSTRACT_BLOCK) if raw_has(lp_content, "bstract") else []
 
 
 def ojs_abstract(soup, lp_content=b"", blocks=None):
@@ -223,7 +247,7 @@ def ojs_abstract(soup, lp_content=b"", blocks=None):
         return None
     found = []  # (headed "Abstract", text) in page order
     if blocks is None:
-        blocks = soup.select(_OJS_ABSTRACT_BLOCK)
+        blocks = _sx.select(soup, _OJS_ABSTRACT_BLOCK)
     custom = not blocks  # no OJS abstract block: a custom theme's heading in the article column
     headings = [(heading, None) for heading in _headings(soup)] if custom else []  # (heading, its abstract block)
     for block in blocks:

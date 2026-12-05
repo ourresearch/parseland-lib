@@ -8,6 +8,7 @@ corresponding-author mark, so no one is marked. The record shows no acknowledgme
 The 2019 papers' viewer (oxjob #2338) holds the same rows in an "rgMetaData" grid (label cell classed
 "metadataCaption", no Owner rows); both grids are read the same way.
 """
+from parseland_lib import soup_index as _sx
 import re
 
 from parseland_lib.publisher.parsers.parser import PublisherParser
@@ -23,17 +24,17 @@ class AERA(PublisherParser):
     parser_name = "aera_online_paper_repository"
 
     def is_publisher_specific_parser(self):
-        title = self.soup.title
+        title = _sx.child(self.soup, "title")
         return bool(title and "AERA Online Paper Repository" in title.get_text()
-                    and self.soup.find("table", id=_GRID_ID))
+                    and _sx.find(self.soup, "table", id=_GRID_ID))
 
     def _rows(self):
-        grid = self.soup.find("table", id=_GRID_ID)
+        grid = _sx.find(self.soup, "table", id=_GRID_ID)
         rows = {}
         if not grid:
             return rows
-        for tr in grid.find_all("tr"):
-            cells = tr.find_all("td", recursive=False)
+        for tr in _sx.find_all(grid, "tr"):
+            cells = _sx.find_all(tr, "td", recursive=False)
             if len(cells) >= 2:
                 label = _clean(cells[0].get_text()).rstrip(":").strip().lower()
                 rows.setdefault(label, _clean(cells[1].get_text()))

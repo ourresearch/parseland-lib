@@ -7,6 +7,7 @@ The page then prints the Chinese abstract (div_abs_zw) and the English one (div_
 sections are headed <p class="E-Title1"> ("致谢", "基金项目", "NOTES"), and the reference list as a table numbered
 [1]..[n].
 """
+from parseland_lib import soup_index as _sx
 import re
 
 from bs4 import NavigableString, Tag
@@ -27,7 +28,7 @@ _DOI_LINK = re.compile(r"^https?://(?:dx\.)?doi\.org/(10\.\S+)$", re.I)
 
 def _head(soup):
     """<head>, reached through direct children only (every parser's claim runs on every page: #2239's 0.5 ms rule)."""
-    html = soup.find("html", recursive=False)
+    html = _sx.find(soup, "html", recursive=False)
     return (html or soup).find("head", recursive=False)
 
 
@@ -41,7 +42,7 @@ class HansPublishers(PublisherParser):
         # until it passes.
         if getattr(self, "_claimed", None) is None:
             head = _head(self.soup)
-            meta = head.find("meta", attrs={"name": "citation_publisher"}) if head is not None else None
+            meta = _sx.find(head, "meta", attrs={"name": "citation_publisher"}) if head is not None else None
             content = (meta.get("content") or "") if meta is not None else ""
             self._claimed = any(mark in content for mark in _PUBLISHER_MARKS)
         return self._claimed
@@ -52,7 +53,7 @@ class HansPublishers(PublisherParser):
     def _first_author_link(self):
         """The byline's first author search link (found once); the byline is that link and the siblings after it."""
         if not hasattr(self, "_first_link"):
-            self._first_link = self.soup.find("a", href=_AUTHOR_LINK)
+            self._first_link = _sx.find(self.soup, "a", href=_AUTHOR_LINK)
         return self._first_link
 
     def parse(self):
@@ -63,7 +64,7 @@ class HansPublishers(PublisherParser):
         if first is None:
             return []
         corresponding_note = any(_CORRESPONDING_NOTE.match(p.get_text(strip=True))
-                                 for s in self.soup.find_all(string=re.compile("通讯作者"))
+                                 for s in _sx.find_all(self.soup, string=re.compile("通讯作者"))
                                  if (p := s.find_parent("p")) is not None)
         authors, group, aff_text = [], [], None
 
@@ -80,8 +81,8 @@ class HansPublishers(PublisherParser):
                 if aff_text is not None:  # an affiliation was read: this link starts the next group
                     close_group()
                     aff_text = None
-                name = squash("".join(s for s in node.find_all(string=True) if s.find_parent("sup") is None))
-                star = any(sup.get_text(strip=True) == "*" for sup in node.find_all("sup"))
+                name = squash("".join(s for s in _sx.find_all(node, string=True) if s.find_parent("sup") is None))
+                star = any(sup.get_text(strip=True) == "*" for sup in _sx.find_all(node, "sup"))
                 if name:
                     author = {"name": name, "affiliations": [], "is_corresponding": bool(star and corresponding_note)}
                     authors.append(author)
@@ -100,7 +101,7 @@ class HansPublishers(PublisherParser):
     def _abstract(self):
         """The English abstract, else the Chinese one, without its label."""
         for div_id in ("ctl00_ContentPlaceHolder1_div_abs_yw", "ctl00_ContentPlaceHolder1_div_abs_zw"):
-            if (div := self.soup.find("div", id=div_id)) is not None:
+            if (div := _sx.find(self.soup, "div", id=div_id)) is not None:
                 text = re.sub(r"^(?:abstract|摘要)\s*[:：]\s*", "", squash(div.get_text(" ")), flags=re.I)
                 if len(text) > 20:
                     return text
@@ -109,7 +110,7 @@ class HansPublishers(PublisherParser):
     def _back_matter(self):
         """The full text's "致谢" and "基金项目" sections: the paragraphs after the heading up to the next heading."""
         out = {"acknowledgments": None, "funding_statement": None}
-        for heading in self.soup.find_all("p", class_="E-Title1"):
+        for heading in _sx.find_all(self.soup, "p", class_="E-Title1"):
             title = squash(heading.get_text(" "))
             key = "acknowledgments" if _ACK_HEADING.match(title) else (
                 "funding_statement" if _FUNDING_HEADING.match(title) else None)
@@ -127,13 +128,13 @@ class HansPublishers(PublisherParser):
     def _references(self):
         """The reference table: rows "[n]" | text, with the entry's DOI link. Whole when [1]..[n] run with no gap
         (the site prints every entry; there is no "show more")."""
-        first = self.soup.find("a", attrs={"name": "ref1"})
+        first = _sx.find(self.soup, "a", attrs={"name": "ref1"})
         table = first.find_parent("table") if first is not None else None
         if table is None:
             return {"references": None, "references_complete": False}
         refs, numbers = [], []
-        for row in table.find_all("tr"):
-            cells = row.find_all("td", recursive=False)
+        for row in _sx.find_all(table, "tr"):
+            cells = _sx.find_all(row, "td", recursive=False)
             if len(cells) != 2:
                 continue
             number = _REF_NUMBER.match(cells[0].get_text(strip=True))

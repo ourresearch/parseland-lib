@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 import re
 
 from bs4 import BeautifulSoup, NavigableString, Tag
@@ -5,7 +6,7 @@ from bs4 import BeautifulSoup, NavigableString, Tag
 from parseland_lib.abstract_language import is_english
 from parseland_lib.elements import AuthorAffiliations
 from parseland_lib.publisher.parsers.parser import PublisherParser, frontmatter_abstract
-from parseland_lib.publisher.parsers.utils import _letters_key, cross_ref_footnotes, is_h_tag
+from parseland_lib.publisher.parsers.utils import _letters_key, cross_ref_footnotes, is_h_name, is_h_tag
 
 
 # EM-Consulte, Elsevier Masson's French platform (oxjob #2339). Its article pages carry Elsevier meta values (an
@@ -42,15 +43,15 @@ def _emc_affiliation(div):
 
 def emc_read_byline(byline):
     """Authors from div#article_auteurs: [{"name", "affiliations": [str], "is_corresponding"}]."""
-    names_block = byline.select_one("div.textenormalSmallLeft > b > div.textenormalSmallLeft > b") or \
-        byline.select_one("div > b")
+    names_block = _sx.select_one(byline, "div.textenormalSmallLeft > b > div.textenormalSmallLeft > b") or \
+        _sx.select_one(byline, "div > b")
     if names_block is None:
         return []
     affiliations = {}  # AFF anchor name -> text, in page order
-    for anchor in names_block.find_all("a", attrs={"name": re.compile(r"^AFF")}):
+    for anchor in _sx.find_all(names_block, "a", attrs={"name": re.compile(r"^AFF")}):
         if (div := _emc_div_after(anchor)) is not None and (text := _emc_affiliation(div)):
             affiliations[anchor["name"]] = text
-    corresponding_notes = {anchor["name"] for anchor in byline.find_all("a", attrs={"name": re.compile(r"^COR")})
+    corresponding_notes = {anchor["name"] for anchor in _sx.find_all(byline, "a", attrs={"name": re.compile(r"^COR")})
                            if (div := _emc_div_after(anchor)) is not None
                            and _EMC_NOTE_IS_CORRESPONDING.search(div.get_text())}
 
@@ -70,7 +71,7 @@ def emc_read_byline(byline):
                 continue  # the role label
             if child.name == "sup":
                 if (owner := marks()) is not None:
-                    owner["affs"] += [a["href"][1:] for a in child.find_all("a", href=re.compile(r"^#AFF"))]
+                    owner["affs"] += [a["href"][1:] for a in _sx.find_all(child, "a", href=re.compile(r"^#AFF"))]
                 continue
             if child.name == "a":
                 href = child.get("href") or ""
@@ -122,8 +123,8 @@ def emc_abstract(pane):
     """The abstract pane's versions are its <span class="textenormal"> children, French first, then the English
     one under the English title; give the English one (label-v1), else the first."""
     versions = []
-    for span in pane.find_all("span", class_="textenormal", recursive=False):
-        paragraphs = [_emc_squash(p.get_text(" ")) for p in span.find_all("p")] or [_emc_squash(span.get_text(" "))]
+    for span in _sx.find_all(pane, "span", class_="textenormal", recursive=False):
+        paragraphs = [_emc_squash(p.get_text(" ")) for p in _sx.find_all(span, "p")] or [_emc_squash(span.get_text(" "))]
         if text := "\n".join(p for p in paragraphs if p):
             versions.append(text)
     return next((v for v in versions if is_english(v)), versions[0] if versions else None)
@@ -155,14 +156,14 @@ def _citation_marker_units(root):
     """root's citation markers: a <sup> whose links all point at bibliography entries, or a bibliography link wrapping a
     <sup>; the label is numbers only ("1", "1,2", "3-5")."""
     units = []
-    for sup in root.find_all("sup"):
+    for sup in _sx.find_all(root, "sup"):
         if not re.match(_CITATION_LABEL, sup.get_text()):
             continue
         parent = sup.parent
         if (isinstance(parent, Tag) and parent.name == "a" and _is_citation_link(parent)
                 and re.match(_CITATION_LABEL, parent.get_text())):
             units.append(parent)
-        elif (links := sup.find_all("a")) and all(_is_citation_link(a) for a in links):
+        elif (links := _sx.find_all(sup, "a")) and all(_is_citation_link(a) for a in links):
             units.append(sup)
     return units
 
@@ -172,7 +173,7 @@ def _marked_text(tag):
     hidden reference pop-ups (div.dropBlock__holder) left out, and markers with only a separator between them ("1, 2")
     merged into one. Reads the page without changing it (copying a tag can fail in bs4 on these pages)."""
     skip, opens = set(), {}
-    for holder in tag.select("div.dropBlock__holder"):
+    for holder in _sx.select(tag, "div.dropBlock__holder"):
         skip.update(id(s) for s in holder._all_strings())
     for unit in _citation_marker_units(tag):
         strings = list(unit._all_strings())
@@ -266,7 +267,7 @@ def without_flattened_citations(text, soup):
     meta = "".join(want[i] for i in visible)
     if not meta:
         return text
-    for paragraph in soup.select("div.section-paragraph, div[role=paragraph]"):
+    for paragraph in _sx.select(soup, "div.section-paragraph, div[role=paragraph]"):
         marked = _marked_text(paragraph)
         if _MARK_OPEN not in marked:
             continue
@@ -284,6 +285,16 @@ def without_flattened_citations(text, soup):
             kept = "".join(ch for i, ch in enumerate(want) if i not in drop)
             return re.sub(r"\s+", " ", kept).strip() + tail
     return text
+
+
+def _class_holders(soup, name, word):
+    """find_all(name, class_=lambda c: c and word in c): the `name` tags with a class name that holds `word` (it has
+    no white space: in the names joined with spaces only within one of them), from the page's index of class names
+    when it has one."""
+    found = _sx.class_tags(soup, lambda token: word in token)
+    if found is None:
+        return _sx.find_all(soup, name, class_=lambda c: c and word in c)
+    return [tag for tag in found if tag.name == name]
 
 
 class ElsevierBV(PublisherParser):
@@ -331,7 +342,7 @@ class ElsevierBV(PublisherParser):
             'meta[name="og:url"]',
             'link[rel="canonical"]',
         ):
-            for tag in self.soup.select(selector):
+            for tag in _sx.select(self.soup, selector):
                 if self._is_elsevier_value(tag.get("content") or tag.get("href")):
                     return True
 
@@ -339,9 +350,9 @@ class ElsevierBV(PublisherParser):
         # or publisher meta, but do carry Elsevier-specific app metadata. Only
         # on such pages, and never from a reference tag: a Springer, ACS or IOP
         # page citing an Elsevier work went to this parser (oxjob #2352).
-        if self.soup.find("link", rel="canonical") or self.soup.find("meta", property="og:url"):
+        if _sx.find(self.soup, "link", rel="canonical") or _sx.find(self.soup, "meta", property="og:url"):
             return False
-        for tag in self.soup.find_all("meta"):
+        for tag in _sx.find_all(self.soup, "meta"):
             if not self._is_reference_tag(tag) and self._is_elsevier_value(tag.get("content")):
                 return True
 
@@ -353,11 +364,11 @@ class ElsevierBV(PublisherParser):
         <head>, reached through direct children; nothing walks the whole tree until it says EM-Consulte."""
         if "_emc_byline" not in self.__dict__:
             self._emc_byline = None
-            html = self.soup.find("html", recursive=False)
+            html = _sx.find(self.soup, "html", recursive=False)
             head = (html or self.soup).find("head", recursive=False)
-            site = head.find("meta", attrs={"property": "og:site_name"}) if head is not None else None
+            site = _sx.find(head, "meta", attrs={"property": "og:site_name"}) if head is not None else None
             if site is not None and _emc_squash(site.get("content")).lower() == "em-consulte":
-                self._emc_byline = self.soup.find("div", id="article_auteurs")
+                self._emc_byline = _sx.find(self.soup, "div", id="article_auteurs")
         return self._emc_byline
 
     def _em_consulte_authors(self):
@@ -379,10 +390,10 @@ class ElsevierBV(PublisherParser):
         # generic fallback (which loses Elsevier-specific abstract /
         # affiliation handling). Match any of the four signals.
         return bool(
-            self.soup.findAll("li", class_="author")
-            or self.soup.find("div", class_="author-group")
-            or self.soup.find("meta", attrs={"name": "citation_author"})
-            or self.soup.find("a", class_="author-name")
+            _sx.find_all(self.soup, "li", class_="author")
+            or _sx.find(self.soup, "div", class_="author-group")
+            or _sx.find(self.soup, "meta", attrs={"name": "citation_author"})
+            or _sx.find(self.soup, "a", class_="author-name")
         )
 
     def _parse_modern_author_group(self):
@@ -411,7 +422,7 @@ class ElsevierBV(PublisherParser):
         # separate <div class="author-group"> sibling rather than collecting
         # them all in a single container. find() returned only the first
         # author in those cases — collect them all.
-        author_groups = self.soup.find_all("div", class_="author-group")
+        author_groups = _sx.find_all(self.soup, "div", class_="author-group")
         if not author_groups:
             return results
 
@@ -422,9 +433,9 @@ class ElsevierBV(PublisherParser):
         #       affiliation shared by every author (e.g. clpl.2024.100067).
         aff_map = {}             # letter -> text (labeled case)
         unlabeled_affs = []      # texts that apply to all authors (unlabeled)
-        for dl in self.soup.find_all("dl", class_="affiliation"):
-            dt = dl.find("dt")
-            dd = dl.find("dd")
+        for dl in _sx.find_all(self.soup, "dl", class_="affiliation"):
+            dt = _sx.find(dl, "dt")
+            dd = _sx.find(dl, "dd")
             if not dd:
                 continue
             text = dd.get_text(" ", strip=True)
@@ -442,7 +453,7 @@ class ElsevierBV(PublisherParser):
         seen = set()
         author_tags = []
         for ag in author_groups:
-            for t in ag.find_all(["button", "a"]):
+            for t in _sx.find_all(ag, ["button", "a"]):
                 if id(t) in seen:
                     continue
                 if self._modern_author_tag_name(t):
@@ -474,7 +485,7 @@ class ElsevierBV(PublisherParser):
             # affiliation case), the author has no author-ref spans — fall
             # back to all unlabeled affiliations.
             affiliations = []
-            for ref in tag.find_all("span", class_="author-ref"):
+            for ref in _sx.find_all(tag, "span", class_="author-ref"):
                 letter = ref.get_text(strip=True)
                 if letter and letter in aff_map and aff_map[letter] not in affiliations:
                     affiliations.append(aff_map[letter])
@@ -542,9 +553,9 @@ class ElsevierBV(PublisherParser):
 
     @staticmethod
     def _modern_author_tag_name(tag) -> str:
-        surname_el = tag.find("span", class_="surname")
+        surname_el = _sx.find(tag, "span", class_="surname")
         if surname_el:
-            given_el = tag.find("span", class_="given-name")
+            given_el = _sx.find(tag, "span", class_="given-name")
             name_parts = []
             if given_el:
                 name_parts.append(given_el.get_text(strip=True))
@@ -555,9 +566,9 @@ class ElsevierBV(PublisherParser):
         # the visible text still lives in the author link/button. Work on a
         # copy so removing refs/icons does not mutate the source soup used by
         # affiliation and corresponding-author logic.
-        clone = BeautifulSoup(str(tag), "lxml")
-        root = clone.find(["button", "a"]) or clone
-        for noisy in root.select(".sr-only, .author-ref, sup, svg"):
+        clone = BeautifulSoup(_sx.markup(tag), "lxml")
+        root = _sx.find(clone, ["button", "a"]) or clone
+        for noisy in _sx.select(root, ".sr-only, .author-ref, sup, svg"):
             noisy.decompose()
         text = root.get_text(" ", strip=True)
         text = re.sub(r"\s+", " ", text).strip(" ,")
@@ -588,7 +599,7 @@ class ElsevierBV(PublisherParser):
             for child in ag.children:
                 if not isinstance(child, Tag):
                     continue
-                if child.find("span", class_="surname"):
+                if _sx.find(child, "span", class_="surname"):
                     previous_author_tag = child
                     continue
                 if previous_author_tag is not None and self._has_corresponding_author_icon(child):
@@ -597,7 +608,7 @@ class ElsevierBV(PublisherParser):
 
     @staticmethod
     def _has_corresponding_author_icon(tag) -> bool:
-        for svg in tag.find_all("svg"):
+        for svg in _sx.find_all(tag, "svg"):
             cls = svg.get("class", []) or []
             title = (svg.get("title") or "") + " " + (svg.get("aria-label") or "")
             if any("icon-person" in c for c in cls):
@@ -637,7 +648,7 @@ class ElsevierBV(PublisherParser):
             # slice, but regressed the full 10K current-Goldie gate because
             # those payloads can carry mismatched affiliation/correspondence
             # refs. Re-enable only behind DOI-grounded evidence.
-            for script in self.soup.find_all("script"):
+            for script in _sx.find_all(self.soup, "script"):
                 text = script.string or script.text or ""
                 if "__PRELOADED_STATE__" not in text:
                     continue
@@ -769,14 +780,14 @@ class ElsevierBV(PublisherParser):
         # parse() can test the body for noise exactly as before the markers were dropped.
         paragraph_text = citation_free_text if citation_free else (lambda tag: tag.text)
 
-        if abs_header := self.soup.find(lambda tag: is_h_tag(tag) and tag.text.lower().strip() == 'abstract'):
+        if abs_header := _sx.find_where(self.soup, is_h_name, lambda tag: tag.text.lower().strip() == 'abstract', lambda tag: is_h_tag(tag) and tag.text.lower().strip() == 'abstract'):
             if abs_tag := abs_header.find_next_sibling('div', class_='section-paragraph'):
                 return paragraph_text(abs_tag)
-        if abs_tag := self.soup.select_one('h2[data-left-hand-nav="Summary"] + div.section-paragraph'):
+        if abs_tag := _sx.select_one(self.soup, 'h2[data-left-hand-nav="Summary"] + div.section-paragraph'):
             return paragraph_text(abs_tag)
 
         abs_text = ''
-        for i, tag in enumerate(self.soup.select('div[class*=article__sections] div.section-paragraph')):
+        for i, tag in enumerate(_sx.select(self.soup, 'div[class*=article__sections] div.section-paragraph')):
             if tag.figure:
                 tag.figure.decompose()
             if i != 0:
@@ -827,15 +838,15 @@ class ElsevierBV(PublisherParser):
         # blocks (Highlights, Abstract, Graphical abstract). When the
         # container is absent (older pages), fall back to a global scan
         # with the same filters applied.
-        abstracts_root = self.soup.select_one(".abstracts")
+        abstracts_root = _sx.select_one(self.soup, ".abstracts")
         if abstracts_root is not None:
-            scope = abstracts_root.find_all(
+            scope = _sx.find_all(abstracts_root, 
                 "div",
                 class_=lambda c: c and "abstract" in c,
                 recursive=True,
             )
         else:
-            scope = self.soup.select("div.abstract.author")
+            scope = _sx.select(self.soup, "div.abstract.author")
 
         for div in scope:
             cls = set(div.get("class") or [])
@@ -898,7 +909,7 @@ class ElsevierBV(PublisherParser):
         meta content.
         """
         for meta_property_name in ("name", "property"):
-            meta_tag = self.soup.find(
+            meta_tag = _sx.find(self.soup, 
                 "meta",
                 {meta_property_name: re.compile("^citation_abstract$", re.I)},
             )
@@ -931,7 +942,7 @@ class ElsevierBV(PublisherParser):
         """
         for meta_tag_name in ("og:description", "dc.description", "description"):
             for meta_property_name in ("property", "name"):
-                meta_tag = self.soup.find(
+                meta_tag = _sx.find(self.soup, 
                     "meta",
                     {meta_property_name: re.compile(f"^{meta_tag_name}$", re.I)},
                 )
@@ -981,38 +992,38 @@ class ElsevierBV(PublisherParser):
 
     def parse(self):
         if authors := self._em_consulte_authors():
-            pane = self.soup.find("div", id="pane_resume")
+            pane = _sx.find(self.soup, "div", id="pane_resume")
             return {"authors": authors, "abstract": emc_abstract(pane) if pane is not None else None}
         author_results = []
         labelled = []  # per author: the card says "Correspondence" or carries the person icon
-        author_soup = self.soup.findAll("li", class_="author")
+        author_soup = _sx.find_all(self.soup, "li", class_="author")
         for author in author_soup:
-            name_soup = author.find("a", class_="loa__item__name")
+            name_soup = _sx.find(author, "a", class_="loa__item__name")
             if name_soup:
                 name = name_soup.text
             else:
                 continue
             is_corresponding = False
-            if correspondence := author.find(
+            if correspondence := _sx.find(author, 
                 "span", class_="article-header__info__group__label"):
                 if correspondence.text.lower().strip() == 'correspondence':
                     is_corresponding = True
-            if author.select_one('.icon-gizmo-person'):
+            if _sx.select_one(author, '.icon-gizmo-person'):
                 is_corresponding = True
             labelled.append(is_corresponding)
-            if not is_corresponding and author.select_one('.article-header__info__email'):
+            if not is_corresponding and _sx.select_one(author, '.article-header__info__email'):
                 is_corresponding = True
 
             affiliations = []
             # method 1
-            info_groups = author.findAll("div", class_="article-header__info__group")
+            info_groups = _sx.find_all(author, "div", class_="article-header__info__group")
             for group in info_groups:
-                header = group.find("span", class_="article-header__info__group__label")
-                for sup in group.find_all("sup"):
+                header = _sx.find(group, "span", class_="article-header__info__group__label")
+                for sup in _sx.find_all(group, "sup"):
                     sup.unwrap()  # remove sup tags
                     group.smooth()  # join navigable strings
                 if header.text == "Affiliations":
-                    affiliation_soup = group.find(
+                    affiliation_soup = _sx.find(group, 
                         "div", class_="article-header__info__group__body"
                     )
 
@@ -1021,14 +1032,14 @@ class ElsevierBV(PublisherParser):
                             affiliations.append(aff.strip())
 
             # method 2
-            affiliation_soup = author.find(
+            affiliation_soup = _sx.find(author, 
                 "div", class_="article-header__info__group__body"
             )
             if affiliation_soup and not info_groups:
                 for aff in affiliation_soup.stripped_strings:
                     affiliations.append(aff.strip())
             if not affiliations:
-                affiliation_soup = author.select('div.affiliation')
+                affiliation_soup = _sx.select(author, 'div.affiliation')
                 affiliations = [aff.text.strip() for aff in affiliation_soup]
             author_results.append(
                 AuthorAffiliations(
@@ -1126,9 +1137,7 @@ class ElsevierBV(PublisherParser):
         if not results:
             return
 
-        aff_blocks = self.soup.find_all(
-            "div", class_=lambda c: c and "core-author-affiliations" in c
-        )
+        aff_blocks = _class_holders(self.soup, "div", "core-author-affiliations")
         # Don't overwrite affiliations the meta path already populated.
         if (
             not any(r.affiliations for r in results)
@@ -1156,9 +1165,7 @@ class ElsevierBV(PublisherParser):
         def words(text):
             return " ".join(re.sub(r"[^\w]+", " ", (text or "").lower()).split())
 
-        for span in self.soup.find_all(
-            "span", class_=lambda c: c and "corresponding-author" in c
-        ):
+        for span in _class_holders(self.soup, "span", "corresponding-author"):
             ca_text = words(span.get_text(" ", strip=True))
             if not ca_text:
                 continue
@@ -1301,7 +1308,7 @@ class ElsevierBV(PublisherParser):
             import re
 
             application_json_payloads = []
-            for script in self.soup.find_all("script"):
+            for script in _sx.find_all(self.soup, "script"):
                 text = script.string or script.text or ""
                 if "__PRELOADED_STATE__" in text:
                     m = re.search(
@@ -1346,7 +1353,7 @@ class ElsevierBV(PublisherParser):
         before any author meta, it's dropped.
         """
         results = []
-        metas = self.soup.find_all(
+        metas = _sx.find_all(self.soup, 
             "meta",
             attrs={
                 "name": [
@@ -1409,7 +1416,7 @@ class ElsevierBV(PublisherParser):
         carry the icon-person SVG for every CA but whose meta tags do.
         """
         mapping: dict = {}
-        metas = self.soup.find_all(
+        metas = _sx.find_all(self.soup, 
             "meta",
             attrs={"name": ["citation_author", "citation_author_email"]},
         )

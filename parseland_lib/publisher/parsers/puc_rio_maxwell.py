@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 import re
 
 from parseland_lib.publisher.parsers.parser import PublisherParser
@@ -26,7 +27,7 @@ _ROLE = re.compile(r"^(ex-\s*)?(alun[oa]|professor|pesquisador|bolsista|funcion[
 
 def _card_affiliation(card):
     """The unit and institution a person's pop-up card gives, or None (no card, a biography, a group's card)."""
-    pre = card.find("pre") if card is not None else None
+    pre = _sx.find(card, "pre") if card is not None else None
     if pre is None:
         return None
     lines = [line.strip() for line in pre.get_text("\n").split("\n") if line.strip()]
@@ -42,7 +43,7 @@ def _card_affiliation(card):
 
 def _name_links(value):
     """The byline's name links: the value span's own <a> children (the cards' "Veja mais" and Lattes links sit deeper)."""
-    return [a for a in value.find_all("a", recursive=False)
+    return [a for a in _sx.find_all(value, "a", recursive=False)
             if _CARD_ID.search(a.get("onclick") or "") or "strSecao=autor" in (a.get("href") or "")]
 
 
@@ -54,9 +55,9 @@ class PucRioMaxwell(PublisherParser):
         # The cheap claim test, run on every DOI page (#2239: under 0.5 ms a page it does not claim): the library's
         # own stylesheets in <head>, nothing page-wide.
         if not hasattr(self, "_maxwell"):
-            head = self.soup.head
+            head = _sx.child(self.soup, "head")
             self._maxwell = head is not None and any(
-                _HEAD_MARK in (tag.get("href") or "") for tag in head.find_all("link"))
+                _HEAD_MARK in (tag.get("href") or "") for tag in _sx.find_all(head, "link"))
         return self._maxwell
 
     def _byline(self):
@@ -65,7 +66,7 @@ class PucRioMaxwell(PublisherParser):
         if not hasattr(self, "_value"):
             self._value = None
             if self._is_maxwell():
-                for label in self.soup.find_all("span", class_="txtformNormal"):
+                for label in _sx.find_all(self.soup, "span", class_="txtformNormal"):
                     if label.get_text(strip=True) not in _AUTHOR_LABELS:
                         continue
                     value = label.find_next_sibling(True)
@@ -92,7 +93,7 @@ class PucRioMaxwell(PublisherParser):
             if not name:
                 continue
             card_id = _CARD_ID.search(link.get("onclick") or "")
-            card = value.find(id=card_id.group(1)) if card_id else None
+            card = _sx.find(value, id=card_id.group(1)) if card_id else None
             aff = _card_affiliation(card)
             authors.append({"name": name, "affiliations": [aff] if aff else [], "is_corresponding": None})
         return {"authors": authors, "abstract": None}

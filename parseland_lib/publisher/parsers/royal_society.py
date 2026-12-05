@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 from parseland_lib.publisher.parsers.parser import PublisherParser
 
 
@@ -8,21 +9,21 @@ class RoyalSociety(PublisherParser):
         return self.domain_in_meta_og_url('royalsocietypublishing.org')
 
     def authors_found(self):
-        return bool(self.soup.select('[title="list of authors"] > div'))
+        return bool(_sx.select(self.soup, '[title="list of authors"] > div'))
 
     def parse_authors(self):
-        author_tags = self.soup.select('[title="list of authors"] > div')
+        author_tags = _sx.select(self.soup, '[title="list of authors"] > div')
         authors = []
         for author_tag in author_tags:
-            name = author_tag.select_one('a span').text
+            name = _sx.select_one(author_tag, 'a span').text
             aff = None
-            author_info_tag = author_tag.select_one('.author-info')
-            if aff_tag := author_info_tag.find(
+            author_info_tag = _sx.select_one(author_tag, '.author-info')
+            if aff_tag := _sx.find(author_info_tag, 
                 lambda tag: tag.name == 'p' and ',' in tag.text):
                 aff = aff_tag.text
             author = {'name': name,
                       'affiliations': [aff] if aff else [],
-                      'is_corresponding': bool(author_tag.select('a[href*=email-protection]'))}
+                      'is_corresponding': bool(_sx.select(author_tag, 'a[href*=email-protection]'))}
             authors.append(author)
         return authors
 
@@ -31,4 +32,4 @@ class RoyalSociety(PublisherParser):
                 'abstract': self.parse_abstract()}
 
     def parse_abstract(self):
-        return self.soup.select_one('.abstractInFull').text
+        return _sx.select_one(self.soup, '.abstractInFull').text

@@ -17,6 +17,7 @@ page shows one. The corresponding author carries an asterisk the page explains i
 (<span class='astmd help' title='Автор, отвечающий за переписку'>*</span>, "author responsible for correspondence").
 Anonymous visitors see no reference list or acknowledgments.
 """
+from parseland_lib import soup_index as _sx
 import re
 
 from bs4 import NavigableString, Tag
@@ -44,7 +45,7 @@ def _number_mark(tag):
     """The affiliation number when `tag` is a <font> holding only a <sup>, else None."""
     if not (isinstance(tag, Tag) and tag.name == "font"):
         return None
-    sup = tag.find("sup")
+    sup = _sx.find(tag, "sup")
     if sup is None or _clean(tag.get_text()) != _clean(sup.get_text()):
         return None
     return _clean(sup.get_text()) or None
@@ -62,22 +63,23 @@ class ELibraryRu(PublisherParser):
     def _in_head(self):
         """Every item page's <head> loads the site's own script (/elibrary.js) and names its share image
         (og:image .../elibrary_fb.png). Checked first, so other templates' pages cost a <head> scan, not a whole-tree walk."""
-        head = self.soup.head
+        head = _sx.child(self.soup, "head")
         return head is not None and bool(
-            head.find("script", src=_SITE_SCRIPT)
-            or head.find("meta", attrs={"property": "og:image", "content": _SHARE_IMAGE}))
+            _sx.find(head, "script", src=_SITE_SCRIPT)
+            or _sx.find(head, "meta", attrs={"property": "og:image", "content": _SHARE_IMAGE}))
 
     def _claim(self):
-        if not self._in_head():
-            return False
-        logo = self.soup.find("img", id="elibrary_logo")
+        # (the tests only read the page: the indexed logo lookup first, then the <head>)
+        logo = _sx.find(self.soup, "img", id="elibrary_logo")
         if logo is None or "elibrary_logo" not in (logo.get("src") or ""):
             return False
-        header = self.soup.select_one("div.header-panel")
-        return bool(header and _HEADER in header.get_text() and self.soup.select_one("p.bigtext"))
+        if not self._in_head():
+            return False
+        header = _sx.select_one(self.soup, "div.header-panel")
+        return bool(header and _HEADER in header.get_text() and _sx.select_one(self.soup, "p.bigtext"))
 
     def _byline_cell(self):
-        title = self.soup.select_one("p.bigtext")
+        title = _sx.select_one(self.soup, "p.bigtext")
         cell = title.find_next("td", attrs={"width": "514"}) if title else None
         if cell is None or not any(_is_byline_entry(child) for child in cell.children):
             return None
@@ -93,11 +95,11 @@ class ELibraryRu(PublisherParser):
         entries, affiliations, current = [], {}, None
         for child in cell.children:
             if _is_byline_entry(child):
-                name_tag = child.find("font", attrs={"color": re.compile(f"^{_NAME_COLOR}$", re.I)})
+                name_tag = _sx.find(child, "font", attrs={"color": re.compile(f"^{_NAME_COLOR}$", re.I)})
                 name = _clean(name_tag.get_text()).strip(" ,") if name_tag else ""
-                numbers = [n.strip() for sup in child.find_all("sup") for n in sup.get_text().split(",") if n.strip()]
+                numbers = [n.strip() for sup in _sx.find_all(child, "sup") for n in sup.get_text().split(",") if n.strip()]
                 corresponding = any(_CORRESPONDENCE in (mark.get("title") or "").lower()
-                                    for mark in child.select("span.astmd"))
+                                    for mark in _sx.select(child, "span.astmd"))
                 if name:
                     entries.append((name, numbers, corresponding))
                 continue
@@ -117,7 +119,7 @@ class ELibraryRu(PublisherParser):
     def _abstract_block(self, prefix):
         """The whole text of the page's abstract1/2 (prefix "") or eabstract1/2 (prefix "e") pair, or None."""
         for suffix in ("2", "1"):  # 2 is the whole text; 1 is cut with "..." when 2 exists
-            block = self.soup.find("div", id=f"{prefix}abstract{suffix}")
+            block = _sx.find(self.soup, "div", id=f"{prefix}abstract{suffix}")
             if block is not None and (text := _clean(block.get_text(" "))):
                 return text
         return None
@@ -130,11 +132,11 @@ class ELibraryRu(PublisherParser):
         return main or other
 
     def _funding_statement(self):
-        for label in self.soup.find_all("font"):
+        for label in _sx.find_all(self.soup, "font"):
             if _clean(label.get_text()).rstrip(":") != _FUNDING_LABEL:
                 continue
             table = label.find_parent("table")
-            rows = [tr for tr in table.find_all("tr") if tr.find_parent("table") is table] if table else []
+            rows = [tr for tr in _sx.find_all(table, "tr") if tr.find_parent("table") is table] if table else []
             if len(rows) >= 2 and (cells := rows[1].find_all("td", recursive=False)):  # label row, then its text
                 return _clean(cells[-1].get_text(" ")) or None
         return None

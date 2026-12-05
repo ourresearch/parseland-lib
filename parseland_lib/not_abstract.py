@@ -314,6 +314,20 @@ def _known() -> frozenset:
 
 def is_not_abstract(text) -> bool:
     """True when text is a placeholder, boilerplate or template, not a work's abstract."""
+    if type(text) is not str:
+        return _is_not_abstract(text)
+    found = _NOT_ABSTRACT_MEMO.get(text)  # (several parsers ask about the same meta tag's text)
+    if found is None:
+        if len(_NOT_ABSTRACT_MEMO) >= 256:
+            _NOT_ABSTRACT_MEMO.clear()
+        found = _NOT_ABSTRACT_MEMO[text] = _is_not_abstract(text)
+    return found
+
+
+_NOT_ABSTRACT_MEMO = {}
+
+
+def _is_not_abstract(text) -> bool:
     if not text or not isinstance(text, str):
         return False
     plain = _plain(text)

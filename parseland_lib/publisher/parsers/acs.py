@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 import copy
 import re
 import unicodedata
@@ -15,12 +16,13 @@ class ACS(PublisherParser):
     parser_name = "acs"
 
     def is_publisher_specific_parser(self):
-        if "Request forbidden by administrative rules" in str(self.soup):
+        if _sx.markup_may_contain(self.soup, "administrative") and \
+                "Request forbidden by administrative rules" in _sx.markup(self.soup):
             raise UnusualTrafficError(f"Page blocked within parser {self.parser_name}")
         return self.domain_in_meta_og_url(".acs.org")
 
     def authors_found(self):
-        return self.soup.find("ul", class_="loa")
+        return _sx.find(self.soup, "ul", class_="loa")
 
     @staticmethod
     def _clean_abstract(text):
@@ -90,7 +92,7 @@ class ACS(PublisherParser):
     def _corresponding_emails(self):
         emails = []
         seen = set()
-        for tag in self.soup.select(
+        for tag in _sx.select(self.soup, 
             'a[href^="mailto:"], a.__cf_email__[data-cfemail], '
             'a[href*="email-protection"][data-cfemail]'
         ):
@@ -126,14 +128,14 @@ class ACS(PublisherParser):
             "div.article_abstract-content#abstractBox",
             "div.article_abstract-content.hlFld-Abstract",
         ):
-            node = self.soup.select_one(selector)
+            node = _sx.select_one(self.soup, selector)
             if not node:
                 continue
-            if node.find("figure"):
+            if _sx.find(node, "figure"):
                 # the graphical abstract's figure brings its toolbar: "High Resolution Image Download MS PowerPoint
                 # Slide" opened the abstract (#2239 phase 2)
                 node = copy.copy(node)  # never edit the page other readers use
-                for figure in node.find_all("figure"):
+                for figure in _sx.find_all(node, "figure"):
                     figure.decompose()
             text = self._clean_abstract(node.get_text(" ", strip=True))
             if text:
@@ -142,8 +144,8 @@ class ACS(PublisherParser):
 
     def parse(self):
         result_authors = []
-        author_soup = self.soup.find("ul", class_="loa")
-        authors = author_soup.findAll("li")
+        author_soup = _sx.find(self.soup, "ul", class_="loa")
+        authors = _sx.find_all(author_soup, "li")
         # Alternate ACS template (older / some journals): affiliations are not
         # per-author loa-info-affiliations divs but a page-level list of
         # div.aff-info > span.aff-text (the main institutional affiliation,
@@ -152,15 +154,15 @@ class ACS(PublisherParser):
         # a shared fallback for authors that have no per-author affiliations.
         shared_affs = []
         affs_by_symbol = {}
-        for aff_info in self.soup.select("div.aff-info"):
-            aff_text = aff_info.select_one("span.aff-text")
+        for aff_info in _sx.select(self.soup, "div.aff-info"):
+            aff_text = _sx.select_one(aff_info, "span.aff-text")
             if not aff_text:
                 continue
             aff = aff_text.get_text(" ", strip=True)
             if not aff:
                 continue
             shared_affs.append(aff)
-            symbol = aff_info.select_one("span.aff-symbol")
+            symbol = _sx.select_one(aff_info, "span.aff-symbol")
             symbol_text = symbol.get_text(" ", strip=True) if symbol else ""
             if symbol_text:
                 affs_by_symbol.setdefault(symbol_text, []).append(aff)
@@ -169,9 +171,9 @@ class ACS(PublisherParser):
             # hlFld-ContribAuthor (alternate template — gives a clean name
             # without the trailing author-xref-symbol superscript); finally the
             # raw li text.
-            name = author.find("div", class_="loa-info-name")
+            name = _sx.find(author, "div", class_="loa-info-name")
             if not name:
-                name = author.find("span", class_="hlFld-ContribAuthor")
+                name = _sx.find(author, "span", class_="hlFld-ContribAuthor")
             if name:
                 name = name.text.strip()
             else:
@@ -185,7 +187,7 @@ class ACS(PublisherParser):
             if not name or name.strip(" ,&").lower() in ("", "and"):
                 continue
 
-            strong = author.find("strong")
+            strong = _sx.find(author, "strong")
             is_corresponding = bool(strong and strong.text.strip() == "*")
             if not is_corresponding:
                 # Alternate template marks the corresponding author with a '*'
@@ -193,16 +195,16 @@ class ACS(PublisherParser):
                 # <strong>*</strong>; the <strong> check alone missed these
                 # (recall 0.63). The '*' xref is corresponding-only on ACS.
                 is_corresponding = any(
-                    "*" in x.get_text() for x in author.select(".author-xref-symbol")
+                    "*" in x.get_text() for x in _sx.select(author, ".author-xref-symbol")
                 )
 
             affiliations = []
-            affiliation_soup = author.find("div", class_="loa-info-affiliations")
+            affiliation_soup = _sx.find(author, "div", class_="loa-info-affiliations")
             if affiliation_soup:
-                for organization in affiliation_soup.findAll("div"):
+                for organization in _sx.find_all(affiliation_soup, "div"):
                     affiliations.append(organization.text.strip())
             if not affiliations and affs_by_symbol:
-                for symbol in author.select(".author-aff-symbol"):
+                for symbol in _sx.select(author, ".author-aff-symbol"):
                     symbol_text = symbol.get_text(" ", strip=True)
                     for aff in affs_by_symbol.get(symbol_text, []):
                         if aff not in affiliations:
@@ -230,11 +232,11 @@ class ACS(PublisherParser):
         """The names listed under "Author Information" -> "Corresponding Author(s)", on pages whose byline marks no
         one (an editorial's sole author) (#2239, round 8b)."""
         names = []
-        for header in self.soup.select("span.author-information-subsection-header"):
+        for header in _sx.select(self.soup, "span.author-information-subsection-header"):
             if not header.get_text(" ", strip=True).lower().startswith("corresponding author"):
                 continue
             block = header.find_next_sibling("ul")
-            for name in block.select(".hlFld-ContribAuthor") if block else []:
+            for name in _sx.select(block, ".hlFld-ContribAuthor") if block else []:
                 names.append(name.get_text(" ", strip=True))
         return names
 
@@ -244,14 +246,14 @@ class ACS(PublisherParser):
         asterisk indicates the name of the author to whom inquiries about the paper should be addressed"). Read only
         when that footnote says so (#2239, round 8b)."""
         explained = any(
-            item.select_one(".NLM_fn-symbol") is not None
-            and item.select_one(".NLM_fn-symbol").get_text(strip=True) == "*"
+            _sx.select_one(item, ".NLM_fn-symbol") is not None
+            and _sx.select_one(item, ".NLM_fn-symbol").get_text(strip=True) == "*"
             and _STAR_NOTE.search(item.get_text(" ", strip=True))
-            for item in self.soup.select("div.fnGroupItem"))
+            for item in _sx.select(self.soup, "div.fnGroupItem"))
         if not explained:
             return []
         names = []
-        for meta in self.soup.find_all("meta", attrs={"name": "dc.Creator"}):
+        for meta in _sx.find_all(self.soup, "meta", attrs={"name": "dc.Creator"}):
             value = meta.get("content") or ""
             if "*" in value:
                 name = re.sub(r"\band\s*$", "", re.sub(r"[*†‡§¶‖#,]", " ", value).strip())

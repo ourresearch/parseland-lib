@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 import re
 
 from bs4 import Tag
@@ -20,30 +21,28 @@ class IOP(PublisherParser):
     parser_name = "IOP"
 
     def is_publisher_specific_parser(self):
-        if "iopscience.iop.org" in str(
-            self.soup
-        ) and "your activity and behavior on this site made us think that you are a bot" in str(
-            self.soup
-        ):
+        bot_page = "your activity and behavior on this site made us think that you are a bot"
+        if _sx.markup_may_contain(self.soup, "iopscience.iop.org") and "iopscience.iop.org" in (
+                page := _sx.markup(self.soup)) and bot_page in page:
             raise UnusualTrafficError(f"Page blocked within parser {self.parser_name}")
         if (
             self.domain_in_canonical_link("iopscience.iop.org")
             or self.domain_in_meta_og_url("iopscience.iop.org")
         ):
             return True
-        for stylesheet in self.soup.find_all("link", {"rel": "stylesheet"}):
+        for stylesheet in _sx.find_all(self.soup, "link", {"rel": "stylesheet"}):
             if "static.iopscience.com" in stylesheet.get("href", ""):
                 return True
-        if tag := self.soup.find("meta", {"name": "citation_pdf_url"}):
+        if tag := _sx.find(self.soup, "meta", {"name": "citation_pdf_url"}):
             return "iopscience.iop.org" in tag.get("content", "")
         return False
 
     def authors_found(self):
         return (
-            self.soup.find("meta", {"name": "citation_author"})
-            or self.soup.find("meta", {"name": re.compile(r"^dc\.creator$", re.I)})
-            or self.soup.select_one(".author-list__name")
-            or self.soup.select_one('.wd-jnl-art-abstract')
+            _sx.find(self.soup, "meta", {"name": "citation_author"})
+            or _sx.find(self.soup, "meta", {"name": re.compile(r"^dc\.creator$", re.I)})
+            or _sx.select_one(self.soup, ".author-list__name")
+            or _sx.select_one(self.soup, '.wd-jnl-art-abstract')
         )
 
     def parse(self):
@@ -58,7 +57,7 @@ class IOP(PublisherParser):
     def _parse_dc_creator_authors(self):
         authors = []
         seen = set()
-        for meta in self.soup.find_all("meta", {"name": re.compile(r"^dc\.creator$", re.I)}):
+        for meta in _sx.find_all(self.soup, "meta", {"name": re.compile(r"^dc\.creator$", re.I)}):
             name = meta.get("content", "").strip()
             if not name or not re.search(r"[A-Za-z]", name):
                 continue
@@ -86,7 +85,7 @@ class IOP(PublisherParser):
                     author["affiliations"] = [affiliation]
 
     def _visible_affiliation_lines(self):
-        block = self.soup.select_one(".wd-jnl-art-author-affiliations")
+        block = _sx.select_one(self.soup, ".wd-jnl-art-author-affiliations")
         if not block:
             return []
         text = block.get_text(" ", strip=True)
@@ -124,7 +123,7 @@ class IOP(PublisherParser):
 
         self._mark_author_cards(authors)
 
-        for block in self.soup.select(".wd-jnl-art-author-affiliations, .wd-jnl-art-author-notes"):
+        for block in _sx.select(self.soup, ".wd-jnl-art-author-affiliations, .wd-jnl-art-author-notes"):
             text = block.get_text(" ", strip=True)
             match = re.search(
                 r"(?:^|\s)(\d+)\s+Author to whom any correspondence should be addressed",
@@ -166,7 +165,7 @@ class IOP(PublisherParser):
         splits on it (#2146 disputes).
         """
         noted = set()
-        for name_tag in self.soup.select(".author-list__name"):
+        for name_tag in _sx.select(self.soup, ".author-list__name"):
             for sibling in name_tag.next_siblings:
                 if not isinstance(sibling, Tag):
                     continue
@@ -204,7 +203,7 @@ class IOP(PublisherParser):
     def _real_mailto_tags(self):
         return [
             tag
-            for tag in self.soup.select('a[href^="mailto:"]')
+            for tag in _sx.select(self.soup, 'a[href^="mailto:"]')
             if "@" in tag.get("href", "") and not tag.get("href", "").startswith("mailto:?")
         ]
 
@@ -212,10 +211,10 @@ class IOP(PublisherParser):
         if abstract := self.parse_abstract_meta_tags():
             return abstract
 
-        for abstract_tag in self.soup.select('.wd-jnl-art-abstract'):
+        for abstract_tag in _sx.select(self.soup, '.wd-jnl-art-abstract'):
             paragraphs = [
                 p.get_text(' ', strip=True)
-                for p in abstract_tag.find_all('p')
+                for p in _sx.find_all(abstract_tag, 'p')
                 if p.get_text(' ', strip=True)
             ]
             abstract = ' '.join(paragraphs).strip()

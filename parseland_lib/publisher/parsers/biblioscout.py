@@ -10,6 +10,7 @@ read; no page marks a corresponding author or prints acknowledgments or funding.
 Not claimed: elibrary.verlagoesterreich.at's older record pages, stored under the same DOIs (no canonical link, a
 Bootstrap 3 "article_tabs" layout), which the generic parser reads as before.
 """
+from parseland_lib import soup_index as _sx
 import re
 
 from parseland_lib.publisher.parsers.generic import GenericPublisherParser
@@ -33,10 +34,10 @@ class BiblioScout(PublisherParser):
         # parser's claim runs on every page): the canonical link, looked up in <head> only.
         claim = self.__dict__.get("_claim")
         if claim is None:
-            head = self.soup.head
-            link = head.find("link", rel="canonical") if head is not None else None
+            head = _sx.child(self.soup, "head")
+            link = _sx.find(head, "link", rel="canonical") if head is not None else None
             claim = bool(link is not None and _SITE in (link.get("href") or "")
-                         and self.soup.find("div", class_="block--product") is not None)
+                         and _sx.find(self.soup, "div", class_="block--product") is not None)
             self._claim = claim
         return claim
 
@@ -44,17 +45,17 @@ class BiblioScout(PublisherParser):
         return self.is_publisher_specific_parser()
 
     def _dc_creators(self):
-        scope = self.soup.head or self.soup
+        scope = _sx.child(self.soup, "head") or self.soup
         names = []
-        for tag in scope.find_all("meta", attrs={"name": "DC.creator"}):
+        for tag in _sx.find_all(scope, "meta", attrs={"name": "DC.creator"}):
             name = _clean(tag.get("content"))
             if name and name not in names:
                 names.append(name)
         return [{"name": name, "affiliations": [], "is_corresponding": None} for name in names]
 
     def _references(self):
-        block = self.soup.find(id="references")
-        items = block.select("ul.u-list--references > li") if block is not None else []
+        block = _sx.find(self.soup, id="references")
+        items = _sx.select(block, "ul.u-list--references > li") if block is not None else []
         refs, numbers = [], []
         for item in items:
             text = _clean(item.get_text())
@@ -62,7 +63,7 @@ class BiblioScout(PublisherParser):
             numbers.append(int(number.group(1)) if number else None)
             raw = text[number.end():] if number else text
             doi = None
-            for link in item.find_all("a", href=True):
+            for link in _sx.find_all(item, "a", href=True):
                 if "doi.org/" in link["href"] and (found := _DOI.search(link["href"])):
                     doi = found.group(0)
                     break
@@ -71,7 +72,7 @@ class BiblioScout(PublisherParser):
             return None, False
         # whole: entries numbered 1..n with no gap, and no pager, summary or "show more" in the list's block
         whole = (numbers == list(range(1, len(refs) + 1))
-                 and not block.select(".pagination, .summary, .load-more, .show-more")
+                 and not _sx.select(block, ".pagination, .summary, .load-more, .show-more")
                  and not _MORE.search(block.get_text(" ")))
         return refs, whole
 

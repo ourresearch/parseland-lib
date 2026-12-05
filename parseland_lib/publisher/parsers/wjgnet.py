@@ -14,6 +14,7 @@ abstract and funding sentence from the English one when it has them (the rubric'
 The reference list is one div.article-ref per entry: its number in the first cell, the citation in the second cell's
 plain spans, then bracketed link spans ([PubMed] [DOI] ...), the DOI in a[pub-id-type=doi].
 """
+from parseland_lib import soup_index as _sx
 import re
 
 from parseland_lib.publisher.parsers.parser import PublisherParser
@@ -35,11 +36,11 @@ def _is_baishideng(soup):
     """The page's dc.publisher tag names Baishideng: the cheap claim. Every parser's claim runs on every DOI page
     (#2239: under 0.5 ms a page it does not claim), so <head> is reached through direct children only and only its
     direct children are searched."""
-    html = soup.find("html", recursive=False)
+    html = _sx.find(soup, "html", recursive=False)
     head = (html or soup).find("head", recursive=False)
     if head is None:
         return False
-    tag = head.find("meta", attrs={"name": "dc.publisher"}, recursive=False)
+    tag = _sx.find(head, "meta", attrs={"name": "dc.publisher"}, recursive=False)
     return tag is not None and "baishideng" in (tag.get("content") or "").lower()
 
 
@@ -55,8 +56,8 @@ def _names(text):
 def _labelled(block):
     """(label, text after the label) for each <div><b>Label</b>: text</div> note directly under `block`."""
     notes = []
-    for div in block.find_all("div", recursive=False) if block is not None else []:
-        b = div.find("b")
+    for div in _sx.find_all(block, "div", recursive=False) if block is not None else []:
+        b = _sx.find(div, "b")
         if b is None:
             continue
         label = squash(b.get_text(" ")).rstrip(":：").strip()
@@ -89,10 +90,10 @@ class Wjgnet(PublisherParser):
                 [r["position"] for r in references] == list(range(1, len(references) + 1))}
 
     def _byline(self):
-        tag = self.soup.find(id="dpauthors")
+        tag = _sx.find(self.soup, id="dpauthors")
         if tag is None:
             return []
-        links = tag.select("a.author-name-link")
+        links = _sx.select(tag, "a.author-name-link")
         if links:
             return [n for n in (squash(a.get("data-name") or a.get_text(" ")) for a in links) if n]
         return _names(tag.get_text(" "))
@@ -103,9 +104,9 @@ class Wjgnet(PublisherParser):
         return hits[0] if len(hits) == 1 else None
 
     def _add_affiliations(self, authors):
-        block = self.soup.find(id="dpaff")
-        for div in block.find_all("div", recursive=False) if block is not None else []:
-            b = div.find("b")
+        block = _sx.find(self.soup, id="dpaff")
+        for div in _sx.find_all(block, "div", recursive=False) if block is not None else []:
+            b = _sx.find(div, "b")
             if b is None:
                 continue
             text = squash("".join(s if isinstance(s, str) else s.get_text("") for s in b.next_siblings)
@@ -118,7 +119,7 @@ class Wjgnet(PublisherParser):
 
     def _mark_corresponding(self, authors):
         names = []
-        for label, text in _labelled(self.soup.find(id="dpfn")):
+        for label, text in _labelled(_sx.find(self.soup, id="dpfn")):
             if _CO_CORRESPONDING.match(label):
                 names += _names(text)
             elif _CORRESPONDING.match(label):
@@ -130,32 +131,32 @@ class Wjgnet(PublisherParser):
 
     def _abstract(self):
         for block_id in ("dpabstracten", "dpabstract"):
-            block = self.soup.find(id=block_id)
-            first = block.find("div", recursive=False) if block is not None else None
+            block = _sx.find(self.soup, id=block_id)
+            first = _sx.find(block, "div", recursive=False) if block is not None else None
             if first is None:
                 continue
-            paragraphs = [_text(p) for p in first.find_all("p")] or [_text(first)]
+            paragraphs = [_text(p) for p in _sx.find_all(first, "p")] or [_text(first)]
             if text := "\n".join(p for p in paragraphs if p):
                 return text
         return None
 
     def _funding(self):
         notes = [(label, text) for label, text in
-                 _labelled(self.soup.find(id="dpfnen")) + _labelled(self.soup.find(id="dpfn")) if text]
+                 _labelled(_sx.find(self.soup, id="dpfnen")) + _labelled(_sx.find(self.soup, id="dpfn")) if text]
         return (next((text for label, text in notes if _FUNDING.match(label)), None)
                 or next((text for label, text in notes if label == _FUNDING_ZH), None))
 
     def _acknowledgments(self):
         paragraphs = []
-        for title in self.soup.find_all("div", id=_SECTION_TITLE_ID):
+        for title in _sx.find_all(self.soup, "div", id=_SECTION_TITLE_ID):
             if _ACK_TITLE.match(_text(title)):
-                paragraphs += [_text(p) for p in title.parent.find_all("p", recursive=False)]
+                paragraphs += [_text(p) for p in _sx.find_all(title.parent, "p", recursive=False)]
         return "\n".join(p for p in paragraphs if p) or None
 
     def _references(self):
         references = []
-        for entry in self.soup.find_all("div", class_="article-ref"):
-            cells = entry.find_all("td")
+        for entry in _sx.find_all(self.soup, "div", class_="article-ref"):
+            cells = _sx.find_all(entry, "td")
             if len(cells) < 2:
                 continue
             number = re.match(r"\s*(\d+)", cells[0].get_text())

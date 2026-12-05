@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 from parseland_lib.repository.parsers.parser import RepositoryParser
 
 
@@ -5,7 +6,7 @@ class EconPapers(RepositoryParser):
     parser_name = "EconPapers"
 
     def is_correct_parser(self):
-        canonical_link = self.soup.find("link", {"rel": "canonical"})
+        canonical_link = _sx.find(self.soup, "link", {"rel": "canonical"})
         return (
             canonical_link
             and canonical_link.get("href")
@@ -13,10 +14,10 @@ class EconPapers(RepositoryParser):
         )
 
     def authors_found(self):
-        return self.soup.find("meta", {"name": "citation_publication_date"})
+        return _sx.find(self.soup, "meta", {"name": "citation_publication_date"})
 
     def parse(self):
-        if pub_date_tag := self.soup.find(
+        if pub_date_tag := _sx.find(self.soup, 
             "meta", {"name": "citation_publication_date"}
         ):
             if pub_date_content := pub_date_tag.get("content"):

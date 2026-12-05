@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 from parseland_lib.elements import AuthorAffiliations
 from parseland_lib.publisher.parsers.parser import PublisherParser
 
@@ -9,22 +10,22 @@ class PLOS(PublisherParser):
         return self.domain_in_meta_og_url("plos.org")
 
     def authors_found(self):
-        return self.soup.find("div", class_="title-authors")
+        return _sx.find(self.soup, "div", class_="title-authors")
 
     def parse(self):
         results = []
-        author_soup = self.soup.find("div", class_="title-authors")
-        authors = author_soup.findAll("li")
+        author_soup = _sx.find(self.soup, "div", class_="title-authors")
+        authors = _sx.find_all(author_soup, "li")
         for author in authors:
-            name = author.find("a", class_="author-name")
+            name = _sx.find(author, "a", class_="author-name")
             if not name:
                 continue
             name = name.text.replace(",", "").strip()
 
-            is_corresponding = True if author.find("span", class_="email") else False
+            is_corresponding = True if _sx.find(author, "span", class_="email") else False
 
             affiliations = []
-            affiliation_soup = author.findAll("p")
+            affiliation_soup = _sx.find_all(author, "p")
             if affiliation_soup:
                 for aff_raw in affiliation_soup:
                     if aff_raw.span and aff_raw.span.text.lower().startswith(

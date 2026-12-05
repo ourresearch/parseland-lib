@@ -17,6 +17,7 @@ The page state (__NUXT_DATA__) flags the corresponding author too (isCorrespondi
 gets the highlight but no mail icon, and the flag is the page's statement for them (label-v1: embedded page state
 counts). Issue listings and error shells (no "Author Information" panel) are not read.
 """
+from parseland_lib import soup_index as _sx
 import html
 import json
 import re
@@ -44,7 +45,7 @@ def _label_key(label):
 
 def _own_text(span):
     """The name in a byline span: its own text, without the <sup> numbers or Vue's empty comments."""
-    return squash("".join(s for s in span.find_all(string=True, recursive=False) if not isinstance(s, Comment)))
+    return squash("".join(s for s in _sx.find_all(span, string=True, recursive=False) if not isinstance(s, Comment)))
 
 
 class Galenos(PublisherParser):
@@ -52,10 +53,12 @@ class Galenos(PublisherParser):
     prefer_publisher_authors_over_generic = True
 
     def is_publisher_specific_parser(self):
+        if getattr(self, "_claim", None) is None and _sx.values_absent(self.soup, ("content", CDN), ("href", CDN)):
+            self._claim = False  # (no value can hold the asset host)
         if getattr(self, "_claim", None) is None:
-            head = self.soup.head or self.soup
-            on_cdn = any(CDN in (t.get("content") or t.get("href") or "") for t in head.find_all(["meta", "link"]))
-            self._claim = on_cdn and self.soup.find(string=FOOTER) is not None
+            head = _sx.child(self.soup, "head") or self.soup
+            on_cdn = any(CDN in (t.get("content") or t.get("href") or "") for t in _sx.find_all(head, ["meta", "link"]))
+            self._claim = on_cdn and _sx.find(self.soup, string=FOOTER) is not None
         return self._claim
 
     def authors_found(self):
@@ -76,11 +79,12 @@ class Galenos(PublisherParser):
                "references": None, "references_complete": False}
         if not self.is_publisher_specific_parser():
             return out
-        button = self.soup.find(lambda t: t.name == "button" and squash(t.get_text()) == "Author Information")
+        found = lambda t: t.name == "button" and squash(t.get_text()) == "Author Information"  # noqa: E731
+        button = _sx.find_where(self.soup, {"button"}.__contains__, found, found)
         if button is None:
             return out  # an issue listing or an error shell: no article header
         out["authors"] = self._authors(button)
-        article = self.soup.select_one("div.article")
+        article = _sx.select_one(self.soup, "div.article")
         if article is not None:
             out["abstract"] = self._abstract(article)
             out.update(self._back_matter(article))
@@ -102,7 +106,7 @@ class Galenos(PublisherParser):
             name = _own_text(span)
             if not name:
                 continue
-            numbers = NUMBER.findall(" ".join(s.get_text() for s in span.find_all("sup")))
+            numbers = NUMBER.findall(" ".join(s.get_text() for s in _sx.find_all(span, "sup")))
             authors.append({"name": name, "numbers": numbers,
                             "is_corresponding": self._mail_icon(span) or name.casefold() in flagged})
         numbered = any(a["numbers"] for a in authors)
@@ -122,11 +126,11 @@ class Galenos(PublisherParser):
     def _mail_icon(span):
         icon = span.find_next_sibling("span")
         return bool(icon is not None and "ms-1" in icon.get("class", []) and (
-            icon.find("svg") is not None or icon.find(class_=re.compile("mail")) is not None))
+            _sx.find(icon, "svg") is not None or _sx.find(icon, class_=re.compile("mail")) is not None))
 
     def _flagged_names(self):
         """Names the page state flags isCorrespondingAuthor (devalue: every value is an index into the array)."""
-        script = self.soup.find("script", id="__NUXT_DATA__")
+        script = _sx.find(self.soup, "script", id="__NUXT_DATA__")
         if script is None:
             return set()
         try:
@@ -150,10 +154,10 @@ class Galenos(PublisherParser):
         if panel is None:
             return []
         affs = []
-        for item in panel.select("div.mb-1"):
-            label = item.select_one("span.font-semibold")
+        for item in _sx.select(panel, "div.mb-1"):
+            label = _sx.select_one(item, "span.font-semibold")
             number = NUMBER.search(label.get_text()) if label is not None else None
-            parts = [s for s in item.find_all(string=True) if not isinstance(s, Comment)
+            parts = [s for s in _sx.find_all(item, string=True) if not isinstance(s, Comment)
                      and (label is None or s.parent is not label)]
             text = squash(html.unescape(" ".join(parts)))  # some journals double-escape "&" in this panel
             affs.append((number.group(0) if number else str(len(affs) + 1), text))
@@ -163,13 +167,13 @@ class Galenos(PublisherParser):
 
     @staticmethod
     def _abstract(article):
-        section = article.find(id="abstract")
+        section = _sx.find(article, id="abstract")
         if section is None:
             return None
         paragraphs, label = [], None
-        for p in section.find_all("p"):
+        for p in _sx.find_all(section, "p"):
             text = squash(p.get_text())
-            first = p.find(True)
+            first = _sx.find(p, True)
             if not text or (first is not None and "font-semibold" in first.get("class", [])
                             and squash(first.get_text()).lower().startswith("keywords")):
                 continue  # the older skin prints "Keywords:" as a paragraph
@@ -187,26 +191,26 @@ class Galenos(PublisherParser):
     @staticmethod
     def _back_matter(article):
         found = {}
-        for block in article.select("div.py-2"):
-            heading = block.find("h3")
+        for block in _sx.select(article, "div.py-2"):
+            heading = _sx.find(block, "h3")
             if heading is not None and (key := _label_key(heading.get_text())) and key not in found:
                 body = heading.find_next_sibling("div")
                 lines = []
-                for item in (body.find_all("div", recursive=False) if body is not None else []):
+                for item in (_sx.find_all(body, "div", recursive=False) if body is not None else []):
                     text = squash(item.get_text())
-                    strong = item.find("strong")
+                    strong = _sx.find(item, "strong")
                     if text and not (strong is not None and squash(strong.get_text()) == text):
                         lines.append(text)  # not a lone label ("Footnotes", "DISCLOSURES") closing the block
                 if lines:
                     found[key] = "\n".join(lines)
-            for item in block.find_all("div"):
-                strong = item.find(True)
+            for item in _sx.find_all(block, "div"):
+                strong = _sx.find(item, True)
                 if strong is None or strong.name != "strong" or not squash(item.get_text()).startswith(
                         squash(strong.get_text())):
                     continue  # a label opens the item: "<strong>Financial Disclosure:</strong> The authors ..."
                 if not (key := _label_key(strong.get_text())) or key in found:
                     continue
-                rest = [s for s in item.find_all(string=True) if not isinstance(s, Comment)
+                rest = [s for s in _sx.find_all(item, string=True) if not isinstance(s, Comment)
                         and not any(p is strong for p in s.parents)]
                 if text := squash("".join(rest)):
                     found[key] = text
@@ -218,25 +222,25 @@ class Galenos(PublisherParser):
     def _references(article):
         # imported here: back_matter imports the parsers package, which imports this module
         from parseland_lib.back_matter import _clean_doi, _pick_doi, _printed_doi
-        section = article.find(id="references")
+        section = _sx.find(article, id="references")
         if section is None:
             return None, False
         refs, numbers = [], []
-        for num in section.select("span.refnum"):
+        for num in _sx.select(section, "span.refnum"):
             entry = num.find_next_sibling("div")
             if entry is None:
                 continue
-            text_div = entry.find("div", class_="break-words") or entry
+            text_div = _sx.find(entry, "div", class_="break-words") or entry
             raw = squash(text_div.get_text())
             if not raw:
                 continue
-            link = entry.find("a", href=re.compile(r"doi\.org/10\."))
+            link = _sx.find(entry, "a", href=re.compile(r"doi\.org/10\."))
             doi = _pick_doi(_clean_doi(link["href"]) if link is not None else None, _printed_doi(raw))
             numbers.append(squash(num.get_text()))
             refs.append({"position": len(refs) + 1, "raw": raw, "doi": doi})
         if not refs:
             return None, False
         whole = (numbers == [str(i) for i in range(1, len(refs) + 1)]
-                 and len(refs) == len(section.select("span.refnum"))
+                 and len(refs) == len(_sx.select(section, "span.refnum"))
                  and not MORE.search(section.get_text(" ")))
         return refs, whole

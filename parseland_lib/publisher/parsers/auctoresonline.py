@@ -15,6 +15,7 @@ Parseland read nothing from them. Everything is in the markup:
   View at Google Scholar" links;
 - acknowledgments and funding: an ``h4`` section, or a bold label paragraph ("Funding: ...") in the back matter.
 """
+from parseland_lib import soup_index as _sx
 import copy
 import re
 from urllib.parse import urlsplit
@@ -51,17 +52,35 @@ def _clean(text):
 def _head_urls(soup):
     """og:url and the canonical link, read from <head>'s direct children only. Every parser's claim runs on every DOI
     page (#2239: under 0.5 ms a page it does not claim), so nothing here walks the whole tree."""
-    html = soup.find("html", recursive=False)
+    html = _sx.find(soup, "html", recursive=False)
     head = (html or soup).find("head", recursive=False)
     if head is None:
         return []
     urls = []
-    for tag in head.find_all(("meta", "link"), recursive=False):
+    for tag in _sx.find_all(head, ("meta", "link"), recursive=False):
         if tag.name == "meta" and "og:url" in (tag.get("property"), tag.get("name")):
             urls.append(tag.get("content") or "")
         elif tag.name == "link" and "canonical" in (tag.get("rel") or []):
             urls.append(tag.get("href") or "")
     return urls
+
+
+def _surely_elsewhere(soup):
+    """True only when neither address _head_urls() reads can be on the site: none holds "auctoresonline." (the host
+    is lower-cased whole: a host of DOMAINS is in it A-Z and a-z alike, no other letter lower-cases to one of those),
+    unless urlsplit() took a tab or a line break out of it."""
+    if not _sx.values_absent(soup, ("href", "auctoresonline."), ("content", "auctoresonline.")):
+        return False
+    for key in ("href", "content"):
+        for space in ("\t", "\r", "\n"):
+            holders = _sx.value_holders(soup, key, space)
+            if holders is None:
+                return False
+            for tag in holders:
+                if tag.name == "meta" and "og:url" in (tag.get("property"), tag.get("name")) or \
+                        tag.name == "link" and "canonical" in (tag.get("rel") or []):
+                    return False
+    return True
 
 
 def _on_site(url):
@@ -83,11 +102,11 @@ class Auctores(PublisherParser):
         # Claimed by the host of og:url or the canonical link. Some article pages point both at the home page
         # ("https://www.auctoresonline.org/"); the host still holds, and authors_found() then needs the byline.
         if self._claimed is None:
-            self._claimed = any(_on_site(url) for url in _head_urls(self.soup))
+            self._claimed = not _surely_elsewhere(self.soup) and any(_on_site(url) for url in _head_urls(self.soup))
         return self._claimed
 
     def _byline(self):
-        return self.soup.select("div.article-details div.u-list > ul > li")
+        return _sx.select(self.soup, "div.article-details div.u-list > ul > li")
 
     def authors_found(self):
         return self.is_publisher_specific_parser() and bool(self._byline())
@@ -96,9 +115,9 @@ class Auctores(PublisherParser):
     @staticmethod
     def _name_and_marks(li):
         """(name, affiliation numbers, starred) for one byline item."""
-        parts = [s for s in li.find_all(string=True) if s.find_parent(["sup", "a"]) is None]
+        parts = [s for s in _sx.find_all(li, string=True) if s.find_parent(["sup", "a"]) is None]
         raw = _clean(" ".join(parts))
-        marks = " ".join(sup.get_text("", strip=True) for sup in li.find_all("sup"))
+        marks = " ".join(sup.get_text("", strip=True) for sup in _sx.find_all(li, "sup"))
         starred = "*" in marks or raw.endswith("*")
         name = raw.strip(" ,;*").strip()
         numbers = re.findall(r"\d+", marks)
@@ -106,7 +125,7 @@ class Auctores(PublisherParser):
 
     def _affiliation_lines(self):
         lines = []
-        for p in self.soup.select("div.article-details div.u-list > p"):
+        for p in _sx.select(self.soup, "div.article-details div.u-list > p"):
             line = []
             for node in p.descendants:
                 if isinstance(node, Tag) and node.name == "br":
@@ -115,10 +134,10 @@ class Auctores(PublisherParser):
                 elif isinstance(node, NavigableString):
                     line.append(str(node))
             lines.append(_clean("".join(line)))
-        for li in self.soup.select("div.article-details div.dpt-list > ul > li"):
-            sup = li.find("sup")
+        for li in _sx.select(self.soup, "div.article-details div.dpt-list > ul > li"):
+            sup = _sx.find(li, "sup")
             number = ",".join(re.findall(r"\d+", sup.get_text())) if sup else ""
-            text = _clean(" ".join(s for s in li.find_all(string=True) if s.find_parent("sup") is None))
+            text = _clean(" ".join(s for s in _sx.find_all(li, string=True) if s.find_parent("sup") is None))
             if len(re.sub(r"[\W\d_]", "", text)) < 4:  # "SE": too short to name a place
                 continue
             lines.append(f"{number} {text}".strip())
@@ -126,7 +145,7 @@ class Auctores(PublisherParser):
 
     def _corresponding_name(self):
         """The name the "*Corresponding Author:" note gives, or None when the page has no such note."""
-        for p in self.soup.select("div.article-details div.copyrights p"):
+        for p in _sx.select(self.soup, "div.article-details div.copyrights p"):
             text = _clean(p.get_text(" "))
             if _CORR_NOTE.match(text):
                 rest = _CORR_NOTE.sub("", text)
@@ -164,10 +183,10 @@ class Auctores(PublisherParser):
 
     # ---- abstract
     def parse_abstract(self):
-        block = self.soup.find("div", class_="parent-cls", attrs={"data-for": re.compile(r"^abstract", re.I)})
+        block = _sx.find(self.soup, "div", class_="parent-cls", attrs={"data-for": re.compile(r"^abstract", re.I)})
         if block is None:
             return None
-        paras = [_clean(p.get_text()) for p in block.find_all("p")]
+        paras = [_clean(p.get_text()) for p in _sx.find_all(block, "p")]
         paras = [p for p in paras if p]
         text = "\n".join(paras) if paras else _clean(block.get_text(" "))
         text = re.sub(r"^abstract\s*[:.]?\s*", "", text, flags=re.I)
@@ -175,15 +194,15 @@ class Auctores(PublisherParser):
 
     # ---- references
     def parse_references(self):
-        heading = self.soup.find("h4", id="references")
+        heading = _sx.find(self.soup, "h4", id="references")
         container = heading.find_next_sibling("div", class_="ref-links") if heading else None
         if container is None:
             return None, False
-        lists = container.find_all("ol")
+        lists = _sx.find_all(container, "ol")
         entries, empty = [], 0
-        for li in container.select("ol > li"):
+        for li in _sx.select(container, "ol > li"):
             item = copy.copy(li)
-            for links in item.select("span.reflinks"):
+            for links in _sx.select(item, "span.reflinks"):
                 links.decompose()
             raw = _clean(item.get_text(" "))
             if len(re.sub(r"\W", "", raw)) < 5:  # "." or nothing: the template's empty placeholder
@@ -193,7 +212,7 @@ class Auctores(PublisherParser):
             if m := _DOI.search(raw):
                 doi = m.group(1)
             else:
-                for a in li.find_all("a", href=True):
+                for a in _sx.find_all(li, "a", href=True):
                     if m := re.search(r"doi\.org/(10\.\d{4,9}/\S+)", a["href"]):
                         doi = m.group(1)
                         break
@@ -205,7 +224,7 @@ class Auctores(PublisherParser):
         references = [{"position": i, "raw": raw, "doi": doi} for i, (_, raw, doi) in enumerate(entries, 1)]
         ids = [i for i, _, _ in entries]
         ids_run = all(i == f"R{n}" for n, i in enumerate(ids))
-        outside = any(s.strip() for s in container.find_all(string=True) if s.find_parent("li") is None)
+        outside = any(s.strip() for s in _sx.find_all(container, string=True) if s.find_parent("li") is None)
         start = lists[0].get("start") if lists else None
         complete = (len(lists) == 1 and (start is None or str(start).strip() in ("", "0", "1")) and not empty
                     and ids_run and not outside and not _MORE.search(container.get_text(" ")))
@@ -228,13 +247,13 @@ class Auctores(PublisherParser):
     def _back_matter_blocks(self):
         """(label, [paragraph texts]) for every h4 section and every bold-labelled paragraph run in the article."""
         blocks = []
-        for heading in self.soup.select("div.article-desc h4.article-det-header"):
+        for heading in _sx.select(self.soup, "div.article-desc h4.article-det-header"):
             body = heading.find_next_sibling()
             if not (isinstance(body, Tag) and "parent-cls" in (body.get("class") or [])):
                 continue
             current = (heading.get_text(" "), [])
             blocks.append(current)
-            for p in body.find_all("p"):
+            for p in _sx.find_all(body, "p"):
                 label, rest = self._bold_label(p)
                 if label is not None and rest:
                     blocks.append((label, [rest]))

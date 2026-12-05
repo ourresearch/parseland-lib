@@ -12,6 +12,7 @@ of it: the correspondence note matched on whole names, accents folded; one <aff>
 <target> marks split into them, departments before a shared institution given its institution and address; the claim
 on the word AME ("Notre Dame Press" is not AME); the soup left as it was for the parsers that read it after this one.
 """
+from parseland_lib import soup_index as _sx
 import copy
 import re
 import unicodedata
@@ -65,7 +66,7 @@ def _is_ame_page(soup):
     children and searched alone; nothing walks the whole tree until this passes. SciEngine and elpub pages print a
     <p class="authors"> byline too. Only <head>'s own children are read: 0.01 ms a page against find_all's 0.08, and
     the same answer on 300 other sites' pages and 101 AME pages (#2338, 17 Nov)."""
-    html = soup.find("html", recursive=False)
+    html = _sx.find(soup, "html", recursive=False)
     head = (html or soup).find("head", recursive=False)
     if head is None:
         return False
@@ -95,7 +96,7 @@ def _target_affs(aff):
         if isinstance(node, Tag):
             if part[2] is None and node.name == "institution" and node.get("content-type") != "dept":
                 part[2] = ""
-            part[3] = part[3] or node.name in _ADDRESS or node.find(_ADDRESS) is not None
+            part[3] = part[3] or node.name in _ADDRESS or _sx.find(node, _ADDRESS) is not None
         part[1] += text
         if part[2] is not None:
             part[2] += text
@@ -140,21 +141,21 @@ class AMEPublishing(PublisherParser):
     parser_name = "ame_publishing"
 
     def is_publisher_specific_parser(self):
-        tag = self.soup.select_one('meta[name="citation_publisher"]')
+        tag = _sx.select_one(self.soup, 'meta[name="citation_publisher"]')
         return bool(tag is not None and _PUBLISHER.search(tag.get("content") or ""))
 
     def authors_found(self):
-        return _is_ame_page(self.soup) and bool(self.soup.select('p.authors'))
+        return _is_ame_page(self.soup) and bool(_sx.select(self.soup, 'p.authors'))
 
     def parse_affs(self):
         affs = []
-        aff_tags = self.soup.select('p.affiliation aff')
+        aff_tags = _sx.select(self.soup, 'p.affiliation aff')
         for aff_tag in aff_tags:
-            if aff_tag.find("target") is not None:
+            if _sx.find(aff_tag, "target") is not None:
                 affs += _target_affs(aff_tag)
                 continue
             aff_tag = copy.copy(aff_tag)  # other parsers read this soup after this one (#2338)
-            sup = aff_tag.select_one('sup')
+            sup = _sx.select_one(aff_tag, 'sup')
             aff_id = None
             if sup:
                 aff_id = m.group() if (m := _NUMBER.search(sup.text)) else sup.text.strip()
@@ -174,7 +175,7 @@ class AMEPublishing(PublisherParser):
         one affiliation labels no one ("A, B, C"): its names share one text node (oxjob #2289). A suffix after a comma
         ("Jr.") stays with its name, and an HTML comment is no name (#2338)."""
         authors = []
-        authors_tag = self.soup.select_one('p.authors')
+        authors_tag = _sx.select_one(self.soup, 'p.authors')
         for author_tag in authors_tag.children:
             if not isinstance(author_tag, NavigableString) or isinstance(author_tag, Comment):
                 continue
@@ -198,7 +199,7 @@ class AMEPublishing(PublisherParser):
     def _mark_corresponding(self, authors):
         """The authors the "Correspondence to:" note names: whole names, accents and case folded ("Li Li" is not in
         "Beili Lin") (#2338)."""
-        notes = [_fold(tag.get_text(" ")) for tag in self.soup.select("div[class*=corr] [id*=cor]")]
+        notes = [_fold(tag.get_text(" ")) for tag in _sx.select(self.soup, "div[class*=corr] [id*=cor]")]
         for author in authors:
             name = _fold(author.name.split(",")[0])  # without a joined suffix: the note prints "John Smith Jr., MD"
             if name and any(re.search(r"(?<!\w)" + re.escape(name) + r"(?!\w)", note) for note in notes):
@@ -207,10 +208,10 @@ class AMEPublishing(PublisherParser):
     def parse_abstract(self):
         """div#abstract's text without an "Abstract:" label. Paragraphs printed back to back, with nothing between
         them, are kept apart by a line break ("...patients.</p><p>Methods: ..." ran together) (#2338)."""
-        if abs_tag := self.soup.select_one('#abstract'):
-            if any(isinstance(block.next_sibling, Tag) for block in abs_tag.find_all(_BLOCKS)):
+        if abs_tag := _sx.select_one(self.soup, '#abstract'):
+            if any(isinstance(block.next_sibling, Tag) for block in _sx.find_all(abs_tag, _BLOCKS)):
                 abs_tag = copy.copy(abs_tag)  # other parsers read this soup after this one
-                for block in abs_tag.find_all(_BLOCKS):
+                for block in _sx.find_all(abs_tag, _BLOCKS):
                     if isinstance(block.next_sibling, Tag):
                         block.insert_after("\n")
             return _ABSTRACT_LABEL.sub("", abs_tag.text.strip())
@@ -220,27 +221,27 @@ class AMEPublishing(PublisherParser):
         when it is the page's only such list, starts at 1, and its entry ids run B1..Bn with no gap."""
         # imported here: back_matter and parse import this package, so a module-level import is circular
         from parseland_lib.back_matter import _entry_doi, _numbering_whole
-        heading = self.soup.find("h2", id="references")
+        heading = _sx.find(self.soup, "h2", id="references")
         ol = heading.find_next_sibling(["ol", "h2"]) if heading else None
         if ol is None or ol.name != "ol" or "ref-item" not in (ol.get("class") or []):
             return [], False
         refs, labels = [], []
-        for li in ol.find_all("li", recursive=False):
+        for li in _sx.find_all(ol, "li", recursive=False):
             raw = _BUTTONS.sub("", squash(li.get_text()))
             if not raw:
                 continue
             labels.append(m.group(1) if (m := _ENTRY_ID.match(li.get("id") or "")) else "")
             refs.append({"position": len(refs) + 1, "raw": raw, "doi": _entry_doi(li, raw)})
         complete = bool(refs) and all(labels) and _numbering_whole(labels) and \
-            int(ol.get("start") or 1) <= 1 and len(self.soup.select("ol.ref-item")) == 1
+            int(ol.get("start") or 1) <= 1 and len(_sx.select(self.soup, "ol.ref-item")) == 1
         return refs, complete
 
     def parse_acknowledgments_and_funding(self):
         """(acknowledgments, funding_statement). The funding statement is a run-in "<em>Funding:</em>" paragraph, under
         the Acknowledgments heading or in the Footnote section; the acknowledgments are the other paragraphs under
         that heading."""
-        ack_heading = self.soup.find("h2", id=["acknowledgments", "acknowledgements"])
-        footnote = self.soup.find("h2", id="Footnote")
+        ack_heading = _sx.find(self.soup, "h2", id=["acknowledgments", "acknowledgements"])
+        footnote = _sx.find(self.soup, "h2", id="Footnote")
         ack, funding = [], None
         for p in _section_paragraphs(ack_heading) if ack_heading else []:
             if (text := _labelled_funding(p)) is not None:

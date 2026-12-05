@@ -18,10 +18,11 @@ corresponding author in one of three ways:
 A mark on every one of two or more authors marks no one. parse_page reads the marks before the parsers run and fills
 the flag only when the winning parser marked no one.
 """
+from parseland_lib import soup_index as _sx
 import re
 
 from parseland_lib.publisher.parsers.literatum import _NOTE_LABEL, _author_in_head, _surname_tokens
-from parseland_lib.publisher.parsers.utils import _fold_name, raw_has, same_person, squash
+from parseland_lib.publisher.parsers.utils import _fold_name, raw_has, raw_has_any, same_person, squash
 
 # Markers HighWire's page builder leaves in the page (as #2214's template census detects it). Not the HW.* meta tags:
 # Founder's Chinese journal cloud writes those too.
@@ -32,7 +33,7 @@ _EMAIL = re.compile(r"([\w.+-]+)\s*(?:\{at\}|\[at\]|\(at\)|@)\s*[\w-]+(?:\.[\w-]
 
 
 def is_highwire_page(content):
-    return any(raw_has(content, m) for m in _HIGHWIRE_MARKERS)
+    return raw_has_any(content, _HIGHWIRE_MARKERS, ("highwire", "hw-"))
 
 
 def highwire_corresponding_marks(soup, raw):
@@ -42,12 +43,12 @@ def highwire_corresponding_marks(soup, raw):
     "printed": those of them whose address the page also prints}.
     raw is the page's bytes: each scan of the tree runs only when its marker is on the page."""
     byline = []
-    for item in soup.select("ol.contributor-list > li") if raw_has(raw, "xref-corresp") else []:
-        name = item.select_one("span.name") if item.select_one("a.xref-corresp") else None
+    for item in _sx.select(soup, "ol.contributor-list > li") if raw_has(raw, "xref-corresp") else []:
+        name = _sx.select_one(item, "span.name") if _sx.select_one(item, "a.xref-corresp") else None
         if name and (name := squash(name.get_text(" ", strip=True))) and name not in byline:
             byline.append(name)
     heads, emails = [], []
-    for note in soup.select("li.corresp, li.fn-corresp") if raw_has(raw, "corresp") else []:
+    for note in _sx.select(soup, "li.corresp, li.fn-corresp") if raw_has(raw, "corresp") else []:
         text = squash(note.get_text(" ", strip=True))
         if "corresp" in note["class"] and (m := _NOTE_LABEL.match(text)):
             head = text[m.end():m.end() + 160]
@@ -57,7 +58,7 @@ def highwire_corresponding_marks(soup, raw):
             if local.lower() not in emails:
                 emails.append(local.lower())
     emailed, printed, current = [], [], None
-    metas = soup.find_all("meta", attrs={"name": ["citation_author", "citation_author_email"]}) if raw_has(
+    metas = _sx.find_all(soup, "meta", attrs={"name": ["citation_author", "citation_author_email"]}) if raw_has(
         raw, "citation_author_email") else []
     tagged = [(tag.get("content") or "").strip() for tag in metas if tag.get("name") == "citation_author_email"]
     for tag in metas:

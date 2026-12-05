@@ -11,6 +11,7 @@ byline's corresponding mark. The pages show no affiliations, acknowledgments, fu
 SISSA Medialab's journals (JCOM on jcom.sissa.it, Drupal) share the citation_publisher tag but not PoS's
 dcterms.identifier, and are not claimed.
 """
+from parseland_lib import soup_index as _sx
 from parseland_lib.publisher.parsers.generic import GenericPublisherParser
 from parseland_lib.publisher.parsers.parser import PublisherParser
 from parseland_lib.publisher.parsers.utils import _fold_name
@@ -21,12 +22,12 @@ _IDENTIFIER = "pos.sissa.it/"  # PoS's dcterms.identifier: "https://pos.sissa.it
 def is_pos_page(soup):
     """The claim's cheap first test: every parser is asked about every DOI page (#2239: under 0.5 ms a page it does
     not claim), so only <head>'s own <meta> children are looked at, reached through direct children."""
-    html = soup.find("html", recursive=False)
+    html = _sx.find(soup, "html", recursive=False)
     head = (html or soup).find("head", recursive=False)
     if head is None:
         return False
     return any(meta.get("name") == "dcterms.identifier" and _IDENTIFIER in (meta.get("content") or "")
-               for meta in head.find_all("meta", recursive=False))
+               for meta in _sx.find_all(head, "meta", recursive=False))
 
 
 def _family(name):
@@ -56,12 +57,12 @@ class SissaPoS(PublisherParser):
 
     def _byline(self):
         """[(text, is_marked)] for each span.au of the landing page's byline, in order."""
-        landing = self.soup.find("div", id="landing-page")
-        block = landing.find("div", class_="authors") if landing else None
+        landing = _sx.find(self.soup, "div", id="landing-page")
+        block = _sx.find(landing, "div", class_="authors") if landing else None
         if block is None:
             return []
         return [(span.get_text(" ", strip=True), "corresponding" in (span.get("class") or []))
-                for span in block.select("span.au")]
+                for span in _sx.select(block, "span.au")]
 
     def mark_corresponding(self, authors):
         """Mark the tag author each marked byline span names: the one at the same place when the byline and the tags

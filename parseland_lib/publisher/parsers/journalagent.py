@@ -19,6 +19,7 @@ citation box, and a byline read in the wrong encoding. jarengteah.org declares w
 soup is read as windows-1254 and lxml stops at the first byte that code page lacks ("Ş" is C5 9E): the byline ends
 mid-name and the rest of the page is gone. Reading such pages right belongs in parse_page's decoding, not here.
 """
+from parseland_lib import soup_index as _sx
 import copy
 import re
 
@@ -54,7 +55,9 @@ class JournalAgent(PublisherParser):
         that."""
         if self._byline is False:
             self._byline = None
-            for el in self.soup.descendants:
+            # (an index has, in order, every tag whose class names may hold it: a whole name, or one in a value)
+            classed = _sx.class_tags(self.soup, lambda name: _BYLINE_CLASS in name)
+            for el in self.soup.descendants if classed is None else classed:
                 if el.name == "span":
                     classes = el.get("class")
                     if classes and _BYLINE_CLASS in classes:
@@ -70,7 +73,7 @@ class JournalAgent(PublisherParser):
 
     def parse(self):
         if self._parsed is None:
-            box = self.soup.find("div", id="citat")  # the citation box, last of the article's own blocks
+            box = _sx.find(self.soup, "div", id="citat")  # the citation box, last of the article's own blocks
             names = self._names()
             if box is None or any(_misread(name) for name in names):
                 names = []  # a cut-off soup or a misread byline (module docstring): not this parser's to read
@@ -84,14 +87,14 @@ class JournalAgent(PublisherParser):
         if byline is None:
             return []
         byline = copy.copy(byline)  # the other parsers still read this soup
-        for sup in byline.find_all("sup"):
+        for sup in _sx.find_all(byline, "sup"):
             sup.decompose()
         return [name for part in byline.get_text("").split(",") if (name := squash(part).strip(" *"))]
 
     @staticmethod
     def _stated_corresponding(box):
         """The name after "Corresponding Author:" in the citation box, without the country after its comma."""
-        for label in box.find_all("b"):
+        for label in _sx.find_all(box, "b"):
             if not _CORRESPONDING_LABEL.match(label.get_text()):
                 continue
             parts = []

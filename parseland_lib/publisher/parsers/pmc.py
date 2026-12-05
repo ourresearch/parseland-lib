@@ -7,6 +7,7 @@ the byline (``section.front-matter div.cg``) gives each author a link and then t
 (``div.author-notes``) are footnotes, each opened by its symbol in a ``<sup>``: "✉Corresponding author.",
 "*Correspondence: Name, e-mail", "#Contributed equally.". PMC prints ✉ (an envelope) for the correspondence footnotes.
 """
+from parseland_lib import soup_index as _sx
 import re
 
 from bs4 import NavigableString, Tag
@@ -31,15 +32,15 @@ _NOTE_MAX_CHARS = 1500  # a correspondence footnote is a few lines; longer text 
 
 def is_pmc_page(soup):
     """A PubMed Central article page: NCBI's own <meta name="ncbi_db" content="pmc"> and the article's front matter."""
-    meta = soup.find("meta", attrs={"name": "ncbi_db"})
+    meta = _sx.find(soup, "meta", attrs={"name": "ncbi_db"})
     return bool(meta and (meta.get("content") or "").strip().lower() == "pmc") and \
-        soup.select_one("section.front-matter") is not None
+        _sx.select_one(soup, "section.front-matter") is not None
 
 
 def _byline(front):
     """[(name, {marks})] in byline order: each author's link, then the <sup> labels printed after it. A run of text
     between them ("on behalf of the X group") ends the author: the labels after it are not that author's."""
-    byline = next((cg for cg in front.select("div.cg") if cg.find("a", recursive=False)), None)
+    byline = next((cg for cg in _sx.select(front, "div.cg") if _sx.find(cg, "a", recursive=False)), None)
     if byline is None:
         return []
     entries, current = [], None
@@ -50,8 +51,8 @@ def _byline(front):
             continue
         if not isinstance(node, Tag):
             continue
-        if node.name == "a" and node.find("span", class_="name"):
-            current = (node.find("span", class_="name").get_text(" ", strip=True), set())
+        if node.name == "a" and _sx.find(node, "span", class_="name"):
+            current = (_sx.find(node, "span", class_="name").get_text(" ", strip=True), set())
             entries.append(current)
         elif node.name == "sup":
             if current is not None:
@@ -66,11 +67,11 @@ def _byline(front):
 def _notes(front):
     """[(symbols, text)] per author footnote: the symbol in its opening <sup> and any symbol its text opens with."""
     notes = []
-    for box in front.select("div.author-notes"):
-        for note in box.find_all(True, recursive=False):
-            sup = note.find("sup", recursive=False)
+    for box in _sx.select(front, "div.author-notes"):
+        for note in _sx.find_all(box, True, recursive=False):
+            sup = _sx.find(note, "sup", recursive=False)
             symbols = set()
-            if sup is not None and sup is note.find(True):
+            if sup is not None and sup is _sx.find(note, True):
                 symbols.add(sup.get_text("", strip=True))
                 text = " ".join(child.get_text(" ", strip=True) if isinstance(child, Tag) else str(child)
                                 for child in note.children if child is not sup)
@@ -96,12 +97,12 @@ def pmc_corresponding_names(soup):
     """
     if not is_pmc_page(soup):
         return []
-    front = soup.select_one("section.front-matter")
+    front = _sx.select_one(soup, "section.front-matter")
     entries = _byline(front)
     if not entries:
         return []
     notes = [(symbols, text) for symbols, text in _notes(front) if len(text) <= _NOTE_MAX_CHARS]
-    labels = {sup.get_text("", strip=True).strip(",") for sup in front.select('[id^="aff"] > sup')}
+    labels = {sup.get_text("", strip=True).strip(",") for sup in _sx.select(front, '[id^="aff"] > sup')}
 
     def kind(symbols, text):
         if _OTHER_NOTE.search(text):

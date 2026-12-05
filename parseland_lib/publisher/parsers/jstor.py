@@ -21,6 +21,7 @@ gives those pages neither. Only the stored URL tells the two apart, and parsers 
 The abstract is left to the shared readers: they already read the page's "Abstract" block and turn down its "Journal
 Information" and "Publisher Information" texts.
 """
+from parseland_lib import soup_index as _sx
 import re
 from functools import cached_property
 
@@ -74,15 +75,15 @@ class JSTOR(PublisherParser):
         """The item's title from '<title> X on JSTOR </title>', or None on any page that isn't JSTOR's own (its
         canonical link, or the stylesheet every JSTOR page loads from its own asset host). A look at the small
         <head> only, so no other site's page pays for a search of its body."""
-        head = self.soup.head
-        if head is None or head.title is None:
+        head = _sx.child(self.soup, "head")
+        if head is None or _sx.child(head, "title") is None:
             return None
         title = squash(head.title.get_text())
         if not _TITLE_SUFFIX.search(title):
             return None
-        canonical = head.find("link", rel="canonical")
+        canonical = _sx.find(head, "link", rel="canonical")
         if not (canonical is not None and _STABLE_URL.match(canonical.get("href") or "")) \
-                and head.find("link", href=_ASSET_HOST) is None:
+                and _sx.find(head, "link", href=_ASSET_HOST) is None:
             return None
         return _TITLE_SUFFIX.sub("", title)
 
@@ -94,11 +95,11 @@ class JSTOR(PublisherParser):
         title = self._item_title()
         if title is None:
             return []
-        summary = self.soup.select_one(_SUMMARY)
+        summary = _sx.select_one(self.soup, _SUMMARY)
         if summary is not None:
-            if (byline := summary.select_one("div.author-font")) is not None:
+            if (byline := _sx.select_one(summary, "div.author-font")) is not None:
                 return _names(byline.get_text(" "))  # an empty byline: an unsigned item
-            for contrib in summary.select("div.contrib"):
+            for contrib in _sx.select(summary, "div.contrib"):
                 text = squash(contrib.get_text(" "))
                 if text.startswith(_REVIEWER_LABEL):
                     return _names(text[len(_REVIEWER_LABEL):])
@@ -106,7 +107,7 @@ class JSTOR(PublisherParser):
 
     def _citation_authors(self, title):
         """The authors a journal item's citation description names before its title."""
-        meta = self.soup.head.find("meta", attrs={"name": "description"})
+        meta = _sx.find(_sx.child(self.soup, "head"), "meta", attrs={"name": "description"})
         citation = squash(meta.get("content")) if meta is not None else ""
         if not title or not _CITATION_END.search(citation):
             return []  # a book's blurb, a chapter's "Index, Class Matters, pp. 203-214" has no title match below
@@ -114,7 +115,7 @@ class JSTOR(PublisherParser):
         for known in (title, re.sub(r"^Review:\s*", "", title)):
             if citation.startswith(known + ", "):
                 return []  # the citation opens with the title: nobody is credited
-            if (at := citation.find(", " + known + ", ")) > 0:
+            if (at := _sx.find(citation, ", " + known + ", ")) > 0:
                 return _names(citation[:at])
         return []
 

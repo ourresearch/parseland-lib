@@ -9,6 +9,7 @@ Added is what it misses:
     "View Article" (doi.org), "Google Scholar" and "PubMed/NCBI" links).
 Acknowledgments and funding are printed under plain <h4> headings, which parse.py's heading reader already reads.
 """
+from parseland_lib import soup_index as _sx
 import copy
 import re
 
@@ -38,11 +39,11 @@ class Spandidos(PublisherParser):
         # whole tree of a page that has none); the byline is looked for only on pages that pass it. The answer is
         # kept: authors_found(), parse() and the caller all ask.
         if self._claimed is None:
-            html = self.soup.find("html", recursive=False)
+            html = _sx.find(self.soup, "html", recursive=False)
             head = (html or self.soup).find("head", recursive=False)
-            meta = head.find("meta", attrs={"name": "citation_publisher"}, recursive=False) if head else None
+            meta = _sx.find(head, "meta", attrs={"name": "citation_publisher"}, recursive=False) if head else None
             self._claimed = bool(meta is not None and (meta.get("content") or "").strip() == _PUBLISHER
-                                 and self.soup.find("ul", id="authorshipNames"))
+                                 and _sx.find(self.soup, "ul", id="authorshipNames"))
         return self._claimed
 
     def authors_found(self):
@@ -60,8 +61,8 @@ class Spandidos(PublisherParser):
     def _mark_corresponding(self, authors):
         """The byline's marked names set the flag on the parsed authors with that name: on every copy when the meta
         tags list an author twice (1 of 76 pages), else on the one author same_person() matches."""
-        byline = self.soup.find("ul", id="authorshipNames")
-        marked = [squash(li.get_text(" ")) for li in byline.find_all("li", recursive=False)
+        byline = _sx.find(self.soup, "ul", id="authorshipNames")
+        marked = [squash(li.get_text(" ")) for li in _sx.find_all(byline, "li", recursive=False)
                   if "corresponding" in (li.get("class") or [])] if byline else []
         hits = set()
         for name in marked:
@@ -79,16 +80,16 @@ class Spandidos(PublisherParser):
         numbers run 1..n ("1" or "1."); the pages print the full list, with no "show more"."""
         # imported here: back_matter imports this package's utils, which imports every parser
         from parseland_lib.back_matter import _entry_doi, _numbering_whole
-        tables = self.soup.select("table.ref-list")
-        rows = [tr for table in tables for tr in table.select(":scope > tr, :scope > tbody > tr")]
+        tables = _sx.select(self.soup, "table.ref-list")
+        rows = [tr for table in tables for tr in _sx.select(table, ":scope > tr, :scope > tbody > tr")]
         refs, labels = [], []
         for tr in rows:
-            label = tr.select_one("td.ref-label span.label")
-            content = tr.select_one("td.ref-content")
+            label = _sx.select_one(tr, "td.ref-label span.label")
+            content = _sx.select_one(tr, "td.ref-content")
             if content is None:
                 continue
             text_block = copy.copy(content)  # the link labels are cut out; the page's own soup stays whole
-            for link in text_block.select('a[target="xrefwindow"]'):
+            for link in _sx.select(text_block, 'a[target="xrefwindow"]'):
                 link.decompose()
             text = _LINK_SEPARATORS.sub("", squash(text_block.get_text(" ")))
             text = re.sub(r" ([,.;:)\]])", r"\1", text)  # get_text(" ") spaces inline markup: "2003 ." -> "2003."

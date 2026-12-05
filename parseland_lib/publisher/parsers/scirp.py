@@ -8,6 +8,7 @@ explain the byline's marks: "*Joint first author." "#Corresponding author."). Th
 citation_author tags: no affiliations, and on recent pages a name with an accent split in two at a broken entity
 ("Lucas S&amp;#225" / "vio ..."). The byline's names are right.
 """
+from parseland_lib import soup_index as _sx
 import json
 import re
 
@@ -38,10 +39,10 @@ class SciRP(PublisherParser):
     def is_publisher_specific_parser(self):
         # Paid on every DOI page (#2239): the one head tag first, the article template's block only on SciRP's pages.
         if getattr(self, "_claim", None) is None:
-            head = self.soup.head
-            tag = head.find("meta", attrs={"name": "citation_publisher"}) if head is not None else None
+            head = _sx.child(self.soup, "head")
+            tag = _sx.find(head, "meta", attrs={"name": "citation_publisher"}) if head is not None else None
             self._claim = bool(tag is not None and _clean(tag.get("content")) == PUBLISHER
-                               and self.soup.find(id="JournalInfor_div_paper") is not None)
+                               and _sx.find(self.soup, id="JournalInfor_div_paper") is not None)
         return self._claim
 
     def authors_found(self):
@@ -61,8 +62,8 @@ class SciRP(PublisherParser):
         return self._cache
 
     def _read_byline(self):
-        paper = self.soup.find(id="JournalInfor_div_paper")
-        first = paper.find("a", href=_AUTHOR_LINK) if paper is not None else None
+        paper = _sx.find(self.soup, id="JournalInfor_div_paper")
+        first = _sx.find(paper, "a", href=_AUTHOR_LINK) if paper is not None else None
         if first is None:
             return []
         entries = []  # [name, the <sup> text after it]
@@ -88,7 +89,7 @@ class SciRP(PublisherParser):
     def _affiliation_list(paper):
         """({number: affiliation}, [affiliations printed without a number]) from span#JournalInfor_div_affs."""
         numbered, plain = {}, []
-        span = paper.find(id="JournalInfor_div_affs")
+        span = _sx.find(paper, id="JournalInfor_div_affs")
         number = None
         for node in span.children if span is not None else []:
             if not isinstance(node, Tag):
@@ -123,7 +124,7 @@ class SciRP(PublisherParser):
                 a["affiliations"] = [x for x in affs if x in plain]
 
     def _json_ld_affiliations(self):
-        for script in self.soup.find_all("script", type="application/ld+json"):
+        for script in _sx.find_all(self.soup, "script", type="application/ld+json"):
             try:
                 data = json.loads(script.string or "")
             except ValueError:
@@ -140,9 +141,9 @@ class SciRP(PublisherParser):
         a star on some authors only is the conventional corresponding mark (gold label-v1: "Aiqun Liu*, Peiyuan Zhu,
         ..." marks Liu, #2239), unless a note explains the star as something else ("*Joint first author."); a star on
         every author marks no one."""
-        box = self.soup.find(id="htmlContent")
+        box = _sx.find(self.soup, id="htmlContent")
         marks, other_stars = set(), False
-        for p in box.find_all("p") if box is not None else []:
+        for p in _sx.find_all(box, "p") if box is not None else []:
             text = _clean(p.get_text())
             if len(text) <= 200 and (m := _CORRESPONDING_NOTE.match(text)):
                 marks.update(m.group(1))
@@ -168,8 +169,8 @@ class SciRP(PublisherParser):
         """The text under the full text's "Acknowledgements" heading, paragraphs joined by a newline, up to the next
         heading. A funding sentence inside it stays there (#2215 contract): SciRP prints no funding heading of its own
         on the pages sampled."""
-        box = self.soup.find(id="htmlContent")
-        for title in box.find_all("p", class_="E-Title1") if box is not None else []:
+        box = _sx.find(self.soup, id="htmlContent")
+        for title in _sx.find_all(box, "p", class_="E-Title1") if box is not None else []:
             if not _ACKNOWLEDGMENTS.match(title.get_text()):
                 continue
             parts = []

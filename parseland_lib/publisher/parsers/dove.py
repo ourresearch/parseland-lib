@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 from bs4 import NavigableString
 from nameparser import HumanName
 
@@ -12,10 +13,10 @@ class Dove(PublisherParser):
         return self.domain_in_meta_og_url('dovepress.com')
 
     def authors_found(self):
-        return bool(self.soup.select('div.article-inner_html > p'))
+        return bool(_sx.select(self.soup, 'div.article-inner_html > p'))
 
     def parse(self):
-        tags = self.soup.select('div.article-inner_html > p')
+        tags = _sx.select(self.soup, 'div.article-inner_html > p')
         if len(tags) > 1:
             tags = [tag for l in tags for tag in l]
             children = tags

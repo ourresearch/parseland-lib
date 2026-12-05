@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 import copy
 import unicodedata
 from collections import Counter
@@ -177,7 +178,7 @@ def _has_no_abstract_of_its_own(soup, lp_content, *urls):
     if _has(lp_content, "books.openedition.org/") and _is_openedition_book_part_without_abstract(soup):
         return True
     if _has(lp_content, "og:type"):
-        kind = soup.find("meta", attrs={"property": "og:type"})
+        kind = _sx.find(soup, "meta", attrs={"property": "og:type"})
         return kind is not None and (kind.get("content") or "").strip().lower() == "profile"
     return False
 
@@ -207,13 +208,13 @@ _SPRINGER_ABSTRACT_TITLES = {"abstract", "summary", "zusammenfassung", "résumé
 
 
 def _is_springer_entry_without_abstract(soup):
-    page = soup.find("meta", attrs={"property": "og:url"})
+    page = _sx.find(soup, "meta", attrs={"property": "og:url"})
     if page is None or not _SPRINGER_ENTRY_URL.search(page.get("content") or ""):
         return False
-    if soup.find("section", class_="Abstract"):
+    if _sx.find(soup, "section", class_="Abstract"):
         return False
-    titles = [section.get("data-title") or "" for section in soup.find_all("section", attrs={"data-title": True})]
-    titles += [h2.get_text(" ", strip=True) for h2 in soup.select("section > h2")]
+    titles = [section.get("data-title") or "" for section in _sx.find_all(soup, "section", attrs={"data-title": True})]
+    titles += [h2.get_text(" ", strip=True) for h2 in _sx.select(soup, "section > h2")]
     return not any(title.strip().lower() in _SPRINGER_ABSTRACT_TITLES for title in titles)
 
 
@@ -245,7 +246,7 @@ def short_named_abstract(soup):
     dc.description (on repositories a note: "Thesis (M.A.)..."); at least six words, not cut ("..."), not a link, not
     a known non-abstract, and not the page's own title repeated.
     """
-    metas = soup.find_all("meta", attrs={"name": True})  # one scan of the page
+    metas = _sx.find_all(soup, "meta", attrs={"name": True})  # one scan of the page
     titles = None
     for name in _SHORT_ABSTRACT_TAGS:  # in this order: the first tag name that holds one wins
         for tag in metas:
@@ -267,8 +268,8 @@ def short_named_abstract(soup):
 
 def _page_titles(soup, named_metas):
     titles = {_letters_key(m.get("content")) for m in named_metas if _TITLE_TAG.search(m["name"])}
-    titles |= {_letters_key(m.get("content")) for m in soup.find_all("meta", attrs={"property": "og:title"})}
-    if soup.title and soup.title.string:
+    titles |= {_letters_key(m.get("content")) for m in _sx.find_all(soup, "meta", attrs={"property": "og:title"})}
+    if _sx.child(soup, "title") and soup.title.string:
         titles.add(_letters_key(soup.title.string))
     return titles
 
@@ -369,7 +370,7 @@ def dublin_core_authors(soup, keys=("eprints.creators_name", "dc.creator", "dcte
     must be one person.
     """
     tags = {}  # tag name, lower case -> its values in page order (one scan of the page)
-    for meta in soup.find_all("meta", attrs={"name": True}):
+    for meta in _sx.find_all(soup, "meta", attrs={"name": True}):
         if value := (meta.get("content") or "").strip():
             tags.setdefault(meta["name"].lower(), []).append(value)
     # Creator tags with no title tag describe the site, not an item (the German National Library's URN resolver
@@ -387,7 +388,7 @@ def dublin_core_authors(soup, keys=("eprints.creators_name", "dc.creator", "dcte
             continue
         if names := _creator_names(tags.get(key, [])):
             break
-    citeseerx = (soup.title.get_text() if soup.title else "").lstrip().startswith("CiteSeerX")
+    citeseerx = (soup.title.get_text() if _sx.child(soup, "title") else "").lstrip().startswith("CiteSeerX")
     listed = _creator_names([name for value in tags.get("citation_authors", [])
                              for name in _comma_list(value, always=citeseerx)], repeats=True)
     # citation_authors is the page's one list for Google Scholar. When the creator tags hold all of it and more, the
@@ -424,17 +425,17 @@ _INSTITUTION_WORD = re.compile(
 def pubmed_byline(soup):
     """PubMed's printed byline: full names, and a group author as its last entry (#2239). The page's
     citation_authors tag has surnames with initials and leaves the group out."""
-    block = soup.select_one("div.inline-authors div.authors-list")
+    block = _sx.select_one(soup, "div.inline-authors div.authors-list")
     if not block:
         return []
-    return [name for a in block.select("span.authors-list-item a.full-name")
+    return [name for a in _sx.select(block, "span.authors-list-item a.full-name")
             if (name := re.sub(r"\s+", " ", a.get_text(" ", strip=True)).strip())]
 
 
 def lexicon_signature(soup):
     """The signature that ends an entry of the Österreichisches Biographisches Lexikon: '(H. P. Hye)' in
     <div id="autor"> (#2239). Its DC.Creator is the lexicon's editorial body on every entry."""
-    tag = soup.select_one("div#autor.autor")
+    tag = _sx.select_one(soup, "div#autor.autor")
     text = re.sub(r"\s+", " ", _unmangled(tag.get_text())).strip() if tag else ""
     if not (signed := re.fullmatch(r"\((.+)\)", text)):
         return []
@@ -449,7 +450,7 @@ def microdata_authors(soup):
     Round 8: not the items of related posts (hypotheses.org's WordPress theme marks every post's byline, none under an
     item), not a person the item labels with another role (RWTH: '(Thesis advisor)'), and a SLiMS catalogue's item
     gives its linked names without the name-type label ('AFRENI - Nama Orang')."""
-    people = [person for person in soup.select('[itemprop="author"][itemscope][itemtype*="schema.org/Person"]')
+    people = [person for person in _sx.select(soup, '[itemprop="author"][itemscope][itemtype*="schema.org/Person"]')
               if not _OTHER_ROLE.search(person.get_text(" ", strip=True))]
     # (RWTH serves a record as a one-hit search result: when every item sits in such a block, the item check decides)
     people = [person for person in people if not _in_other_works_block(person)] or people
@@ -457,8 +458,8 @@ def microdata_authors(soup):
         return []
     names = []
     for person in people:
-        tag = person.select_one('[itemprop="name"]')
-        links = person.select('a[href*="author="]') if tag is None else []
+        tag = _sx.select_one(person, '[itemprop="name"]')
+        links = _sx.select(person, 'a[href*="author="]') if tag is None else []
         for tag in links or [tag or person]:
             name = re.sub(r"\s+", " ", tag.get("content") or tag.get_text(" ", strip=True)).strip()
             if name and name not in names and not _INSTITUTION_WORD.search(name):
@@ -477,15 +478,15 @@ def gms_byline(soup):
     'Spindler N, Kaatz F' string. The pages are UTF-8 declaring ISO-8859-1 and are labelled as UTF-8 ('Wolfram
     Lamadé'), so the text reads through _unmangled."""
     authors = []
-    for item in soup.select("ul.metaListOfAuthors > li"):
-        span = item.find("span")
+    for item in _sx.select(soup, "ul.metaListOfAuthors > li"):
+        span = _sx.find(item, "span")
         name = re.sub(r"\s+", " ", _unmangled(span.get_text(" ", strip=True))).strip() if span else ""
         if not name:
             continue
         affiliations = [re.sub(r"\s+", " ", _unmangled(text)).strip().lstrip("-").strip()
-                        for text in item.find_all(string=True, recursive=False)]
+                        for text in _sx.find_all(item, string=True, recursive=False)]
         authors.append({"name": name, "affiliations": [a for a in affiliations if a],
-                        "is_corresponding": item.find("img", alt=re.compile("corresponding", re.I)) is not None})
+                        "is_corresponding": _sx.find(item, "img", alt=re.compile("corresponding", re.I)) is not None})
     if not any(a["is_corresponding"] for a in authors):
         for a in authors:
             a["is_corresponding"] = None
@@ -498,7 +499,7 @@ def record_page_authors(soup, lp_content):
     case, citation_authors lists), else its schema.org author items."""
     if _has(lp_content, "pubmed.ncbi.nlm.nih.gov") and (names := pubmed_byline(soup)):
         return _as_authors(names)
-    if _has(lp_content, "Biographisches Lexikon") and soup.find("meta", attrs={
+    if _has(lp_content, "Biographisches Lexikon") and _sx.find(soup, "meta", attrs={
             "name": re.compile(r"^dc\.creator$", re.I), "content": re.compile("Biographisches Lexikon")}):
         return _as_authors(lexicon_signature(soup))
     if _has(lp_content, "metaListOfAuthors") and (authors := gms_byline(soup)):
@@ -559,7 +560,7 @@ def _add_byline_groups(authors, soup, tag_names):
     """Silverchair prints a group author in the byline with no info card (<span class="al-author-by">WARCEF
     Investigators</span>), so a parser that reads the cards leaves it out (#2239). Added at its place among the
     page's citation_author tags; only a name the byline itself prints."""
-    for span in soup.select(".al-authors-list span.al-author-by"):
+    for span in _sx.select(soup, ".al-authors-list span.al-author-by"):
         printed = _letters_key(span.get_text(" ", strip=True))
         for i, tag in enumerate(tag_names):
             if len(key := _letters_key(tag)) < 6 or key not in printed:
@@ -622,7 +623,7 @@ def _sniff_publisher_url(soup):
     set canonical to the DOI link).
     """
     try:
-        canonical = soup.find("link", attrs={"rel": "canonical"})
+        canonical = _sx.find(soup, "link", attrs={"rel": "canonical"})
         if canonical and canonical.get("href"):
             href = canonical.get("href").strip()
             # a relative canonical ("/doi/10.xxxx/...") takes its host from an absolute og:url
@@ -636,7 +637,7 @@ def _sniff_publisher_url(soup):
     except Exception:
         pass
     try:
-        og = soup.find("meta", attrs={"property": "og:url"})
+        og = _sx.find(soup, "meta", attrs={"property": "og:url"})
         if og and og.get("content"):
             href = og.get("content").strip()
             if href and not _is_doi_router_url(href):
@@ -1024,6 +1025,13 @@ def _whole_call_checked(via, *urls):
 
 
 def parse_page(lp_content, namespace, resolved_url=None):
+    try:
+        return _parse_page(lp_content, namespace, resolved_url)
+    finally:
+        _sx.forget_all()  # the page's index and the one-page caches go with the page (each holds its whole tree)
+
+
+def _parse_page(lp_content, namespace, resolved_url=None):
     soup = BeautifulSoup(_soup_markup(lp_content), parser='lxml', features='lxml')
     given_url = resolved_url  # before the doi.org sniff below: a review report's DOI is only in this one
     # volume, issue and pages as the page's citation meta tags state them (oxjob #1098); read before any parser runs
@@ -1267,7 +1275,7 @@ def parse_page(lp_content, namespace, resolved_url=None):
     # "says what the work does" exception: a book review's opening says what the reviewed book does (round 3: of 11
     # labelled "Extract" pages the gold has an abstract on this one kind only).
     if namespace == "doi" and _has(lp_content, "at-Extract-Title"):
-        openings.extend(text for tag in soup.select("section.abstract.extract")
+        openings.extend(text for tag in _sx.select(soup, "section.abstract.extract")
                         if not _is_structured_abstract(text := tag.get_text(" ", strip=True)))
     openings = [o for o in openings if o]
 
@@ -1415,11 +1423,11 @@ def parse_page(lp_content, namespace, resolved_url=None):
     # Springer's German journals mark it <section data-title="Abstract" lang="en"> after the "Zusammenfassung".
     other_language = bool(chosen := authors_and_abstract.get('abstract')) and is_other_language(chosen)
     if other_language and _has(lp_content, 'lang="en"'):
-        for block in soup.select('[class*="abstract"][lang^="en"], section[data-title="Abstract"][lang^="en"]'):
+        for block in _sx.select(soup, '[class*="abstract"][lang^="en"], section[data-title="Abstract"][lang^="en"]'):
             if _in_other_works_block(block):
                 continue
             block = copy.copy(block)  # never edit the page: the block's own "Abstract" heading and its language
-            for tag in block.find_all(_BLOCK_LABELS):  # switch ("en") are labels, not abstract text
+            for tag in _sx.find_all(block, _BLOCK_LABELS):  # switch ("en") are labels, not abstract text
                 if _ABSTRACT_HEADING.match(tag.get_text()) or (tag.name == "a" and tag.get("hreflang")):
                     tag.decompose()
             text = " ".join(block.get_text(" ", strip=True).split())
@@ -1608,7 +1616,7 @@ def parse_page(lp_content, namespace, resolved_url=None):
         grouped = len(authors) > 1 and _has(lp_content, "c-article-author-affiliation__list")
         byline_group = _has(lp_content, "al-author-by")
         if namespace == "doi" and (grouped or byline_group) and _has(lp_content, "citation_author"):
-            tag_names = [name for meta in soup.find_all("meta", attrs={"name": "citation_author"})
+            tag_names = [name for meta in _sx.find_all(soup, "meta", attrs={"name": "citation_author"})
                          if (name := (meta.get("content") or "").strip())]
             if byline_group:
                 authors = _add_byline_groups(authors, soup, tag_names)

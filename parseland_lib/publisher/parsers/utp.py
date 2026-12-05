@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 import re
 
 from parseland_lib.publisher.parsers.parser import PublisherParser
@@ -10,19 +11,19 @@ class UniversityOfTorontoPress(PublisherParser):
         return self.domain_in_meta_og_url('utpjournals.press')
 
     def authors_found(self):
-        return bool(self.soup.select('.contribDegrees'))
+        return bool(_sx.select(self.soup, '.contribDegrees'))
 
     def parse_authors(self):
-        author_tags = self.soup.select('.contribDegrees')
+        author_tags = _sx.select(self.soup, '.contribDegrees')
         authors = []
         corresponding_text = ''
-        if corresponding_tag := self.soup.find('corresp'):
+        if corresponding_tag := _sx.find(self.soup, 'corresp'):
             corresponding_text = corresponding_tag.text
         for author_tag in author_tags:
-            name = author_tag.select_one('a.entryAuthor').text.strip()
+            name = _sx.select_one(author_tag, 'a.entryAuthor').text.strip()
             is_corresponding = name in corresponding_text
             affs = []
-            if affs_tag := author_tag.select_one('div[class*=ui-helper-hidden]'):
+            if affs_tag := _sx.select_one(author_tag, 'div[class*=ui-helper-hidden]'):
                 affs = re.split('\d+\W(?=[A-Z])', affs_tag.text)
                 affs = [aff for aff in affs if len(aff) > 2]
             author = {'name': name, 'affiliations': affs, 'is_corresponding': is_corresponding}
@@ -30,7 +31,7 @@ class UniversityOfTorontoPress(PublisherParser):
         return authors
 
     def parse_abstract(self):
-        if abs_tag := self.soup.select_one('.abstractInFull p'):
+        if abs_tag := _sx.select_one(self.soup, '.abstractInFull p'):
             return abs_tag.text
         return None
 

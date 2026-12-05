@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 import html
 import json
 import re
@@ -22,22 +23,22 @@ class Taylor(PublisherParser):
 
     def authors_found(self):
         return (
-            self.soup.find("div", class_="publicationContentAuthors")
+            _sx.find(self.soup, "div", class_="publicationContentAuthors")
             or self._taylorfrancis_jsonld_chapter()
         )
 
     def parse(self):
         results = []
-        author_soup = self.soup.find("div", class_="publicationContentAuthors")
+        author_soup = _sx.find(self.soup, "div", class_="publicationContentAuthors")
         if author_soup:
-            authors = author_soup.findAll("div", class_="entryAuthor")
+            authors = _sx.find_all(author_soup, "div", class_="entryAuthor")
         else:
             authors = []
         bio_affiliations = self._author_bio_affiliations_by_name()
         for author in authors:
             name = author.a.text
 
-            correspondence_header = author.find("span", class_="heading")
+            correspondence_header = _sx.find(author, "span", class_="heading")
             if (
                 correspondence_header
                 and correspondence_header.text.lower() == "correspondence"
@@ -47,7 +48,7 @@ class Taylor(PublisherParser):
                 is_corresponding = False
 
             affiliations = []
-            affiliation = author.find("span", class_="overlay")
+            affiliation = _sx.find(author, "span", class_="overlay")
             if affiliation and affiliation.contents:
                 first_content = affiliation.contents[0]
                 # Only extract affiliation if it's a text node (not an ORCID link or other tag)
@@ -86,17 +87,17 @@ class Taylor(PublisherParser):
         if not results:
             results = self._parse_taylorfrancis_chapter_authors()
             self._fill_taylorfrancis_contributor_affiliations(results)
-        abstract_tag = self.soup.find('div', class_='abstractInFull')
+        abstract_tag = _sx.find(self.soup, 'div', class_='abstractInFull')
         if not abstract_tag:
             # Fallback: hlFld-Abstract container covers the older/legacy
             # Taylor & Francis layout where abstractInFull is absent.
-            abstract_tag = self.soup.find(class_='hlFld-Abstract')
+            abstract_tag = _sx.find(self.soup, class_='hlFld-Abstract')
         abstract = None
         if abstract_tag:
             # Free-first-page articles put a scanned page image with zoom
             # controls ("Click to increase image size") inside hlFld-Abstract
             # instead of abstract prose.
-            for junk in abstract_tag.select(
+            for junk in _sx.select(abstract_tag, 
                 '.firstPage-container, .firstPage, a.fpp, '
                 '.imgToggleMsg, .imgToggleMsgClose'
             ):
@@ -121,7 +122,7 @@ class Taylor(PublisherParser):
         """Index of the one author whose surname is in the single address every author block repeats
         ("gsnettleton@gmail.com" -> "G. S. Nettleton"), or None (oxjob #2288)."""
         addresses = {
-            tuple(a.get("href", "")[len("mailto:"):].strip().lower() for a in tag.select('a[href^="mailto:"]'))
+            tuple(a.get("href", "")[len("mailto:"):].strip().lower() for a in _sx.select(tag, 'a[href^="mailto:"]'))
             for tag in author_tags
         }
         if len(addresses) != 1:
@@ -137,7 +138,7 @@ class Taylor(PublisherParser):
         return owners[0] if len(owners) == 1 else None
 
     def _taylorfrancis_jsonld_chapter(self):
-        for script in self.soup.find_all("script", type="application/ld+json"):
+        for script in _sx.find_all(self.soup, "script", type="application/ld+json"):
             raw = script.string or script.get_text("", strip=False)
             if not raw:
                 continue
@@ -321,9 +322,9 @@ class Taylor(PublisherParser):
 
     def _author_bio_affiliations_by_name(self):
         affiliations = {}
-        for block in self.soup.select("div.author-infos div.addAuthorInfo"):
-            data = block.select_one(".AuthorInfoData") or block
-            heading = data.find("h4")
+        for block in _sx.select(self.soup, "div.author-infos div.addAuthorInfo"):
+            data = _sx.select_one(block, ".AuthorInfoData") or block
+            heading = _sx.find(data, "h4")
             if not heading:
                 continue
             name = heading.get_text(" ", strip=True)
@@ -463,7 +464,7 @@ class Taylor(PublisherParser):
             return re.sub(r"\W+", "", html.unescape(str(value or ""))).casefold()
 
         stem = norm(re.sub(r"\s+-\s+\d+(?=\s+-\s+|\s*$)", "", text or ""))
-        meta = self.soup.find("meta", attrs={"name": "citation_title"})
+        meta = _sx.find(self.soup, "meta", attrs={"name": "citation_title"})
         titles = {norm(chapter.get("name")), norm(chapter.get("headline")), norm(meta.get("content") if meta else "")}
         return bool(stem) and stem in titles - {""}
 
@@ -491,7 +492,7 @@ class Taylor(PublisherParser):
                 yield product
 
     def _taylorfrancis_product_payload_items(self):
-        for script in self.soup.find_all("script", type="application/json"):
+        for script in _sx.find_all(self.soup, "script", type="application/json"):
             raw = script.string or script.get_text("", strip=False)
             if not raw or "&q;product&q;" not in raw:
                 continue
@@ -508,7 +509,7 @@ class Taylor(PublisherParser):
             or self.domain_in_canonical_link("tandfonline.com")
         ):
             return None
-        for meta in self.soup.find_all("meta"):
+        for meta in _sx.find_all(self.soup, "meta"):
             if (meta.get("name") or "").lower() != "dc.description":
                 continue
             content = str(meta.get("content") or "").strip()

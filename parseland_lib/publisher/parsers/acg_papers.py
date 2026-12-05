@@ -15,6 +15,7 @@ The site printed some references across several lines, one <div class="refline">
 list is called whole only when every entry then reads as one: a letter first, a year (or n.d.), in the alphabetical
 order an author-date list keeps.
 """
+from parseland_lib import soup_index as _sx
 import re
 import unicodedata
 
@@ -60,14 +61,14 @@ class ACGPapers(PublisherParser):
         """og:url on the site's host; read from <head>'s own children, so a page of any other site costs a few
         comparisons, never a whole-tree search (#2239: every parser's claim runs on every DOI page)."""
         if "_acg" not in self.__dict__:
-            head = self.soup.head
-            tag = head.find("meta", attrs={"property": "og:url"}, recursive=False) if head else None
+            head = _sx.child(self.soup, "head")
+            tag = _sx.find(head, "meta", attrs={"property": "og:url"}, recursive=False) if head else None
             self._acg = bool(tag) and (tag.get("content") or "").startswith(_HOSTS)
         return self._acg
 
     def _lines(self):
         if "_reflines" not in self.__dict__:
-            self._reflines = self.soup.select("div.refline") if self._is_acg() else []
+            self._reflines = _sx.select(self.soup, "div.refline") if self._is_acg() else []
         return self._reflines
 
     def is_publisher_specific_parser(self):

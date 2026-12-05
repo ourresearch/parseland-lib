@@ -23,6 +23,7 @@ acknowledgments, funding statement or reference list of the work's own (a Quick 
 discusses). The home page, where many DOIs of the site resolve, shows author cards in its publication listings
 (div.author-details): it presents no one work, and the parser never reads it.
 """
+from parseland_lib import soup_index as _sx
 import json
 import re
 import unicodedata
@@ -50,9 +51,9 @@ def _fold(name):
 def _head_meta(soup, prop):
     """The content of <meta property=prop> among <head>'s own children: a few dozen nodes, never a walk of the
     whole page (production asks every parser about every DOI page, oxjob #2239)."""
-    html = soup.find("html", recursive=False)
-    head = html.find("head", recursive=False) if html else None
-    tag = head.find("meta", attrs={"property": prop}, recursive=False) if head else None
+    html = _sx.find(soup, "html", recursive=False)
+    head = _sx.find(html, "head", recursive=False) if html else None
+    tag = _sx.find(head, "meta", attrs={"property": prop}, recursive=False) if head else None
     return (tag.get("content") or "").strip() if tag else ""
 
 
@@ -78,15 +79,15 @@ class PsychopharmacologyInstitute(PublisherParser):
         return url == _DOMAIN or url.endswith("." + _DOMAIN)
 
     def _cards(self):
-        return self.soup.select("section.author-details .author-info")
+        return _sx.select(self.soup, "section.author-details .author-info")
 
     def authors_found(self):
-        return self.is_publisher_specific_parser() and any(c.select_one(".author-name") for c in self._cards())
+        return self.is_publisher_specific_parser() and any(_sx.select_one(c, ".author-name") for c in self._cards())
 
     def _json_ld_affiliations(self):
         """{folded person name: [affiliation names]} from the page's JSON-LD author entries."""
         out = {}
-        for script in self.soup.find_all("script", type="application/ld+json"):
+        for script in _sx.find_all(self.soup, "script", type="application/ld+json"):
             try:
                 data = json.loads(script.string or "")
             except ValueError:
@@ -108,22 +109,22 @@ class PsychopharmacologyInstitute(PublisherParser):
 
     def parse(self):
         cards = self._cards()
-        role = lambda c: _clean(t.get_text(" ")) if (t := c.select_one(".author-type")) else ""  # noqa: E731
+        role = lambda c: _clean(t.get_text(" ")) if (t := _sx.select_one(c, ".author-type")) else ""  # noqa: E731
         # Interview pages: the first card's role is the guest's; a card with another role is the interviewer.
         if cards and role(cards[0]):
             cards = [c for c in cards if role(c) == role(cards[0])]
         json_ld = None
         authors = []
         for card in cards:
-            name_tag = card.select_one(".author-name")
+            name_tag = _sx.select_one(card, ".author-name")
             # "Paul S. Links, M.D., F.R.C.P.C.": the degrees follow the first comma; "Prof. Philip Cowen": the
             # honorific leads. shortcut: a suffix such as "Jr." after a comma would be cut too; none on the pages.
             name = _clean(name_tag.get_text(" ")).split(",")[0].strip() if name_tag else ""
             name = _HONORIFIC.sub("", name)
             if not name:
                 continue
-            job = _clean(t.get_text(" ")) if (t := card.select_one(".author-job-title")) else ""
-            aff = _clean(t.get_text(" ")) if (t := card.select_one(".author-affiliation-name")) else ""
+            job = _clean(t.get_text(" ")) if (t := _sx.select_one(card, ".author-job-title")) else ""
+            aff = _clean(t.get_text(" ")) if (t := _sx.select_one(card, ".author-affiliation-name")) else ""
             # page order: the job title's organisations, then the institution (one that repeats it is dropped)
             affs = [o for o in _job_title_orgs(job) if _fold(o) not in _fold(aff)] + ([aff] if aff else [])
             if not affs:

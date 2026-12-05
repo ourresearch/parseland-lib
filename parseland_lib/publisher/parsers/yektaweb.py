@@ -12,6 +12,7 @@ What the generic parser misses on these pages, and this parser reads:
 Authors and affiliations stay what the generic parser reads from the citation_author tags, and so does any
 corresponding mark it finds; a bare star with nothing on the page to explain it adds no mark here.
 """
+from parseland_lib import soup_index as _sx
 import copy
 import re
 
@@ -53,8 +54,8 @@ class Yektaweb(PublisherParser):
         # Every DOI page is offered to every parser: the generator tag is looked for in the small <head> only, so a
         # page of another template is turned down before anything walks its body (#2239's per-page CPU rule).
         if self._claim is None:
-            head = self.soup.head
-            tag = head.find("meta", attrs={"name": _GENERATOR}) if head is not None else None
+            head = _sx.child(self.soup, "head")
+            tag = _sx.find(head, "meta", attrs={"name": _GENERATOR}) if head is not None else None
             self._claim = bool(tag) and (tag.get("content") or "").strip().lower().startswith("yektaweb")
         return self._claim
 
@@ -81,7 +82,7 @@ class Yektaweb(PublisherParser):
 
     def _byline(self):
         """([(name, [affiliation numbers], starred)], [(number or None, line text)]) from the visible byline."""
-        link = self.soup.find("a", href=_AUTHOR_LINK)
+        link = _sx.find(self.soup, "a", href=_AUTHOR_LINK)
         cell = link.find_parent(["td", "div"]) if link else None
         if cell is None:
             return [], []
@@ -105,14 +106,14 @@ class Yektaweb(PublisherParser):
         if cell.name == "td":
             row = cell.find_parent("tr")
             row = row.find_next_sibling("tr") if row is not None else None
-            block = row.find("td", class_="abstractsmall") if row is not None else None
+            block = _sx.find(row, "td", class_="abstractsmall") if row is not None else None
         else:
             block = cell.find_next_sibling("div")
             block = block if block is not None and "abstractsmall" in (block.get("class") or []) else None
         if block is None:
             return []
         block = copy.copy(block)  # never edit the page: other parsers read this soup
-        for br in block.find_all("br"):
+        for br in _sx.find_all(block, "br"):
             br.replace_with(_LINE_BREAK)
         lines = []
         for line in block.get_text().split(_LINE_BREAK):
@@ -164,7 +165,7 @@ class Yektaweb(PublisherParser):
     # ---- abstract
 
     def _abstract_block(self):
-        for strong in self.soup.find_all("strong"):
+        for strong in _sx.find_all(self.soup, "strong"):
             if not _ABSTRACT_HEADING.match(strong.get_text()):
                 continue
             heading = strong.find_parent(["td", "div"])
@@ -173,7 +174,7 @@ class Yektaweb(PublisherParser):
             if heading.name == "td":
                 row = heading.find_parent("tr")
                 row = row.find_next_sibling("tr") if row is not None else None
-                return row.find("td") if row is not None else None
+                return _sx.find(row, "td") if row is not None else None
             return heading.find_next_sibling("div")
         return None
 
@@ -182,12 +183,12 @@ class Yektaweb(PublisherParser):
         if block is None:
             return None
         block = copy.copy(block)
-        for link in block.find_all("a"):
+        for link in _sx.find_all(block, "a"):
             if squash(link.get_text()) == (link.get("href") or "").strip():
                 link.decompose()  # a file link printed as its own address ("./files/site1/files/64/12.pdf")
-        for br in block.find_all("br"):
+        for br in _sx.find_all(block, "br"):
             br.replace_with(_LINE_BREAK)
-        for tag in block.find_all(_BLOCKS):
+        for tag in _sx.find_all(block, _BLOCKS):
             tag.append(_LINE_BREAK)
         kept = []
         for line in block.get_text().split(_LINE_BREAK):
@@ -210,11 +211,11 @@ class Yektaweb(PublisherParser):
         # imported here: back_matter and parse import this package, so a module-level import is circular
         from parseland_lib.back_matter import _entry_doi, _without_list_numbers
         from parseland_lib.parse import _entries_look_whole
-        box = self.soup.find(class_="articles_ref")
+        box = _sx.find(self.soup, class_="articles_ref")
         if box is None:
             return [], False
         entries, texts, numbers = [], [], []
-        for entry in box.find_all("div", class_="text_med"):
+        for entry in _sx.find_all(box, "div", class_="text_med"):
             raw = self._entry_text(entry)
             if not raw:
                 continue
@@ -226,7 +227,7 @@ class Yektaweb(PublisherParser):
         refs = [{"position": i + 1, "raw": raw, "doi": _entry_doi(entry, raw)}
                 for i, (entry, raw) in enumerate(zip(entries, texts))]
         outside = copy.copy(box)  # the list's own text outside its entries: a "show more" or pagination link
-        for entry in outside.find_all("div", class_="text_med"):
+        for entry in _sx.find_all(outside, "div", class_="text_med"):
             entry.decompose()
         complete = bool(refs) and numbers == list(range(1, len(refs) + 1)) and typed_whole \
             and not _MORE.search(outside.get_text(" ")) and _entries_look_whole(texts)
@@ -238,7 +239,7 @@ class Yektaweb(PublisherParser):
         linked copy "[<a>DOI:10.x/y</a>]" of a DOI the entry prints); a link whose text the entry doesn't print
         otherwise stays."""
         entry = copy.copy(entry)
-        for link in entry.find_all("a"):
+        for link in _sx.find_all(entry, "a"):
             text = squash(link.get_text())
             rest = squash(entry.get_text(" ")).replace(text, "", 1) if text else ""
             if _BUTTON.match(text) or text in rest:

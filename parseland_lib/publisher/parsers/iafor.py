@@ -17,6 +17,7 @@ reference list, acknowledgments or funding section. The parser returns no abstra
 own "Abstract" heading reader prints the right one (71 of 76 sample pages the same text, 4 differing in one space, one
 left empty: 87 works, under the swarm's 1,000-work floor for a field's own code).
 """
+from parseland_lib import soup_index as _sx
 import re
 
 from bs4 import Comment, NavigableString, Tag
@@ -35,11 +36,13 @@ def _site_url(soup):
     """The page's own address on iafor.org, from link rel=canonical or og:url in <head>: the cheap first test of the
     claim. Every parser's claim runs on every page (#2239: under 0.5 ms a page it does not claim), so <head> is
     reached through direct children only and searched alone."""
-    html = soup.find("html", recursive=False)
+    if _sx.values_absent(soup, ("href", "afor.org/"), ("content", "afor.org/")):
+        return None  # (no address can match: "afor.org/" has no letter that another matches case-blind)
+    html = _sx.find(soup, "html", recursive=False)
     head = (html or soup).find("head", recursive=False)
     if head is None:
         return None
-    for tag in head.find_all(("link", "meta")):
+    for tag in _sx.find_all(head, ("link", "meta")):
         if tag.name == "link" and "canonical" in (tag.get("rel") or []):
             url = tag.get("href")
         elif tag.name == "meta" and tag.get("property") == "og:url":
@@ -68,14 +71,14 @@ class IAFOR(PublisherParser):
 
     def _content(self):
         if (content := getattr(self, "_entry", False)) is False:  # computed once: authors_found() asks too
-            content = self._entry = self.soup.select_one("article div.entry-content") if _site_url(self.soup) else None
+            content = self._entry = _sx.select_one(self.soup, "article div.entry-content") if _site_url(self.soup) else None
         return content
 
     def _label(self, pattern):
         content = self._content()
         if content is None:
             return None
-        for tag in content.find_all(_LABEL_TAGS):
+        for tag in _sx.find_all(content, _LABEL_TAGS):
             if pattern.match(squash(tag.get_text())):
                 return tag
         return None

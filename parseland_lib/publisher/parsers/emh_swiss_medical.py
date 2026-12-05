@@ -10,6 +10,7 @@ Two layouts (oxjob #2338, a uniform sample of 80 stored pages, 17 Nov 2026):
 Most other pages are PDF-only stubs (a surname byline, "Dieser Text ist nur als PDF verfügbar."): the generic parser
 reads those, as before.
 """
+from parseland_lib import soup_index as _sx
 import re
 import unicodedata
 
@@ -37,9 +38,9 @@ def _plain(text):
 
 def _body_text(tag, heading_tags=("h2", "h3", "h4")):
     """A section's text without its heading, paragraphs on their own lines."""
-    paragraphs = [squash(p.get_text(" ")) for p in tag.find_all("p")]
+    paragraphs = [squash(p.get_text(" ")) for p in _sx.find_all(tag, "p")]
     if not paragraphs:
-        paragraphs = [squash(" ".join(t for t in tag.find_all(string=True)
+        paragraphs = [squash(" ".join(t for t in _sx.find_all(tag, string=True)
                                       if not (t.parent and t.parent.name in heading_tags)))]
     return "\n".join(p for p in paragraphs if p) or None
 
@@ -74,9 +75,9 @@ class EMHSwissMedical(PublisherParser):
         # Every DOI page asks every parser (#2239: under 0.5 ms a page it does not claim), so the claim reads only the
         # <meta> tags that are direct children of <head>, once per page.
         if self._claimed is None:
-            html = self.soup.find("html", recursive=False)
+            html = _sx.find(self.soup, "html", recursive=False)
             head = (html or self.soup).find("head", recursive=False)
-            self._claimed = head is not None and any(self._emh_meta(m) for m in head.find_all("meta", recursive=False))
+            self._claimed = head is not None and any(self._emh_meta(m) for m in _sx.find_all(head, "meta", recursive=False))
         return self._claimed
 
     @staticmethod
@@ -94,14 +95,14 @@ class EMHSwissMedical(PublisherParser):
     # ---- the journals' article page
 
     def _byline(self):
-        section = self.soup.find("section", id="section-authors")
-        return section.find("p", class_="authors") if section else None
+        section = _sx.find(self.soup, "section", id="section-authors")
+        return _sx.find(section, "p", class_="authors") if section else None
 
     def _affiliations(self):
         """({marker: text}, {element id: [texts]}, [texts without a marker])"""
         by_marker, by_id, unmarked = {}, {}, []
-        section = self.soup.find("section", id="section-affiliation")
-        for p in section.find_all("p", class_="affiliation") if section else []:
+        section = _sx.find(self.soup, "section", id="section-affiliation")
+        for p in _sx.find_all(section, "p", class_="affiliation") if section else []:
             marker, parts, texts = None, [], []
 
             def close():
@@ -125,7 +126,7 @@ class EMHSwissMedical(PublisherParser):
 
     def _meta_names(self):
         names = []
-        for meta in self.soup.find_all("meta", attrs={"name": "citation_author"}):
+        for meta in _sx.find_all(self.soup, "meta", attrs={"name": "citation_author"}):
             if any(c.isalpha() for c in meta.get("content") or ""):
                 names.append(meta["content"])
         return names
@@ -202,10 +203,10 @@ class EMHSwissMedical(PublisherParser):
         return merged if len(used) == len(authors) else authors
 
     def _mark_corresponding(self, authors):
-        section = self.soup.find("section", id="section-correspondence")
+        section = _sx.find(self.soup, "section", id="section-correspondence")
         if section is None or not authors:
             return
-        text = _plain(squash(" ".join(p.get_text(" ") for p in section.find_all("p")) or section.get_text(" ")))
+        text = _plain(squash(" ".join(p.get_text(" ") for p in _sx.find_all(section, "p")) or section.get_text(" ")))
         named = [a for a in authors if _plain(a["name"]) in text]
         if not named and (mail := re.search(r"([\w.-]+)\s*(?:\[at\]|@)", text)):  # only an e-mail: "jean.martin[at]saez.ch"
             local = set(re.split(r"[._-]", mail.group(1)))
@@ -215,24 +216,24 @@ class EMHSwissMedical(PublisherParser):
             named[0]["is_corresponding"] = True
 
     def _section_body(self, section_id):
-        section = self.soup.find("section", id=section_id)
+        section = _sx.find(self.soup, "section", id=section_id)
         return (section, _body_text(section)) if section else (None, None)
 
     def parse_funding(self):
-        for section in self.soup.find_all("section", id=re.compile(r"^section-(?:funding|disclosures|financial)")):
-            heading = section.find(["h2", "h3", "h4"])
+        for section in _sx.find_all(self.soup, "section", id=re.compile(r"^section-(?:funding|disclosures|financial)")):
+            heading = _sx.find(section, ["h2", "h3", "h4"])
             title = squash(heading.get_text()) if heading else ""
             if _FUNDING_HEADING.search(title) and not _NOT_FUNDING_HEADING.search(title):
                 return _body_text(section)
         return None
 
     def parse_references(self):
-        section = self.soup.find("section", id="section-references")
+        section = _sx.find(self.soup, "section", id="section-references")
         entries = []
-        for p in section.find_all("p", class_="ref-list") if section else []:
-            num, body = p.find(class_="ref-list-num"), p.find(class_="ref-list-text") or p
-            links = body.find_all("a", href=True)
-            parts = [t for t in body.find_all(string=True)
+        for p in _sx.find_all(section, "p", class_="ref-list") if section else []:
+            num, body = _sx.find(p, class_="ref-list-num"), _sx.find(p, class_="ref-list-text") or p
+            links = _sx.find_all(body, "a", href=True)
+            parts = [t for t in _sx.find_all(body, string=True)
                      if not (t.parent.name == "a" and "pubid" in (t.parent.get("class") or []))
                      and not (num and num in t.parents)]
             raw = squash("".join(parts))
@@ -247,21 +248,21 @@ class EMHSwissMedical(PublisherParser):
     # ---- Swiss Medical Forum's layout
 
     def _mf_reference_boxes(self):
-        for title in self.soup.find_all("a", class_="emh-content-accordion__title"):
+        for title in _sx.find_all(self.soup, "a", class_="emh-content-accordion__title"):
             if _MF_REFERENCE_TITLE.match(squash(title.get_text())):
-                return title.parent.find_all("div", class_="emh-content-accordion__textbox")
+                return _sx.find_all(title.parent, "div", class_="emh-content-accordion__textbox")
         return []
 
     def parse_mf_references(self):
         entries = []
         for box in self._mf_reference_boxes():
-            for item in box.find_all(class_="article-detail-recommendations__item-title") or [box]:
+            for item in _sx.find_all(box, class_="article-detail-recommendations__item-title") or [box]:
                 raw = squash(item.get_text(" "))
                 number = None
                 if m := _TYPED_NUMBER.match(raw):
                     number, raw = int(m.group(1)), raw[m.end():].strip()
                 if raw:
-                    entries.append((number, raw, item.find_all("a", href=True)))
+                    entries.append((number, raw, _sx.find_all(item, "a", href=True)))
         return _numbered(entries)
 
     # ----

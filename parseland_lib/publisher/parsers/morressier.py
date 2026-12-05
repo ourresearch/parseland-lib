@@ -16,6 +16,7 @@ not an affiliation, so it is left out; so is a department that is the user's job
 or only punctuation ("."). The JSON's e-mail addresses are never shown on the page: no author is marked
 corresponding. The poster's abstract is `paper_abstract`; a trailing "References" block printed inside it is cut.
 """
+from parseland_lib import soup_index as _sx
 import json
 import re
 
@@ -94,8 +95,8 @@ class Morressier(PublisherParser):
         # CPU rule): Morressier's app sets <meta name="twitter:site" content="@Morressier"> on every page, both app
         # versions and the 404 page. The answer is kept: authors_found(), parse() and the caller all ask.
         if getattr(self, "_claimed", None) is None:
-            head = self.soup.head
-            meta = head.find("meta", attrs={"name": "twitter:site"}) if head is not None else None
+            head = _sx.child(self.soup, "head")
+            meta = _sx.find(head, "meta", attrs={"name": "twitter:site"}) if head is not None else None
             self._claimed = meta is not None and (meta.get("content") or "").strip().lower() == "@morressier"
         return self._claimed
 
@@ -104,7 +105,7 @@ class Morressier(PublisherParser):
         if hasattr(self, "_rec"):
             return self._rec
         self._rec = (None, {})
-        tag = self.soup.find("script", id="__NEXT_DATA__")
+        tag = _sx.find(self.soup, "script", id="__NEXT_DATA__")
         try:
             data = json.loads(tag.string) if tag is not None and tag.string else {}
         except ValueError:

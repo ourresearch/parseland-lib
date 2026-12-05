@@ -18,6 +18,7 @@ between the links. When an article has no abstract the page shows the body's ope
 not an abstract. The page shows no corresponding author, no acknowledgments, and loads its reference list into an
 iframe, so none of those are read. Bylines are in the article's language (Chinese characters on most pages).
 """
+from parseland_lib import soup_index as _sx
 import re
 
 from bs4 import Comment, NavigableString, Tag
@@ -37,11 +38,13 @@ def _cnki_head(soup):
     """The claim's cheap first test: does <head> link CNKI's kcms detail assets (piccache.cnki.net/.../kcms8/detail/)?
     Every parser's claim runs on every DOI page (#2239: under 0.5 ms a page it does not claim), so <head> is reached
     through direct children only and only its link and script tags are read."""
-    html = soup.find("html", recursive=False)
+    if _sx.values_absent(soup, ("href", "cnki.net/"), ("src", "cnki.net/")):
+        return False  # (no address names the site)
+    html = _sx.find(soup, "html", recursive=False)
     head = (html or soup).find("head", recursive=False)
     if head is None:
         return False
-    for tag in head.find_all(("link", "script")):
+    for tag in _sx.find_all(head, ("link", "script")):
         url = tag.get("href") or tag.get("src") or ""
         if "cnki.net/" in url and "/kcms" in url:
             return True
@@ -62,8 +65,8 @@ class Cnki(PublisherParser):
         if not hasattr(self, "_byline_found"):
             self._byline_found = None
             if _cnki_head(self.soup):
-                block = self.soup.find("h3", id="authorpart")
-                if block is not None and block.find("span", recursive=False) is not None:
+                block = _sx.find(self.soup, "h3", id="authorpart")
+                if block is not None and _sx.find(block, "span", recursive=False) is not None:
                     self._byline_found = block
         return self._byline_found
 
@@ -88,12 +91,12 @@ class Cnki(PublisherParser):
     def _names(self, block):
         """[(name, [label])] in byline order."""
         out = []
-        for span in block.find_all("span", recursive=False):
-            node = span.find("a") or span
-            name = "".join(s for s in node.find_all(string=True) if s.find_parent("sup") is None)
+        for span in _sx.find_all(block, "span", recursive=False):
+            node = _sx.find(span, "a") or span
+            name = "".join(s for s in _sx.find_all(node, string=True) if s.find_parent("sup") is None)
             name = _clean(name).strip(_NAME_TRIM)
             if name:
-                sup = node.find("sup") or span.find("sup")
+                sup = _sx.find(node, "sup") or _sx.find(span, "sup")
                 out.append((name, self._marks(sup) if sup is not None else []))
         return out
 
@@ -132,7 +135,7 @@ class Cnki(PublisherParser):
     # ---- abstract and funding ----
 
     def _abstract(self):
-        span = self.soup.find("span", id="ChDivSummary")
+        span = _sx.find(self.soup, "span", id="ChDivSummary")
         if span is None:
             return None
         text = _clean(span.get_text(""))
@@ -141,7 +144,7 @@ class Cnki(PublisherParser):
         return text
 
     def _funding(self):
-        p = self.soup.find("p", class_="funds")
+        p = _sx.find(self.soup, "p", class_="funds")
         if p is None:
             return None
         text = _clean(p.get_text("")).rstrip(_FUND_TRIM)

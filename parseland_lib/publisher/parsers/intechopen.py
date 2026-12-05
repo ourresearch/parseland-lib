@@ -10,6 +10,7 @@ line): neither has the block, so they stay with the generic parser. The page-sta
 author profiles (current institutions, often of other chapters): never read. Acknowledgments and reference lists come
 from parse.py's shared back-matter readers, which already read this site's pages.
 """
+from parseland_lib import soup_index as _sx
 import re
 
 from bs4 import Comment, NavigableString
@@ -42,26 +43,26 @@ class IntechOpen(PublisherParser):
 
     def _intechopen_head(self):
         # the <html> element's own child only: soup.head searches the whole tree when a page has no <head>
-        root = self.soup.html
-        head = root.find("head", recursive=False) if root is not None else None
+        root = _sx.child(self.soup, "html")
+        head = _sx.find(root, "head", recursive=False) if root is not None else None
         if head is None:
             return False
-        og_url = head.find("meta", property="og:url")
+        og_url = _sx.find(head, "meta", property="og:url")
         if og_url is not None:
             return "intechopen.com/" in (og_url.get("content") or "")
-        return any("cdnintech.com/web/frontend/" in (style.string or "") for style in head.find_all("style"))
+        return any("cdnintech.com/web/frontend/" in (style.string or "") for style in _sx.find_all(head, "style"))
 
     def _section(self):
         if not hasattr(self, "_block"):
-            self._block = self.soup.find(id=_SECTION_ID)
+            self._block = _sx.find(self.soup, id=_SECTION_ID)
         return self._block
 
     def _authors(self):
         block = self._section()
-        noted = any(_NOTE.match(_squash(p.get_text(" "))) for p in block.find_all("p"))
+        noted = any(_NOTE.match(_squash(p.get_text(" "))) for p in _sx.find_all(block, "p"))
         authors, by_name = [], {}
-        for item in block.select("li.authorsItem"):
-            heading = item.find("h4")
+        for item in _sx.select(block, "li.authorsItem"):
+            heading = _sx.find(item, "h4")
             if heading is None:
                 continue
             starred, parts = False, []
@@ -75,7 +76,7 @@ class IntechOpen(PublisherParser):
             name = _squash(" ".join(parts)).rstrip("*").strip()
             if not name:
                 continue
-            affiliations = [aff for li in item.select("span.position li") if (aff := _squash(li.get_text(" ")))]
+            affiliations = [aff for li in _sx.select(item, "span.position li") if (aff := _squash(li.get_text(" ")))]
             if name in by_name:  # a name listed twice is one author (the byline and the tags list it once)
                 known = by_name[name]
                 known["affiliations"] += [a for a in affiliations if a not in known["affiliations"]]
@@ -88,12 +89,12 @@ class IntechOpen(PublisherParser):
     def _abstract(self):
         # the block headed "Abstract"; an introductory chapter shows the book's description in the same block,
         # under the book's title, and that is not the chapter's abstract
-        for intro in self.soup.select("div.intro"):
-            heading = intro.find("h2")
+        for intro in _sx.select(self.soup, "div.intro"):
+            heading = _sx.find(intro, "h2")
             if heading is None or _squash(heading.get_text()).lower() != "abstract":
                 continue
-            body = intro.select_one("div.body") or intro
-            text = _squash(" ".join(p.get_text(" ") for p in body.find_all("p")) or body.get_text(" "))
+            body = _sx.select_one(intro, "div.body") or intro
+            text = _squash(" ".join(p.get_text(" ") for p in _sx.find_all(body, "p")) or body.get_text(" "))
             return text or None
         return None
 

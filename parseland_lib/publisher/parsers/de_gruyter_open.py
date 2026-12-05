@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 import html
 import json
 import re
@@ -18,21 +19,21 @@ class DeGruyterOpen(PublisherParser):
     parser_name = "de_gruyter_open"
 
     def is_publisher_specific_parser(self):
-        return bool(self.soup.find(lambda
-                                       tag: 'Sciendo is a De Gruyter company'.lower() in tag.text.lower()))
+        found = lambda tag: 'Sciendo is a De Gruyter company'.lower() in tag.text.lower()  # noqa: E731
+        return bool(_sx.find_where_text(self.soup, 'Sciendo is a De Gruyter company'.lower(), True, found, found))
 
     def is_sciendo_page(self):
         """One <head> tag, before any whole-page search: production asks every parser on every DOI page (#2239)."""
-        page = self.soup.find('html', recursive=False)
-        head = page.find('head', recursive=False) if page else None
-        image = head.find('meta', attrs={'property': 'og:image'}, recursive=False) if head else None
+        page = _sx.find(self.soup, 'html', recursive=False)
+        head = _sx.find(page, 'head', recursive=False) if page else None
+        image = _sx.find(head, 'meta', attrs={'property': 'og:image'}, recursive=False) if head else None
         return bool(image) and SCIENDO_IMAGE in (image.get('content') or '')
 
     def authors_found(self):
-        return self.is_sciendo_page() and bool(self.soup.select('div[class*=author-popup]'))
+        return self.is_sciendo_page() and bool(_sx.select(self.soup, 'div[class*=author-popup]'))
 
     def parse_json(self):
-        if json_tag := self.soup.select_one('script#__NEXT_DATA__'):
+        if json_tag := _sx.select_one(self.soup, 'script#__NEXT_DATA__'):
             return json.loads(json_tag.text)
         return {}
 

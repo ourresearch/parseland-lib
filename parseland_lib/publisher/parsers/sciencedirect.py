@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 import json
 import re
 
@@ -12,15 +13,15 @@ class ScienceDirect(PublisherParser):
         return self.domain_in_canonical_link("sciencedirect.com")
 
     def authors_found(self):
-        return self.soup.find_all("a", class_="author") or self.soup.select(
+        return _sx.find_all(self.soup, "a", class_="author") or _sx.select(self.soup, 
             'div#author-group')
 
     def get_collab_authors(self):
-        groups = self.soup.select('div.author-collaboration div.author-group')
+        groups = _sx.select(self.soup, 'div.author-collaboration div.author-group')
         authors = []
         for group in groups:
-            aff = group.select_one('dl.affiliation').text.strip()
-            for author_tag in group.select('span.button-link-text'):
+            aff = _sx.select_one(group, 'dl.affiliation').text.strip()
+            for author_tag in _sx.select(group, 'span.button-link-text'):
                 name = author_tag.get_text(separator=' ')
                 authors.append({'name': name,
                                 'affiliations': [aff],
@@ -45,7 +46,7 @@ class ScienceDirect(PublisherParser):
         if len(html_authors) > len(json_resp['authors']):
             abstract = json_resp.get('abstract')
             if not abstract:
-                if abstract_tags := self.soup.select('div.abstract.author p'):
+                if abstract_tags := _sx.select(self.soup, 'div.abstract.author p'):
                     abstract = '\n'.join([tag.text for tag in abstract_tags])
             resp = {"authors": html_authors, "abstract": abstract}
         else:
@@ -61,19 +62,19 @@ class ScienceDirect(PublisherParser):
         div.author-group containing inline dl.affiliation elements.
         Returns a list of author dicts, or empty list if not expanded format.
         """
-        author_groups = self.soup.select('div.author-group')
+        author_groups = _sx.select(self.soup, 'div.author-group')
         # Non-expanded pages have 0-1 author-group divs; expanded have many
         groups_with_names = [
             ag for ag in author_groups
-            if ag.select_one('span.given-name') or ag.select_one('span.text.surname')
+            if _sx.select_one(ag, 'span.given-name') or _sx.select_one(ag, 'span.text.surname')
         ]
         if len(groups_with_names) < 2:
             return []
 
         authors = []
         for ag in groups_with_names:
-            given_el = ag.select_one('span.given-name')
-            surname_el = ag.select_one('span.text.surname')
+            given_el = _sx.select_one(ag, 'span.given-name')
+            surname_el = _sx.select_one(ag, 'span.text.surname')
             given = given_el.text.strip() if given_el else None
             family = surname_el.text.strip() if surname_el else None
             if not (given or family):
@@ -82,10 +83,10 @@ class ScienceDirect(PublisherParser):
             name = " ".join([n for n in [given, family] if n])
             affiliations = [
                 dd.text.strip()
-                for dd in ag.select('dl.affiliation > dd')
+                for dd in _sx.select(ag, 'dl.affiliation > dd')
                 if dd.text.strip()
             ]
-            is_corresponding = bool(ag.select_one('svg[title*="orrespond"]'))
+            is_corresponding = bool(_sx.select_one(ag, 'svg[title*="orrespond"]'))
 
             authors.append({
                 "name": name,
@@ -120,7 +121,7 @@ class ScienceDirect(PublisherParser):
         all_authors = self.page_state_authors(science_direct_json)
         # first try parsing abstract text through html
         abstract = None
-        if abstract_tags := self.soup.select('div.abstract.author p'):
+        if abstract_tags := _sx.select(self.soup, 'div.abstract.author p'):
             abstract = '\n'.join([tag.text for tag in abstract_tags])
         if not abstract:
             # try parsing through json
@@ -318,7 +319,7 @@ class ScienceDirect(PublisherParser):
         return re.sub(r"^[\s(),;.]+", "", text).rstrip(" ,;")
 
     def has_collab(self):
-        return bool(self.soup.select('div.author-collaboration'))
+        return bool(_sx.select(self.soup, 'div.author-collaboration'))
 
     def abstract_text(self, abstracts_json):
         if isinstance(abstracts_json, list):
@@ -347,7 +348,7 @@ class ScienceDirect(PublisherParser):
         3. window.__PRELOADED_STATE__ = JSON.parse("...") in regular script (escaped JSON)
         """
         # Method 1: Look for <script type="application/json">
-        json_script = self.soup.find("script", type="application/json")
+        json_script = _sx.find(self.soup, "script", type="application/json")
         if json_script:
             raw_json = json_script.text
             loaded_json = json.loads(raw_json)
@@ -356,7 +357,7 @@ class ScienceDirect(PublisherParser):
             return loaded_json
 
         # Method 2: Look for __PRELOADED_STATE__ = {...} (raw JSON)
-        for script in self.soup.find_all("script"):
+        for script in _sx.find_all(self.soup, "script"):
             content = script.string or ""
             if "__PRELOADED_STATE__" in content and "JSON.parse" not in content:
                 match = re.search(r"__PRELOADED_STATE__\s*=\s*(\{.*\})\s*;?\s*$", content, re.DOTALL)
@@ -367,12 +368,12 @@ class ScienceDirect(PublisherParser):
                         continue
 
         # Method 3: Look for __PRELOADED_STATE__ = JSON.parse("...") (escaped JSON string)
-        for script in self.soup.find_all("script"):
+        for script in _sx.find_all(self.soup, "script"):
             content = script.string or ""
             if "__PRELOADED_STATE__" in content and "JSON.parse" in content:
                 # Find the JSON string inside JSON.parse("...")
                 for marker in ['window.__PRELOADED_STATE__ = JSON.parse("', '__PRELOADED_STATE__ = JSON.parse("']:
-                    start_idx = content.find(marker)
+                    start_idx = _sx.find(content, marker)
                     if start_idx != -1:
                         start_idx += len(marker)
                         # Find closing ") - use rfind to get the LAST occurrence

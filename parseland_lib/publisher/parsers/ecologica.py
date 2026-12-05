@@ -23,6 +23,7 @@ What it reads, as both blind labellers read the build pages (label-v1):
 - funding_statement: 基金项目, else Fund Project.
 Not read: the site's old view_abstract.aspx pages (no strAuthorsJson; about 1 page in 80).
 """
+from parseland_lib import soup_index as _sx
 import json
 import re
 
@@ -39,11 +40,11 @@ def _journal_tag(soup):
     """The claim's cheap first test: the citation_journal_title tag in <head> names the journal. Every parser's claim
     runs on every page (#2239: under 0.5 ms a page it does not claim), so <head> is reached through direct children
     only and its meta tags alone are searched."""
-    html = soup.find("html", recursive=False)
+    html = _sx.find(soup, "html", recursive=False)
     head = (html or soup).find("head", recursive=False)
     if head is None:
         return False
-    for tag in head.find_all("meta"):
+    for tag in _sx.find_all(head, "meta"):
         if (tag.get("name") or "").lower() == "citation_journal_title":
             return (tag.get("content") or "").strip() == JOURNAL
     return False
@@ -92,7 +93,7 @@ class Ecologica(PublisherParser):
         """The script's author records, or [] when the page has none or they can't be read."""
         if not hasattr(self, "_records"):
             self._records = []
-            for script in self.soup.find_all("script", src=False):
+            for script in _sx.find_all(self.soup, "script", src=False):
                 m = _AUTHORS_JSON.search(script.string or "")
                 if not m:
                     continue
@@ -106,13 +107,13 @@ class Ecologica(PublisherParser):
         return self._records
 
     def parse(self):
-        printed = _text(self.soup.find("p", id="DisplayCnInstitutionValue"))
+        printed = _text(_sx.find(self.soup, "p", id="DisplayCnInstitutionValue"))
         affiliations = _split_institutions(printed) if printed else []
         authors = []
         for record in self._json_authors():
             name = _WS.sub(" ", str(record.get("cn_name") or record.get("en_name") or "")).strip()
             if name:
                 authors.append({"name": name, "affiliations": list(affiliations), "is_corresponding": False})
-        funding = _text(self.soup.find("p", id="CnFundProjectValue")) or _text(self.soup.find("p", id="EnFundProjectValue"))
+        funding = _text(_sx.find(self.soup, "p", id="CnFundProjectValue")) or _text(_sx.find(self.soup, "p", id="EnFundProjectValue"))
         return {"authors": authors, "abstract": None, "acknowledgments": None, "funding_statement": funding or None,
                 "references": None, "references_complete": False}

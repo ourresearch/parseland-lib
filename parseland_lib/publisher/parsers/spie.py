@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 import re
 
 from bs4 import NavigableString
@@ -10,11 +11,11 @@ class SPIE(PublisherParser):
     parser_name = "spie"
 
     def is_publisher_specific_parser(self):
-        link = self.soup.find("a", class_="logo")
+        link = _sx.find(self.soup, "a", class_="logo")
         return link and "spie.org" in link.get("href")
 
     def authors_found(self):
-        return self.soup.find(id="affiliations")
+        return _sx.find(self.soup, id="affiliations")
 
     def parse(self):
         authors = self.get_authors()
@@ -27,17 +28,17 @@ class SPIE(PublisherParser):
 
     def get_authors(self):
         authors = []
-        author_soup = self.soup.find(id="affiliations")
+        author_soup = _sx.find(self.soup, id="affiliations")
         # find and remove orcid link
-        links = author_soup.findAll("a")
+        links = _sx.find_all(author_soup, "a")
         for link in links:
             if "orcid.org" in link.get("href"):
                 link.decompose()
 
-        author_soup = author_soup.b.findAll("sup")
+        author_soup = _sx.find_all(author_soup.b, "sup")
         # the byline's citation_author tags, in the same order: a name the byline text does not give is read there
         meta_names = [tag.get("content", "").strip()
-                      for tag in self.soup.find_all("meta", attrs={"name": "citation_author"})]
+                      for tag in _sx.find_all(self.soup, "meta", attrs={"name": "citation_author"})]
         for i, author in enumerate(author_soup):
             # An author with an ORCID iD prints "Name<a orcid/>,<sup>": with the link gone the text before the mark is
             # two strings, and the one next to it is only ",". That author was read as "" and then dropped, which moved
@@ -60,11 +61,11 @@ class SPIE(PublisherParser):
         return authors
 
     def get_affiliations(self):
-        aff_soup = self.soup.find(id="affiliations")
+        aff_soup = _sx.find(self.soup, id="affiliations")
 
         results = []
         if aff_soup:
-            affiliations = aff_soup.find("br").find_next_siblings("sup")
+            affiliations = _sx.find(aff_soup, "br").find_next_siblings("sup")
             for affiliation in affiliations:
                 # affiliation id
                 aff_id = affiliation.text

@@ -11,12 +11,13 @@ the page never shows, so nobody is marked corresponding (label-v1). The page sho
 funding statement or reference list (span#lblReferences is always empty). "Proceeding not found / withdrawn" pages
 carry the same <head> title but no citation tags and no span#lblAbstract, and are not read.
 """
+from parseland_lib import soup_index as _sx
 from parseland_lib.publisher.parsers.parser import PublisherParser
 from parseland_lib.publisher.parsers.utils import squash
 
 
 def _head(soup):
-    html = soup.find("html", recursive=False)
+    html = _sx.find(soup, "html", recursive=False)
     return (html or soup).find("head", recursive=False)
 
 
@@ -29,13 +30,13 @@ class ActaPress(PublisherParser):
         claim = self.__dict__.get("_actapress_claim")
         if claim is None:
             head = _head(self.soup)
-            tag = head.find("meta", attrs={"name": "citation_publisher"}) if head is not None else None
+            tag = _sx.find(head, "meta", attrs={"name": "citation_publisher"}) if head is not None else None
             claim = tag is not None and squash(tag.get("content")).lower() == "acta press"
             self._actapress_claim = claim
         return claim
 
     def _abstract_span(self):
-        return self.soup.find("span", id="lblAbstract")
+        return _sx.find(self.soup, "span", id="lblAbstract")
 
     def authors_found(self):
         return self.is_publisher_specific_parser() and self._abstract_span() is not None

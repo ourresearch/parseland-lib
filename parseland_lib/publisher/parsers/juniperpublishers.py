@@ -7,6 +7,7 @@ article has one, and the references are one ``<ol>``. Its citation_author meta t
 byline and hang institutions on the wrong authors, and its description meta tag is the introduction's first sentence,
 so the generic parser got affiliations wrong and no abstract.
 """
+from parseland_lib import soup_index as _sx
 import re
 
 from bs4 import Comment, NavigableString, Tag
@@ -42,10 +43,10 @@ class JuniperPublishers(PublisherParser):
     def is_publisher_specific_parser(self):
         # citation_publisher on current pages; pages from 2017-18 carry no citation meta tags but the site's icon
         return bool(self.substr_in_citation_publisher("Juniper Publishers")
-                    or self.soup.select_one('link[href*="Juniper-icon"]'))
+                    or _sx.select_one(self.soup, 'link[href*="Juniper-icon"]'))
 
     def authors_found(self):
-        return bool(self.is_publisher_specific_parser() and self.soup.select_one("h3.authors"))
+        return bool(self.is_publisher_specific_parser() and _sx.select_one(self.soup, "h3.authors"))
 
     # ---- byline
 
@@ -98,10 +99,10 @@ class JuniperPublishers(PublisherParser):
         for p in h3.find_next_siblings():
             if p.name != "p" or _HEADER_END.search(p.get_text()):
                 break
-            if p.find("i") is None:
+            if _sx.find(p, "i") is None:
                 continue
-            keys = [k for sup in p.find_all("sup") for k in re.findall(r"\d+", sup.get_text())]
-            text = _clean("".join(s for s in p.find_all(string=True) if s.find_parent("sup") is None))
+            keys = [k for sup in _sx.find_all(p, "sup") for k in re.findall(r"\d+", sup.get_text())]
+            text = _clean("".join(s for s in _sx.find_all(p, string=True) if s.find_parent("sup") is None))
             if keys:  # "<sup>1</sup>1Department of ..." repeats the mark
                 text = re.sub(rf"^{re.escape(keys[0])}(?=[A-Z])", "", text).strip()
             if not text:
@@ -120,7 +121,7 @@ class JuniperPublishers(PublisherParser):
         return None
 
     def parse_authors(self):
-        h3 = self.soup.select_one("h3.authors")
+        h3 = _sx.select_one(self.soup, "h3.authors")
         byline = self._byline(h3)
         keyed, common = self._affiliations(h3)
         note = self._corresponding_note(h3)
@@ -141,7 +142,7 @@ class JuniperPublishers(PublisherParser):
     # ---- sections
 
     def _headings(self):
-        return self.soup.select("h2.heading")
+        return _sx.select(self.soup, "h2.heading")
 
     @staticmethod
     def _section_paragraphs(heading, stop=None):
@@ -149,7 +150,7 @@ class JuniperPublishers(PublisherParser):
         for sib in heading.next_siblings:
             if not isinstance(sib, Tag):
                 continue
-            if sib.name == "h2" or "dropdown" in (sib.get("class") or []) or sib.find("h2") is not None:
+            if sib.name == "h2" or "dropdown" in (sib.get("class") or []) or _sx.find(sib, "h2") is not None:
                 break
             text = _clean(sib.get_text())
             if stop is not None and stop.match(text):
@@ -172,7 +173,7 @@ class JuniperPublishers(PublisherParser):
 
     @staticmethod
     def _doi(li):
-        for a in li.find_all("a", href=True):
+        for a in _sx.find_all(li, "a", href=True):
             if m := _DOI_LINK.search(a["href"]):
                 return m.group(1).rstrip(".,;")
         if m := _DOI_TEXT.search(li.get_text()):
@@ -189,21 +190,21 @@ class JuniperPublishers(PublisherParser):
         for sib in heading.next_siblings:
             if not isinstance(sib, Tag):
                 continue
-            if sib.name == "h2" or "dropdown" in (sib.get("class") or []) or sib.find("h2") is not None:
+            if sib.name == "h2" or "dropdown" in (sib.get("class") or []) or _sx.find(sib, "h2") is not None:
                 break
             if sib.name != "ol":
                 if _clean(sib.get_text()):
                     complete = False  # reference text outside the list
                 continue
             start = int(sib["start"]) if (sib.get("start") or "").isdecimal() else 1
-            if start != expected or sib.find("ol") is not None or _MORE.search(sib.get_text()):
+            if start != expected or _sx.find(sib, "ol") is not None or _MORE.search(sib.get_text()):
                 complete = False
-            for li in sib.find_all("li", recursive=False):
+            for li in _sx.find_all(sib, "li", recursive=False):
                 raw = _clean(li.get_text())
                 if not raw:
                     continue
                 refs.append({"position": len(refs) + 1, "raw": raw, "doi": self._doi(li)})
-            expected = start + len(sib.find_all("li", recursive=False))
+            expected = start + len(_sx.find_all(sib, "li", recursive=False))
         if not refs:
             return None, False
         return refs, complete

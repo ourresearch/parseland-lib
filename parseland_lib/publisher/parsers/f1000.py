@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 from bs4 import NavigableString, Tag
 
 from parseland_lib.publisher.parsers.parser import PublisherParser
@@ -10,10 +11,10 @@ class F1000(PublisherParser):
         return self.substr_in_citation_journal_title('f1000')
 
     def authors_found(self):
-        return self.soup.select_one('.asset-authors')
+        return _sx.select_one(self.soup, '.asset-authors')
 
     def parse_affiliations(self):
-        affs_tag = self.soup.select_one('.author-affiliations')
+        affs_tag = _sx.select_one(self.soup, '.author-affiliations')
         affs = {}
         current_num = None
         for tag in affs_tag.children:
@@ -24,7 +25,7 @@ class F1000(PublisherParser):
         return affs
 
     def parse_authors(self):
-        authors_tag = self.soup.select_one('.asset-authors')
+        authors_tag = _sx.select_one(self.soup, '.asset-authors')
         affs = self.parse_affiliations()
         authors = []
         for tag in authors_tag.children:
@@ -43,9 +44,9 @@ class F1000(PublisherParser):
         return authors
 
     def parse_abstract(self):
-        if abs_tag := self.soup.select_one('.abstract__content'):
+        if abs_tag := _sx.select_one(self.soup, '.abstract__content'):
             if not abs_tag.text.strip():
-                if abs_tag := abs_tag.select_one('input[type=hidden]'):
+                if abs_tag := _sx.select_one(abs_tag, 'input[type=hidden]'):
                     return abs_tag.attrs['value']
             return abs_tag.text.strip()
         return None

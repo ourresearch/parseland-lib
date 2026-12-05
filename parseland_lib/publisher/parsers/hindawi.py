@@ -1,7 +1,11 @@
+from parseland_lib import soup_index as _sx
 import json
 
 from parseland_lib.publisher.parsers.parser import PublisherParser
 from parseland_lib.publisher.parsers.utils import remove_parents
+
+
+_SHOW_MORE = lambda tag: 'Show more' in tag.text  # noqa: E731
 
 
 class Hindawi(PublisherParser):
@@ -11,15 +15,15 @@ class Hindawi(PublisherParser):
         return self.domain_in_canonical_link('hindawi.com')
 
     def authors_found(self):
-        return bool(self.soup.select('.article_authors') or self.soup.select(
+        return bool(_sx.select(self.soup, '.article_authors') or _sx.select(self.soup, 
             '.articleHeader__authors'))
 
     def parse_affiliations_1(self):
         affs = {}
         if show_more_btn := remove_parents(
-                self.soup.find_all(lambda tag: 'Show more' in tag.text)):
+                _sx.find_all_where_text(self.soup, 'Show more', False, _SHOW_MORE, _SHOW_MORE)):
             affs_tag = show_more_btn[0].previous_sibling
-            affs_tags = affs_tag.find_all('p')
+            affs_tags = _sx.find_all(affs_tag, 'p')
             for tag in affs_tags:
                 sup = tag.sup.text
                 name = tag.span.text
@@ -29,12 +33,12 @@ class Hindawi(PublisherParser):
     def parse_authors(self):
         authors = []
         affs = self.parse_affiliations_1()
-        author_tags = self.soup.select('.article_authors > span')
+        author_tags = _sx.select(self.soup, '.article_authors > span')
         for tag in author_tags:
             name = tag.next_element.text
             author = {'name': name, 'affiliations': [],
                       'is_corresponding': bool(
-                          tag.select_one('a[href*=mailto]'))}
+                          _sx.select_one(tag, 'a[href*=mailto]'))}
             sups = tag.sup
             for sup in sups:
                 if sup.text and sup.text.isnumeric():
@@ -43,7 +47,7 @@ class Hindawi(PublisherParser):
         return authors
 
     def parse_abstract(self):
-        return self.soup.select_one('#abstract').find_next_sibling('p').text
+        return _sx.select_one(self.soup, '#abstract').find_next_sibling('p').text
 
     @staticmethod
     def format_aff(aff_obj):
@@ -51,7 +55,7 @@ class Hindawi(PublisherParser):
 
     def parse_json(self):
         authors = []
-        data_tag = self.soup.select_one('script#__NEXT_DATA__')
+        data_tag = _sx.select_one(self.soup, 'script#__NEXT_DATA__')
         j = json.loads(data_tag.text)
         article_obj = j['props']['pageProps']['article']
         article_obj['affiliations'] = sorted(article_obj['affiliations'], key=lambda obj: obj['affId'])

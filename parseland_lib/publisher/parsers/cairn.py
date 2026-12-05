@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 import copy
 import re
 from urllib.parse import unquote
@@ -32,8 +33,8 @@ class CAIRN(PublisherParser):
         return self._claimed
 
     def _claim(self):
-        return bool(self.soup.select('div.auteur')) or bool(
-            self.is_publisher_specific_parser() and self.soup.select_one(self._REFERENCE_ITEMS))
+        return bool(_sx.select(self.soup, 'div.auteur')) or bool(
+            self.is_publisher_specific_parser() and _sx.select_one(self.soup, self._REFERENCE_ITEMS))
 
     def _might_claim(self):
         """False only when _claim() is surely False: no tag has a class naming "auteur" or an id naming
@@ -41,7 +42,11 @@ class CAIRN(PublisherParser):
         selects cost: every PublisherParser is asked authors_found() on every DOI page, so this is paid on every page
         (oxjob #2239's per-page CPU budget). It can't be a <head>-only test: div.auteur is also the byline on
         non-Cairn (Lodel) pages, which this parser has always claimed."""
-        for el in self.soup.descendants:
+        classed = _sx.class_tags(self.soup, lambda name: "auteur" in name.lower())
+        named = _sx.id_tags(self.soup, lambda value: "decoupe-bibliographie" in value.lower())
+        # (an index has the tags whose class names or id may pass: a name in a class list, or its value split at
+        # white space, holds "auteur" when the list's names joined by spaces do, the word having no space)
+        for el in self.soup.descendants if classed is None or named is None else classed + named:
             if not isinstance(el, Tag) or not el.attrs:
                 continue
             classes = el.attrs.get("class")
@@ -53,13 +58,13 @@ class CAIRN(PublisherParser):
         return False
 
     def parse_authors(self):
-        author_tags = self.soup.select('div.auteur')
+        author_tags = _sx.select(self.soup, 'div.auteur')
         authors = []
         for author_tag in author_tags:
-            name = ' '.join([tag.text for tag in author_tag.select_one('.nompers').children if len(tag.text) > 2])
+            name = ' '.join([tag.text for tag in _sx.select_one(author_tag, '.nompers').children if len(tag.text) > 2])
             affs = []
             aff_raw = ''
-            if aff_raw_tag := author_tag.select_one('div.affiliation'):
+            if aff_raw_tag := _sx.select_one(author_tag, 'div.affiliation'):
                 aff_raw = aff_raw_tag.text
                 aff = aff_raw_tag.text.split('E-mail')[0]
                 affs = [aff]
@@ -67,7 +72,7 @@ class CAIRN(PublisherParser):
         return authors
 
     def parse(self):
-        if self.soup.select('div.auteur'):
+        if _sx.select(self.soup, 'div.auteur'):
             result = {'authors': self.parse_authors() or self.parse_author_meta_tags(),
                       'abstract': self.parse_abstract_meta_tags()}
         else:
@@ -85,15 +90,15 @@ class CAIRN(PublisherParser):
         # imported here: back_matter imports this package, which imports every parser module
         from parseland_lib.back_matter import _clean_doi, _pick_doi, _printed_doi
 
-        section = self.soup.select_one("section#decoupe-bibliographie")
+        section = _sx.select_one(self.soup, "section#decoupe-bibliographie")
         if section is None:
             return None, False
         refs, numbers, skipped = [], [], False
-        for item in section.select("li.refbiblio"):
+        for item in _sx.select(section, "li.refbiblio"):
             found = self._ENTRY_ID.match(item.get("id") or "")
             numbers.append(int(found.group(1)) if found else None)
             item = copy.copy(item)
-            for button in item.select("a.reference-vers-autre-contenu"):  # "En ligne": a link to Cairn's copy
+            for button in _sx.select(item, "a.reference-vers-autre-contenu"):  # "En ligne": a link to Cairn's copy
                 button.decompose()
             raw = squash(item.get_text())
             if self._HEADING_ENTRY.match(raw):
@@ -101,14 +106,14 @@ class CAIRN(PublisherParser):
             if not raw:
                 skipped = True
                 continue
-            link = item.find("a", href=re.compile(r"doi\.org/10\."))
+            link = _sx.find(item, "a", href=re.compile(r"doi\.org/10\."))
             doi = _pick_doi(_clean_doi(unquote(link["href"])) if link is not None else None, _printed_doi(raw))
             refs.append({"position": len(refs) + 1, "raw": raw, "doi": doi})
         if not refs:
             return None, False
         whole = (not skipped and numbers == list(range(1, len(numbers) + 1))
-                 and len(section.find_all("li")) == len(numbers)
-                 and not section.find(string=self._MORE_MARKER))
+                 and len(_sx.find_all(section, "li")) == len(numbers)
+                 and not _sx.find(section, string=self._MORE_MARKER))
         return refs, whole
 
 

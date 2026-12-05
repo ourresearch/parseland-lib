@@ -19,6 +19,7 @@ citation_author tags, so their byline was lost: UN and WTO iLibrary print it in 
 OECD iLibrary as "Author(s) OECD" (a sidebar block, or a meta-item line on a book page). Group authors ("United
 Nations", "OECD") are authors by the labelling rubric.
 """
+from parseland_lib import soup_index as _sx
 import copy
 import re
 
@@ -38,8 +39,8 @@ _DOI = re.compile(r"\b(10\.\d{4,9}/\S+)")
 
 def _labelled_paragraph(block, label):
     """The <p> in `block` whose leading <strong> starts with `label` ("Author", "Affiliation")."""
-    for p in block.find_all("p") if block else []:
-        strong = p.find("strong")
+    for p in _sx.find_all(block, "p") if block else []:
+        strong = _sx.find(p, "strong")
         if strong and strong.get_text(strip=True).startswith(label):
             return p
     return None
@@ -63,17 +64,17 @@ class IngentaConnect(PublisherParser):
         self._pub2web_result = None
 
     def _is_pub2web(self):
-        head = self.soup.head
-        return head is not None and head.find(
+        head = _sx.child(self.soup, "head")
+        return head is not None and _sx.find(head, 
             "link", attrs={"rel": "schema.CRAWLER", "href": _PUB2WEB_CRAWLER}) is not None
 
     def _byline(self):
         # Every Ingenta Connect page carries IC.identifier in its <head>: a look at the small head first, so the
         # other DOI pages never pay for a whole-page search for the byline block.
-        head = self.soup.head
-        if head is None or head.find("meta", attrs={"name": "IC.identifier"}) is None:
+        head = _sx.child(self.soup, "head")
+        if head is None or _sx.find(head, "meta", attrs={"name": "IC.identifier"}) is None:
             return None
-        return _labelled_paragraph(self.soup.find("div", id="infoArticle"), "Author")
+        return _labelled_paragraph(_sx.find(self.soup, "div", id="infoArticle"), "Author")
 
     def is_publisher_specific_parser(self):
         if self._is_pub2web():
@@ -86,28 +87,28 @@ class IngentaConnect(PublisherParser):
         if self._is_pub2web():
             return bool(self._pub2web()["authors"])
         byline = self._byline()
-        return bool(byline and byline.find("a", href=_AUTHOR_LINK))
+        return bool(byline and _sx.find(byline, "a", href=_AUTHOR_LINK))
 
     # pub2web (oxjob #2268)
 
     def _has_author_tags(self):
-        return any((m.get("content") or "").strip() for m in self.soup.find_all("meta", attrs={"name": "citation_author"}))
+        return any((m.get("content") or "").strip() for m in _sx.find_all(self.soup, "meta", attrs={"name": "citation_author"}))
 
     def _pub2web_byline(self):
         """The names a book, chapter or statistics page credits, from its printed byline."""
         names = []
-        for box in self.soup.select(".item-metadata__maindata"):  # UN, WTO iLibrary; Intellect books
-            for label in box.select(".authors_label"):
+        for box in _sx.select(self.soup, ".item-metadata__maindata"):  # UN, WTO iLibrary; Intellect books
+            for label in _sx.select(box, ".authors_label"):
                 li = label.find_parent("li")
-                for a in li.select(".author-list__item a") if li else []:
+                for a in _sx.select(li, ".author-list__item a") if li else []:
                     if (name := _text(a)) and name not in names:
                         names.append(name)
             if names:
                 return names
         # OECD iLibrary: "Author(s)" over the name in a sidebar block (tables, graphs, chapters), or "Author(s): OECD"
         # on a book page. Every sampled page credits one name ("OECD"); a list's separator is unseen, so one name only.
-        lines = [_text(p) for p in self.soup.select(".block-infos-sidebar p")]
-        lines += [_text(span) for span in self.soup.select("span.meta-item")]
+        lines = [_text(p) for p in _sx.select(self.soup, ".block-infos-sidebar p")]
+        lines += [_text(span) for span in _sx.select(self.soup, "span.meta-item")]
         for line in lines:
             if match := _OECD_AUTHORS.match(line):
                 name = match.group(1).strip()
@@ -117,28 +118,28 @@ class IngentaConnect(PublisherParser):
     def _pub2web_own_description(self):
         """An OECD iLibrary book page's description: the book's own abstract. Chapter, table and graph pages
         (/content/component/...) print their parent book's description there, which is not theirs."""
-        stats = self.soup.find("meta", attrs={"name": "stats-meta"})
+        stats = _sx.find(self.soup, "meta", attrs={"name": "stats-meta"})
         if not stats or not (stats.get("data-itemid") or "").startswith("/content/publication/"):
             return None
-        block = self.soup.select_one(".main-content div.description")
+        block = _sx.select_one(self.soup, ".main-content div.description")
         text = _text(block) if block else ""
         return None if len(text) < 100 or is_not_abstract(text) else text
 
     def _pub2web_references(self):
         """The printed reference list: (references, complete). Complete only when the tab's stated count
         ("References (22)") matches the items listed."""
-        ol = self.soup.select_one("#referenceContainer ol#articlereference, #references ol#articlereference")
+        ol = _sx.select_one(self.soup, "#referenceContainer ol#articlereference, #references ol#articlereference")
         if ol is None:
             return None, False
         references = []
-        for li in ol.find_all("li", class_="refbody", recursive=False):
+        for li in _sx.find_all(ol, "li", class_="refbody", recursive=False):
             item = copy.copy(li)  # never edit the page: later readers share this soup
-            for link in item.select("span.refExternalLink, a.js-externallink"):
+            for link in _sx.select(item, "span.refExternalLink, a.js-externallink"):
                 link.decompose()
             if not (raw := squash(item.get_text())):  # the markup carries its own spaces: "(<span>1996</span>)"
                 continue
             doi = None
-            for a in li.select("a.doilink, span.refExternalLink a.externallink"):
+            for a in _sx.select(li, "a.doilink, span.refExternalLink a.externallink"):
                 if match := _DOI.search(a.get("href") or "") or _DOI.search(_text(a)):
                     doi = match.group(1).rstrip(".,;")
                     break
@@ -146,7 +147,7 @@ class IngentaConnect(PublisherParser):
         if not references:
             return None, False
         stated = None
-        for tab in self.soup.select("li#references strong.titleIcon"):
+        for tab in _sx.select(self.soup, "li#references strong.titleIcon"):
             if match := _REFERENCE_COUNT.match(_text(tab)):
                 stated = int(match.group(1))
         start = ol.get("start")
@@ -169,11 +170,11 @@ class IngentaConnect(PublisherParser):
 
     def parse_affiliations(self):
         """{"aff_N": text} for numbered affiliations, or {None: text} for one the page gives every author."""
-        p = _labelled_paragraph(self.soup.find("div", id="Info"), "Affiliation")
+        p = _labelled_paragraph(_sx.find(self.soup, "div", id="Info"), "Affiliation")
         if p is None:
             return {}
         numbered = {}
-        for label in p.find_all("strong", id=_AFF_ID):
+        for label in _sx.find_all(p, "strong", id=_AFF_ID):
             value = label.find_next_sibling("span")
             if value and (text := _text(value)):
                 numbered[label["id"]] = text
@@ -191,14 +192,14 @@ class IngentaConnect(PublisherParser):
                 if name := _given_family(_text(el)):
                     authors.append({"name": name, "affiliations": list(shared), "is_corresponding": None})
             elif el.name == "sup" and authors:
-                for ref in el.find_all("a", href=_AFF_REF):
+                for ref in _sx.find_all(el, "a", href=_AFF_REF):
                     aff = affiliations.get(ref["href"][1:])
                     if aff and aff not in authors[-1]["affiliations"]:
                         authors[-1]["affiliations"].append(aff)
         return authors
 
     def parse_abstract(self):
-        block = self.soup.find("div", id="Abst")
+        block = _sx.find(self.soup, "div", id="Abst")
         if block is None:
             return None
         text = re.sub(r"^abstract\s*[:.]?\s*", "", _text(block), flags=re.I)

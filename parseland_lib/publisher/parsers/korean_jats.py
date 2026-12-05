@@ -17,6 +17,7 @@ language (div#enNameColon and div#krNameColon, whose ids the vendor swaps: the K
 by its affiliation rows (a td, led by span.au-label when numbered), and one "Correspondence to :" note (span#cor1) led
 by the marker of the author it is for; the byline links that author's marker to #cor1.
 """
+from parseland_lib import soup_index as _sx
 import copy
 import re
 from urllib.parse import unquote
@@ -61,16 +62,16 @@ def _is_latin(text):
 def _head_urls(soup):
     """href/src of the <head>'s link and script tags: the claims' cheap first test (#2239: every parser's claim runs
     on every DOI page, so nothing walks the body before the head says the page may be this template's)."""
-    head = soup.head
+    head = _sx.child(soup, "head")
     if head is None:
         return []
-    return [t.get("href") or t.get("src") or "" for t in head.find_all(("link", "script"))]
+    return [t.get("href") or t.get("src") or "" for t in _sx.find_all(head, ("link", "script"))]
 
 
 def _contact_free(tag):
     """An affiliation line's text without its e-mail links and the contact details printed after the address."""
     line = copy.copy(tag)
-    for mail in line.find_all("a", href=re.compile(r"^mailto:", re.I)):
+    for mail in _sx.find_all(line, "a", href=re.compile(r"^mailto:", re.I)):
         mail.extract()
     return _BARE_CONTACT_TAIL.sub("", _CONTACT_TAIL.sub("", _clean(line.get_text()))).strip(" ,;")
 
@@ -120,7 +121,7 @@ def _reference(position, cell):
     """One reference: its text without the link icons, and the DOI the page links or tags it with."""
     cell = copy.copy(cell)
     doi = None
-    for tag in cell.find_all(["a", "img"]):
+    for tag in _sx.find_all(cell, ["a", "img"]):
         target = tag.get("href") or tag.get("doi") or ""
         if doi is None and (m := _DOI.search(target)):
             doi = unquote(m.group(1)).rstrip(".")
@@ -149,12 +150,12 @@ class KoreanJatsPreview(PublisherParser):
         """div#article-front of the view_article JATS preview, found once per parser; the <head> test comes first."""
         if "_front_found" not in self.__dict__:
             self._front_found = None
-            head = self.soup.head
+            head = _sx.child(self.soup, "head")
             if head is not None and any(u.endswith("/include/js/js_common.js") for u in _head_urls(self.soup)) and any(
-                    "/archive/view_article" in (m.get("content") or "") for m in head.find_all("meta")):
-                front = self.soup.select_one("div.article_wrapper div#article-front")
-                if front and front.select_one("div.contrib-group span.citation_author") \
-                        and front.select_one("div.author-aff"):
+                    "/archive/view_article" in (m.get("content") or "") for m in _sx.find_all(head, "meta")):
+                front = _sx.select_one(self.soup, "div.article_wrapper div#article-front")
+                if front and _sx.select_one(front, "div.contrib-group span.citation_author") \
+                        and _sx.select_one(front, "div.author-aff"):
                     self._front_found = front
         return self._front_found
 
@@ -165,11 +166,11 @@ class KoreanJatsPreview(PublisherParser):
         return self._front() is not None
 
     def _byline(self, front):
-        groups = [(g, [n for s in g.find_all("span", class_="citation_author") if (n := _clean(s.get_text()))])
-                  for g in front.select("div.contrib-group") if g.find("span", class_="citation_author")]
+        groups = [(g, [n for s in _sx.find_all(g, "span", class_="citation_author") if (n := _clean(s.get_text()))])
+                  for g in _sx.select(front, "div.contrib-group") if _sx.find(g, "span", class_="citation_author")]
         group, names = _fullest(groups)
         authors = []
-        for span in group.find_all("span", class_="citation_author"):
+        for span in _sx.find_all(group, "span", class_="citation_author"):
             after = []
             for sib in span.next_siblings:
                 if isinstance(sib, Tag):
@@ -204,20 +205,20 @@ class KoreanJatsPreview(PublisherParser):
         authors, latin = self._byline(front)
         if not authors:
             return []
-        box = front.select_one("div.author-aff")
+        box = _sx.select_one(front, "div.author-aff")
         affs = []
-        for div in box.find_all("div", class_="affiliation", recursive=False):
+        for div in _sx.find_all(box, "div", class_="affiliation", recursive=False):
             mark, sup = self._lead_mark(div)
             line = copy.copy(div)
             if sup is not None:
-                line.find("sup").extract()
+                _sx.find(line, "sup").extract()
             text = _contact_free(line)
             if sup is None and mark:
                 text = text[len(mark):].strip()
             if text:
                 affs.append((_marks(mark) if mark else set(), text))
         _assign_affiliations(authors, affs, latin)
-        for note in box.find_all("div", class_="corresponding-author", recursive=False):
+        for note in _sx.find_all(box, "div", class_="corresponding-author", recursive=False):
             text = _clean(note.get_text(" "))
             if _FIRST_AUTHOR_NOTE.search(text) and not _CORRESPONDING.search(text):
                 continue
@@ -242,15 +243,15 @@ class KoreanJatsPreview(PublisherParser):
     def _references(self):
         """div.section.ref-list > div.ref-list: one div per entry (p.ref-label "1. ", div.ref-content). A second
         list on the page (a competing one) means the first can't be called whole."""
-        lists = self.soup.select("div.section.ref-list > div.ref-list")
+        lists = _sx.select(self.soup, "div.section.ref-list > div.ref-list")
         if not lists:
             return None, False
         labels, refs = [], []
         for entry in lists[0].find_all("div", recursive=False):
-            content = entry.find("div", class_="ref-content")
+            content = _sx.find(entry, "div", class_="ref-content")
             if content is None:
                 continue
-            label = entry.find(class_="ref-label")
+            label = _sx.find(entry, class_="ref-label")
             labels.append(_clean(label.get_text()) if label else "")
             if ref := _reference(len(refs) + 1, content):
                 refs.append(ref)
@@ -267,8 +268,8 @@ class NurimediaXmlViewer(PublisherParser):
         if "_viewer_found" not in self.__dict__:
             self._viewer_found = None
             if any("/_common/" in u for u in _head_urls(self.soup)):
-                box = self.soup.select_one("div.NURIMEDIAXML")
-                if box and box.select_one("div#enNameColon span.capture-id, div#krNameColon span.capture-id"):
+                box = _sx.select_one(self.soup, "div.NURIMEDIAXML")
+                if box and _sx.select_one(box, "div#enNameColon span.capture-id, div#krNameColon span.capture-id"):
                     self._viewer_found = box
         return self._viewer_found
 
@@ -281,21 +282,21 @@ class NurimediaXmlViewer(PublisherParser):
     @staticmethod
     def _block_authors(block):
         authors = []
-        for cap in block.find_all("span", class_="capture-id", recursive=False):
-            gen = cap.find("span", class_="gen")
+        for cap in _sx.find_all(block, "span", class_="capture-id", recursive=False):
+            gen = _sx.find(cap, "span", class_="gen")
             name = _clean(gen.get_text()) if gen else ""
             if not name:
                 continue
-            marks, cor_link = set(), cap.select_one('a[href^="#cor"]') is not None
-            for sup in cap.find_all("sup"):
+            marks, cor_link = set(), _sx.select_one(cap, 'a[href^="#cor"]') is not None
+            for sup in _sx.find_all(cap, "sup"):
                 marks |= _marks(sup.get_text())
             for sib in cap.next_siblings:  # markers printed after the name's span: <sup>1</sup>, span.xref > sup > a
                 if isinstance(sib, Tag):
                     if "capture-id" in (sib.get("class") or []):
                         break
-                    for sup in [sib] if sib.name == "sup" else sib.find_all("sup"):
+                    for sup in [sib] if sib.name == "sup" else _sx.find_all(sib, "sup"):
                         marks |= _marks(sup.get_text())
-                    cor_link = cor_link or sib.select_one('a[href^="#cor"]') is not None
+                    cor_link = cor_link or _sx.select_one(sib, 'a[href^="#cor"]') is not None
             authors.append({"name": name, "marks": marks, "cor_link": cor_link,
                             "affiliations": [], "is_corresponding": False})
         return authors
@@ -306,12 +307,12 @@ class NurimediaXmlViewer(PublisherParser):
         tr = block.find_parent("tr")
         affs = []
         for row in tr.find_next_siblings("tr") if tr is not None else []:
-            td = row.find("td")
-            if td is None or td.get("colspan") or row.find(class_="tl-document") or row.find(id="cor1") \
-                    or row.find("div", id=re.compile("NameColon$")):
+            td = _sx.find(row, "td")
+            if td is None or td.get("colspan") or _sx.find(row, class_="tl-document") or _sx.find(row, id="cor1") \
+                    or _sx.find(row, "div", id=re.compile("NameColon$")):
                 break
             line = copy.copy(td)
-            label = line.find("span", class_="au-label")
+            label = _sx.find(line, "span", class_="au-label")
             mark = _clean(label.get_text()) if label else ""
             if label is not None:
                 label.extract()
@@ -324,7 +325,7 @@ class NurimediaXmlViewer(PublisherParser):
         box = self._viewer()
         blocks = []
         for block_id in ("enNameColon", "krNameColon"):
-            block = box.find("div", id=block_id)
+            block = _sx.find(box, "div", id=block_id)
             if block is not None and (authors := self._block_authors(block)):
                 blocks.append((block, authors))
         if not blocks:
@@ -352,11 +353,11 @@ class NurimediaXmlViewer(PublisherParser):
         """[(marker, text)]: the "Correspondence to :" note (span#cor1, then the marker's <sup>), and any note led by
         a span.au-label marker whose text says corresponding author ("† Corresponding author: ...")."""
         notes = []
-        label = box.find("span", id="cor1")
+        label = _sx.find(box, "span", id="cor1")
         if label is not None:
-            sup = label.parent.find("sup")
+            sup = _sx.find(label.parent, "sup")
             notes.append((_clean(sup.get_text()) if sup else None, _clean(label.parent.get_text(" "))))
-        for au_label in box.find_all("span", class_="au-label"):
+        for au_label in _sx.find_all(box, "span", class_="au-label"):
             after = au_label.next_sibling
             text = _clean(after.get_text(" ") if isinstance(after, Tag) else str(after or ""))
             if _CORRESPONDING.search(text[:60]):
@@ -374,7 +375,7 @@ class NurimediaXmlViewer(PublisherParser):
             box = title.find_parent("div", class_="capture-id")
             if box is None:
                 continue
-            paragraphs = [_clean(p.get_text(" ")) for p in box.find_all("p")]
+            paragraphs = [_clean(p.get_text(" ")) for p in _sx.find_all(box, "p")]
             text = "\n".join(p for p in paragraphs if p)
             if text:
                 return text
@@ -385,7 +386,7 @@ class NurimediaXmlViewer(PublisherParser):
         A box that only lists funders and grant numbers is the record's funder list, not a statement (#2239 round 8)."""
         from parseland_lib.back_matter import funder_list  # here: back_matter imports this package
         box = self._viewer().find("div", id="funding_info")
-        lines = [_clean(" ".join(li.get_text(" ") for li in ul.find_all("li"))) for ul in box.find_all("ul")] \
+        lines = [_clean(" ".join(li.get_text(" ") for li in _sx.find_all(ul, "li"))) for ul in _sx.find_all(box, "ul")] \
             if box is not None else []
         lines = [line for line in lines if line]
         return None if funder_list(lines, listed=True) else "\n".join(lines) or None
@@ -397,8 +398,8 @@ class NurimediaXmlViewer(PublisherParser):
             if table is None:
                 continue
             labels, refs = [], []
-            for row in table.find_all("tr"):
-                cells = row.find_all("td", recursive=False)
+            for row in _sx.find_all(table, "tr"):
+                cells = _sx.find_all(row, "td", recursive=False)
                 if len(cells) != 2 or not re.search(r"_B\d+$", cells[0].get("id") or ""):
                     continue
                 labels.append(_clean(cells[0].get_text()))

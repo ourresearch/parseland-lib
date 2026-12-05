@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 import re
 
 from parseland_lib.not_abstract import is_not_abstract
@@ -20,7 +21,7 @@ class OSTIBiblio(PublisherParser):
 
     def is_publisher_specific_parser(self):
         return bool(self.domain_in_canonical_link("osti.gov/biblio/")
-                    and self.soup.select_one("div.biblio-page[data-ostiid]"))
+                    and _sx.select_one(self.soup, "div.biblio-page[data-ostiid]"))
 
     def authors_found(self):
         return self.is_publisher_specific_parser()
@@ -39,7 +40,7 @@ class OSTIBiblio(PublisherParser):
         }
 
     def parse_abstract(self):
-        tag = self.soup.find(id="citation-abstract")
+        tag = _sx.find(self.soup, id="citation-abstract")
         if tag is None:
             return self.parse_abstract_meta_tags(include_seo_tags=False)
         text = _text(tag)
@@ -51,7 +52,7 @@ class OSTIBiblio(PublisherParser):
         # The submitter fills this slot with whatever they had: short entries are often a label ("presentation
         # slides", "Final Technical Report", "Invited talk at ...") or the title again. A short one is kept only
         # when it reads as a sentence.
-        title = self.soup.find("meta", attrs={"name": "citation_title"})
+        title = _sx.find(self.soup, "meta", attrs={"name": "citation_title"})
         if title and title.get("content", "").strip().lower() == text.lower():
             return None
         if len(text.split()) < 8 or not text.endswith((".", "!", "?")):

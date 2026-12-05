@@ -18,6 +18,7 @@ Affiliations and abstract are left to the readers that decide them today: the wo
 80-page sample (17 Nov 2026) one page each shows an affiliation or an abstract its work lacks (about 900 works),
 under the swarm's 1,000-works floor; the "Abstract (English):" block and the numbered affiliation list are there.
 """
+from parseland_lib import soup_index as _sx
 import copy
 import re
 
@@ -35,9 +36,9 @@ class Editorum(PublisherParser):
 
     def _is_editorum(self):
         # cheap on every page: <head>'s direct children only, never a whole-tree search
-        root = self.soup.html
-        head = root.find("head", recursive=False) if root is not None else None
-        return head is not None and head.find("link", href=_ASSET, recursive=False) is not None
+        root = _sx.child(self.soup, "html")
+        head = _sx.find(root, "head", recursive=False) if root is not None else None
+        return head is not None and _sx.find(head, "link", href=_ASSET, recursive=False) is not None
 
     def is_publisher_specific_parser(self):
         return self._is_editorum()
@@ -46,20 +47,20 @@ class Editorum(PublisherParser):
         return self._is_editorum() and bool(self._byline())
 
     def _byline(self):
-        return [card for card in self.soup.select("div.author-list-item") if card.select_one("span.name")]
+        return [card for card in _sx.select(self.soup, "div.author-list-item") if _sx.select_one(card, "span.name")]
 
     def _authors(self):
         cards = self._byline()
-        mailed = [any(not _PLACEHOLDER_MAIL.match(a["href"]) for a in card.select('a[href^="mailto:"]'))
+        mailed = [any(not _PLACEHOLDER_MAIL.match(a["href"]) for a in _sx.select(card, 'a[href^="mailto:"]'))
                   for card in cards]
         marked = mailed.index(True) if sum(mailed) == 1 else None
-        return [{"name": squash(card.select_one("span.name").get_text(" ")), "affiliations": [],
+        return [{"name": squash(_sx.select_one(card, "span.name").get_text(" ")), "affiliations": [],
                  "is_corresponding": i == marked} for i, card in enumerate(cards)]
 
     def _reference_block(self):
-        anchor = self.soup.find("div", id="article-references")
+        anchor = _sx.find(self.soup, "div", id="article-references")
         panel = anchor.find_next_sibling("div") if anchor else None
-        return panel.select_one(".panel-body .article-text") if panel else None
+        return _sx.select_one(panel, ".panel-body .article-text") if panel else None
 
     def _references(self):
         """(entries, whole): whole when the entries are numbered 1..n and the block holds nothing else."""
@@ -69,7 +70,7 @@ class Editorum(PublisherParser):
         if block is None:
             return [], False
         entries, numbers = [], []
-        for p in block.find_all("p"):
+        for p in _sx.find_all(block, "p"):
             text = squash(p.get_text())
             if not text:
                 continue
@@ -78,14 +79,14 @@ class Editorum(PublisherParser):
             text = text[m.end():] if m else text
             entries.append({"position": len(entries) + 1, "raw": text, "doi": _entry_doi(p, text)})
         rest = copy.copy(block)
-        for p in rest.find_all("p"):
+        for p in _sx.find_all(rest, "p"):
             p.decompose()
         whole = bool(entries) and numbers == list(range(1, len(entries) + 1)) and not squash(rest.get_text())
         return entries, whole
 
     def _funding(self):
-        for row in self.soup.select("div.article-info-row"):
-            key, value = row.select_one(".key"), row.select_one(".value")
+        for row in _sx.select(self.soup, "div.article-info-row"):
+            key, value = _sx.select_one(row, ".key"), _sx.select_one(row, ".value")
             if key and value and squash(key.get_text()) == "Funding:":
                 return squash(value.get_text(" ")) or None
         return None

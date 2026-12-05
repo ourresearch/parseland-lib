@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 import re
 
 from bs4 import BeautifulSoup, NavigableString, Tag
@@ -78,17 +79,17 @@ class MedKnow(PublisherParser):
         the old checks read carries it (56 of 56 in #2289's sample and pool) and no other template's page does (0 of
         2,250, Yektaweb's DC.* meta tags included). Worked out once: authors_found() and the dispatcher both ask."""
         if not hasattr(self, "_head_mark"):
-            html = self.soup.find("html", recursive=False)
-            head = html.find("head", recursive=False) if html is not None else None
-            self._head_mark = head is not None and head.find("link", rel="SCHEMA.dc") is not None
+            html = _sx.find(self.soup, "html", recursive=False)
+            head = _sx.find(html, "head", recursive=False) if html is not None else None
+            self._head_mark = head is not None and _sx.find(head, "link", rel="SCHEMA.dc") is not None
         return self._head_mark
 
     def is_publisher_specific_parser(self):
         script_url = "https://www.medknow.com/ss/ftr.js"
-        return self._medknow_head() and script_url in str(self.soup)
+        return self._medknow_head() and script_url in _sx.markup(self.soup)
 
     def authors_found(self):
-        return self._medknow_head() and self.soup.find("font", class_="articleAuthor")
+        return self._medknow_head() and _sx.find(self.soup, "font", class_="articleAuthor")
 
     def parse(self):
         authors = self.get_authors()
@@ -120,7 +121,7 @@ class MedKnow(PublisherParser):
         statement only on pages whose body prints no funding section. "Nil." is a statement (label-v2 gold keeps it).
         The reference list is left to the other readers (its works were under #2289's floor)."""
         found, run_in = {}, {}
-        for bold in self.soup.find_all(_BOLD):
+        for bold in _sx.find_all(self.soup, _BOLD):
             key = _label_key(bold.get_text())
             if key is None:
                 continue
@@ -130,7 +131,7 @@ class MedKnow(PublisherParser):
             elif key not in run_in and (text := _run_in_text(bold)):
                 run_in[key] = text
         if "acknowledgments" not in found:
-            for anchor in self.soup.select("td.pageSub a[name]"):
+            for anchor in _sx.select(self.soup, "td.pageSub a[name]"):
                 bar = anchor.find_parent("table")
                 if _ACK_LABEL.match(anchor["name"]) and bar is not None and (text := _text_after(bar)):
                     found["acknowledgments"] = text
@@ -140,12 +141,12 @@ class MedKnow(PublisherParser):
 
     def get_authors(self):
         results = []
-        author_soup = self.soup.find("font", class_="articleAuthor")
+        author_soup = _sx.find(self.soup, "font", class_="articleAuthor")
         if not author_soup:
             return None
 
-        authors = author_soup.findAll("a")
-        affiliations = author_soup.findAll("sup")
+        authors = _sx.find_all(author_soup, "a")
+        affiliations = _sx.find_all(author_soup, "sup")
         corresponding_text = self.get_corresponding_text("font", "CorrsAdd")
         is_corresponding = None
 
@@ -182,11 +183,11 @@ class MedKnow(PublisherParser):
         return results
 
     def get_affiliations(self):
-        aff_soup = self.soup.find("font", class_="AuthorAff")
+        aff_soup = _sx.find(self.soup, "font", class_="AuthorAff")
 
         results = []
         if aff_soup:
-            affiliations = aff_soup.findAll("sup")
+            affiliations = _sx.find_all(aff_soup, "sup")
             # method 1
             if not affiliations:
                 organization = aff_soup.text.strip()
@@ -206,7 +207,7 @@ class MedKnow(PublisherParser):
 
     def get_corresponding_text(self, html_tag, class_name):
         text = None
-        corresponding_soup = self.soup.find(html_tag, class_=class_name)
+        corresponding_soup = _sx.find(self.soup, html_tag, class_=class_name)
         if corresponding_soup:
             text = corresponding_soup.text
             text = re.sub(' +', ' ', text).lower()

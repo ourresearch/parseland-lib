@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 import copy
 import re
 
@@ -15,7 +16,7 @@ _LIST_HEADING = re.compile(r"^(?:references?|bibliography|کتابنگاری|ک�
 
 
 def _head_meta(head, name):
-    tag = head.find("meta", attrs={"name": name})
+    tag = _sx.find(head, "meta", attrs={"name": name})
     return (tag.get("content") or "").strip() if tag is not None else ""
 
 
@@ -24,8 +25,8 @@ def is_sinaweb_page(soup):
 
     Every parser's claim runs on every DOI page (oxjob #2239's per-page CPU budget), so this reads two meta tags in
     the page's <head> only, found without searching the document: a page with no <head> is not Sinaweb's."""
-    html = soup.find("html", recursive=False)
-    head = html.find("head", recursive=False) if html is not None else None
+    html = _sx.find(soup, "html", recursive=False)
+    head = _sx.find(html, "head", recursive=False) if html is not None else None
     if head is None:
         return False
     url = _head_meta(head, "citation_abstract_html_url")
@@ -37,7 +38,7 @@ def _lines(item):
     """The lines of one reference-panel block: Sinaweb prints a block per line the journal typed, or the whole list
     in one block with <br> between references."""
     item = copy.copy(item)  # the other parsers still read this soup
-    for br in item.find_all("br"):
+    for br in _sx.find_all(item, "br"):
         br.replace_with("\n")
     return [squash(line) for line in item.get_text().split("\n")]
 
@@ -96,12 +97,12 @@ class Sinaweb(PublisherParser):
                 hits[0]["is_corresponding"] = True
 
     def _reference_panel(self):
-        panel = self.soup.find(id="collapsesRef")
+        panel = _sx.find(self.soup, id="collapsesRef")
         if panel is not None:
             return panel
-        for toggle in self.soup.select('a.accordion-toggle[href^="#"]'):
+        for toggle in _sx.select(self.soup, 'a.accordion-toggle[href^="#"]'):
             if _LIST_HEADING.match(squash(toggle.get_text(" "))):
-                return self.soup.find(id=toggle["href"][1:])
+                return _sx.find(self.soup, id=toggle["href"][1:])
         return None
 
     def parse_references(self):
@@ -112,18 +113,18 @@ class Sinaweb(PublisherParser):
         # imported here: back_matter imports parsers.utils, whose package imports every parser, this one included
         from parseland_lib.back_matter import (_TYPED_NUMBER, _entry_doi, _entry_text, _has_broken_entry,
                                                _numbering_whole, _printed_doi)
-        lists = panel.find_all("ol")
+        lists = _sx.find_all(panel, "ol")
         if lists:
-            items = [li for ol in lists for li in ol.find_all("li", recursive=False)]
+            items = [li for ol in lists for li in _sx.find_all(ol, "li", recursive=False)]
             entries = [(text, li) for li in items if (text := _entry_text(li))]
             rest = copy.copy(panel)
-            for ol in rest.find_all("ol"):
+            for ol in _sx.find_all(rest, "ol"):
                 ol.decompose()
             outside = [t for t in rest.stripped_strings if not _LIST_HEADING.match(t)]
             whole = (len(lists) == 1 and (lists[0].get("start") or "1").strip() in ("0", "1") and not outside)
         else:
             entries, whole = [], True
-            for item in panel.select("div.padding-3.margin-top-3"):
+            for item in _sx.select(panel, "div.padding-3.margin-top-3"):
                 lines = [line for line in _lines(item) if line]
                 for line in lines:
                     if _LIST_HEADING.match(line):

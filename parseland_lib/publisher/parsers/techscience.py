@@ -9,6 +9,7 @@ truncated SEO blurb ("... | Find, read and cite all the research you need on Tec
 These are abstract pages: acknowledgments, funding and the reference list live on the full-text page (/html), so the
 three new fields are always absent here (citation_reference meta tags carry no numbering or stated count).
 """
+from parseland_lib import soup_index as _sx
 import re
 
 from bs4 import NavigableString, Tag
@@ -47,17 +48,17 @@ class TechSciencePress(PublisherParser):
         if self.domain_in_meta_og_url("techscience.com"):
             return True
         # online-first pages carry no og/citation meta; the site's own stylesheet is the marker
-        for link in self.soup.find_all("link", rel="stylesheet", href=True):
+        for link in _sx.find_all(self.soup, "link", rel="stylesheet", href=True):
             if re.match(r"^https?://www\.techscience\.com/static/", link["href"]):
                 return True
         return False
 
     def _byline(self):
-        h1 = self.soup.select_one("div.bq2 > h1")
+        h1 = _sx.select_one(self.soup, "div.bq2 > h1")
         if not h1:
             return None
         p = h1.find_next_sibling("p")
-        if not p or not p.find("sup"):
+        if not p or not _sx.find(p, "sup"):
             return None
         return p
 
@@ -140,11 +141,11 @@ class TechSciencePress(PublisherParser):
         return authors
 
     def parse_abstract(self):
-        block = self.soup.select_one("div.bq4")
+        block = _sx.select_one(self.soup, "div.bq4")
         if block is None:
             return None
         heading = None
-        for h in block.find_all(["h2", "h3"]):
+        for h in _sx.find_all(block, ["h2", "h3"]):
             if _clean(h.get_text()).lower() == "abstract":
                 heading = h
                 break

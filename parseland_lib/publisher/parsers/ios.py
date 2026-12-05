@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 import re
 import unicodedata
 
@@ -38,8 +39,8 @@ class IOSPress(PublisherParser):
         # Every parser is asked on every DOI page (#2239: under 0.5 ms a page it does not claim): the citation_publisher
         # tag is looked for in the small <head> only, and the answer is kept for authors_found() and parse().
         if getattr(self, '_claimed', None) is None:
-            head = self.soup.head
-            meta = head.find('meta', attrs={'name': _PUBLISHER_TAG}) if head is not None else None
+            head = _sx.child(self.soup, "head")
+            meta = _sx.find(head, 'meta', attrs={'name': _PUBLISHER_TAG}) if head is not None else None
             self._claimed = meta is not None and 'ios press' in (meta.get('content') or '').lower()
         return self._claimed
 
@@ -50,9 +51,9 @@ class IOSPress(PublisherParser):
         """The front-matter rows by label, lower-cased without the colon: {"authors": [p], "note": [p, p], ...}."""
         if getattr(self, '_rows', None) is None:
             self._rows = {}
-            front = self.soup.find('div', class_='front-meta-data')
-            for row in front.find_all(class_='metadata-entry', recursive=False) if front else []:
-                label = row.find('span', class_='generated')
+            front = _sx.find(self.soup, 'div', class_='front-meta-data')
+            for row in _sx.find_all(front, class_='metadata-entry', recursive=False) if front else []:
+                label = _sx.find(row, 'span', class_='generated')
                 if label is not None:
                     self._rows.setdefault(_clean(label.get_text()).rstrip(':').strip().lower(), []).append(row)
         return self._rows
@@ -66,7 +67,7 @@ class IOSPress(PublisherParser):
         notes = {}
         for label in ('correspondence', 'note'):
             for row in self._entries().get(label, []):
-                for span in row.find_all('span', recursive=False):
+                for span in _sx.find_all(row, 'span', recursive=False):
                     if 'generated' not in (span.get('class') or []):
                         notes.setdefault(span.get('id') or '', []).append(_clean(span.get_text(' ')))
         return {key: ' '.join(texts) for key, texts in notes.items()}
@@ -77,7 +78,7 @@ class IOSPress(PublisherParser):
         if row is None:
             return []
         affs, keys, parts, in_label = [], set(), [], False
-        anchored = row.find('a', id=True) is not None
+        anchored = _sx.find(row, 'a', id=True) is not None
 
         def flush():
             text = _clean(' '.join(parts))
@@ -90,7 +91,7 @@ class IOSPress(PublisherParser):
                 keys, parts = {node['id']}, []
             elif isinstance(node, Tag) and 'generated' in (node.get('class') or []):
                 in_label = node.get_text().strip() == '['
-            elif isinstance(node, Tag) and (node.select_one('.__cf_email__') is not None
+            elif isinstance(node, Tag) and (_sx.select_one(node, '.__cf_email__') is not None
                                             or '__cf_email__' in (node.get('class') or [])):
                 continue  # an e-mail address, never part of the affiliation
             elif in_label:
@@ -111,15 +112,15 @@ class IOSPress(PublisherParser):
         affs = self.parse_affiliations()
         notes = self._notes()
         authors = []
-        for link in row.select('a[href*=author]') if row is not None else []:
+        for link in _sx.select(row, 'a[href*=author]') if row is not None else []:
             sup = link.find_next_sibling()
             targets = []
             if sup is not None and sup.name == 'sup' and sup.find_previous_sibling() is link:
-                targets = [a['href'][1:] for a in sup.find_all('a', href=True) if a['href'].startswith('#')]
+                targets = [a['href'][1:] for a in _sx.find_all(sup, 'a', href=True) if a['href'].startswith('#')]
             authors.append({'name': _clean(link.get_text()), 'targets': [t for t in targets if t]})
         # Affiliations pointed to from elsewhere (a guest editor's) are not the authors'
         elsewhere = {a['href'][1:] for label, rows in self._entries().items() if label not in ('authors', 'affiliations')
-                     for row_ in rows for a in row_.find_all('a', href=True) if a['href'].startswith('#')}
+                     for row_ in rows for a in _sx.find_all(row_, 'a', href=True) if a['href'].startswith('#')}
         linked = any(t in keys for author in authors for t in author['targets'] for keys, _ in affs)
         everyone = [text for keys, text in affs if not keys & elsewhere]
         for author in authors:
@@ -157,7 +158,7 @@ class IOSPress(PublisherParser):
         if row is None:
             return self._full_text_abstract()
         # the text is cut into a shown part and a "below-fold" part, often mid-word: join them as printed
-        text = _clean(''.join(span.get_text() for span in row.find_all('span', recursive=False)
+        text = _clean(''.join(span.get_text() for span in _sx.find_all(row, 'span', recursive=False)
                               if 'generated' not in (span.get('class') or [])))
         article_type = self._row('article type')
         if article_type is not None and 'book review' in article_type.get_text().lower() and _ISBN.search(text):
@@ -168,8 +169,8 @@ class IOSPress(PublisherParser):
         """The abstract the full text's front matter prints under its "Abstract" callout, for pages whose front-matter
         block has no Abstract row (10.3233/adr-230088): every section, "Background: ..." to "Conclusions: ...", one per
         line. The generic heading reader kept only the first section (#2239)."""
-        front = self.soup.select_one('section.nlm-article div.front')
-        title = front.find('h4', class_='callout-title', recursive=False) if front is not None else None
+        front = _sx.select_one(self.soup, 'section.nlm-article div.front')
+        title = _sx.find(front, 'h4', class_='callout-title', recursive=False) if front is not None else None
         if title is None or _clean(title.get_text(' ')).lower() != 'abstract':
             return None
         parts = []
@@ -179,8 +180,8 @@ class IOSPress(PublisherParser):
             if node.name == 'p':
                 parts.append(_clean(node.get_text()))
             elif node.name == 'div' and 'section' in (node.get('class') or []):
-                heading = node.find(class_='section-title')
-                paras = [_clean(p.get_text()) for p in node.find_all('p')]
+                heading = _sx.find(node, class_='section-title')
+                paras = [_clean(p.get_text()) for p in _sx.find_all(node, 'p')]
                 text = '\n'.join(p for p in paras if p)
                 parts.append(_clean(heading.get_text(' ')) + ' ' + text if heading is not None and text else text)
         return '\n'.join(p for p in parts if p) or None

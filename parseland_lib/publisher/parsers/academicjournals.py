@@ -18,6 +18,7 @@ at "and" ("Luis Fern", "o Paredes-Fernandez"). An inverted older byline ("Manji,
 joined into whole names, and one affiliation line can carry two numbers ("2,4Department ..."). An older byline with a one-word part that does not split into as many
 names as the page has citation_author tags is left to the generic parser.
 """
+from parseland_lib import soup_index as _sx
 import re
 
 from parseland_lib.publisher.parsers.generic import GenericPublisherParser
@@ -50,11 +51,11 @@ class AcademicJournals(PublisherParser):
         claim = self.__dict__.get("_claim")
         if claim is None:
             claim = False
-            head = self.soup.head
-            tag = head.find("meta", attrs={"name": "citation_publisher"}) if head is not None else None
+            head = _sx.child(self.soup, "head")
+            tag = _sx.find(head, "meta", attrs={"name": "citation_publisher"}) if head is not None else None
             if tag is not None and _clean(tag.get("content")) == "Academic Journals":
                 claim = any("academicjournals.org" in (t.get("content") or "")
-                            for t in head.find_all("meta", attrs={"name": _SITE_URL_TAGS}))
+                            for t in _sx.find_all(head, "meta", attrs={"name": _SITE_URL_TAGS}))
             self._claim = claim
         return claim
 
@@ -67,12 +68,12 @@ class AcademicJournals(PublisherParser):
         return self._authors
 
     def _read_byline(self):
-        title = self.soup.select_one("div.abstract_title")
+        title = _sx.select_one(self.soup, "div.abstract_title")
         if title is None:
             return None
-        if cards := title.select("div.user"):
+        if cards := _sx.select(title, "div.user"):
             return self._current_byline(cards)
-        if (names := title.select_one("h5.black")) is not None:
+        if (names := _sx.select_one(title, "h5.black")) is not None:
             return self._older_byline(names)
         return None
 
@@ -80,15 +81,15 @@ class AcademicJournals(PublisherParser):
     def _current_byline(cards):
         authors = []
         for card in cards:
-            name_tag = card.select_one("li.authorname") or card.find("h5")
+            name_tag = _sx.select_one(card, "li.authorname") or _sx.find(card, "h5")
             raw = _clean(name_tag.get_text(" ")) if name_tag is not None else ""
             name = raw.strip(" ," + _STARS)
             if not name:
                 return None
             affiliations = []
-            for item in card.select("ul > li"):
+            for item in _sx.select(card, "ul > li"):
                 classes = item.get("class") or []
-                if "authorname" in classes or "search" in classes or item.find("a") is not None:
+                if "authorname" in classes or "search" in classes or _sx.find(item, "a") is not None:
                     continue
                 if text := _clean(item.get_text(" ")):
                     affiliations.append(text)
@@ -116,7 +117,7 @@ class AcademicJournals(PublisherParser):
         if not parts:
             return None
         if any(len(name.split()) < 2 for name, _ in parts):
-            tags = [m for m in self.soup.find_all("meta", attrs={"name": "citation_author"}) if _clean(m.get("content"))]
+            tags = [m for m in _sx.find_all(self.soup, "meta", attrs={"name": "citation_author"}) if _clean(m.get("content"))]
             if len(tags) != len(parts):
                 return None
 

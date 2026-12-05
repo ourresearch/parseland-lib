@@ -11,6 +11,7 @@ these authors from Crossref (0 of 80 sampled works lack them), and the pages sho
 "Country: ..." per author only), no corresponding-author marks, no acknowledgments or funding statement, and no
 reference list (the References button links to the separate full-text page).
 """
+from parseland_lib import soup_index as _sx
 import re
 
 from bs4 import Comment, NavigableString, Tag
@@ -27,15 +28,15 @@ class ScienceAlert(PublisherParser):
         # Every parser's claim runs on every DOI page (#2239: under 0.5 ms a page it does not claim): read one meta tag
         # among <head>'s direct children, reached through direct children only (never a whole-tree search).
         if not hasattr(self, "_claim"):
-            html = self.soup.find("html", recursive=False)
-            head = html.find("head", recursive=False) if html else None
-            tag = head.find("meta", attrs={"name": "twitter:site"}, recursive=False) if head else None
+            html = _sx.find(self.soup, "html", recursive=False)
+            head = _sx.find(html, "head", recursive=False) if html else None
+            tag = _sx.find(head, "meta", attrs={"name": "twitter:site"}, recursive=False) if head else None
             self._claim = bool(tag) and (tag.get("content") or "").strip().lower() == "@scialert"
         return self._claim
 
     def _abstract_block(self):
         if not hasattr(self, "_block"):
-            self._block = self.soup.select_one("article.sidebar.text-justify")
+            self._block = _sx.select_one(self.soup, "article.sidebar.text-justify")
         return self._block
 
     def authors_found(self):

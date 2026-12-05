@@ -14,6 +14,7 @@ that word it like the title), the "Disclosure statement" ("X receives funding fr
 about the author, not the work's funding) and the partner notes (the outlet's own funders). No page marks a
 corresponding author.
 """
+from parseland_lib import soup_index as _sx
 import re
 
 from parseland_lib.publisher.parsers.parser import PublisherParser
@@ -32,10 +33,10 @@ class TheConversation(PublisherParser):
 
     def is_publisher_specific_parser(self):
         # Cheap on every other page: the <head>'s own children only, never a search of the whole document.
-        head = self.soup.head
+        head = _sx.child(self.soup, "head")
         if head is None:
             return False
-        tag = head.find("meta", attrs={"property": "og:url"}, recursive=False)
+        tag = _sx.find(head, "meta", attrs={"property": "og:url"}, recursive=False)
         return tag is not None and bool(_OG_URL.match(tag.get("content") or ""))
 
     def authors_found(self):
@@ -43,11 +44,11 @@ class TheConversation(PublisherParser):
 
     def _byline_names(self):
         names = []
-        for group in self.soup.select("div.content-authors-group"):
-            heading = group.find(["h2", "h3", "h4"])
+        for group in _sx.select(self.soup, "div.content-authors-group"):
+            heading = _sx.find(group, ["h2", "h3", "h4"])
             if heading is None or not _AUTHORS_HEADING.match(heading.get_text()):
                 continue  # "Interviewed": the people a Q&A piece talks to
-            for tag in group.select(".author-name"):
+            for tag in _sx.select(group, ".author-name"):
                 if (name := _text(tag)) and name not in names:
                     names.append(name)
         return names
@@ -55,10 +56,10 @@ class TheConversation(PublisherParser):
     def _synopsis_institutions(self):
         """name -> institutions from the byline synopsis: each run of names takes the institutions printed after it."""
         found, run, after_institution = {}, [], False
-        synopsis = self.soup.select_one("div.content-authors-synopsis")
+        synopsis = _sx.select_one(self.soup, "div.content-authors-synopsis")
         if synopsis is None:
             return found
-        for tag in synopsis.find_all(["span", "em"]):
+        for tag in _sx.find_all(synopsis, ["span", "em"]):
             classes = tag.get("class") or []
             if tag.name == "span" and "nobr" in classes:
                 if after_institution:

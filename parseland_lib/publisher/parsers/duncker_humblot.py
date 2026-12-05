@@ -18,6 +18,7 @@ Left alone, on purpose (#2338 sizing, 76 sample pages, 564 works each):
 - the older eLibrary template (pure-css pages, `/publication/b/id/...`), 6 of 76 pages: no `div.section__right` byline,
   so authors_found() is False there and the generic parser keeps them.
 """
+from parseland_lib import soup_index as _sx
 import re
 import unicodedata
 
@@ -106,10 +107,10 @@ class DunckerHumblot(PublisherParser):
         # only, never the whole tree. Cached: the dispatcher calls authors_found() and then this on one instance.
         claim = self.__dict__.get("_claim")
         if claim is None:
-            head = self.soup.head
-            title = head.find("title") if head else None
+            head = _sx.child(self.soup, "head")
+            title = _sx.find(head, "title") if head else None
             claim = bool(title and title.get_text().strip().startswith(_TITLE_PREFIX)) and any(
-                _HOST in (tag.get("href") or "") for tag in head.find_all("link"))
+                _HOST in (tag.get("href") or "") for tag in _sx.find_all(head, "link"))
             self._claim = claim
         return claim
 
@@ -120,12 +121,12 @@ class DunckerHumblot(PublisherParser):
         byline = self.__dict__.get("_byline_names")
         if byline is None:
             authors, editors = [], []
-            for p in self.soup.select("div.section__right > p"):
-                links = p.select('a[href*="/authors/"]')
+            for p in _sx.select(self.soup, "div.section__right > p"):
+                links = _sx.select(p, 'a[href*="/authors/"]')
                 if not links:
                     continue
                 text, first = p.get_text(" ", strip=True), links[0].get_text(" ", strip=True)
-                label = text[:text.find(first)] if first in text else ""  # "Editors: " before the first name
+                label = text[:_sx.find(text, first)] if first in text else ""  # "Editors: " before the first name
                 names = [n for a in links if (n := a.get_text(" ", strip=True))]
                 if _EDITORS.match(label):
                     editors.extend(names)
@@ -136,7 +137,7 @@ class DunckerHumblot(PublisherParser):
 
     def _notes(self):
         """The Author Details notes: (group, text) for each <p> of the panel closed by a ul.list-none."""
-        panel = self.soup.select_one("section.additional-info")
+        panel = _sx.select_one(self.soup, "section.additional-info")
         notes, pending, group = [], [], 0
         for child in panel.children if panel else []:
             if child.name == "p":
@@ -152,7 +153,7 @@ class DunckerHumblot(PublisherParser):
         names = self._byline()
         # a name the citation_author tags also hold keeps the tag's spelling (books write it "Given Family" there),
         # so pages the generic parser already read keep the same author strings
-        tags = [m["content"].strip() for m in (self.soup.head or self.soup).find_all("meta", attrs={"name": "citation_author"})
+        tags = [m["content"].strip() for m in (_sx.child(self.soup, "head") or self.soup).find_all("meta", attrs={"name": "citation_author"})
                 if (m.get("content") or "").strip()]
         tokens = [_name_tokens(n) for n in names]
         names = [next((t for t in tags if _name_tokens(t) == tok), n) for n, tok in zip(names, tokens)]

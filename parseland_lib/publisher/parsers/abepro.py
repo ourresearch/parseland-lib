@@ -14,6 +14,7 @@ The page shows no corresponding author, acknowledgments, funding statement or re
 Pages stored from 2023 on lost every non-ASCII byte at fetch ("PRODUO" for "PRODUÇÃO"): the parser reads them as they
 are; the fix is a re-fetch (#1790), not here.
 """
+from parseland_lib import soup_index as _sx
 import re
 
 from bs4 import Comment, NavigableString
@@ -57,16 +58,16 @@ class Abepro(PublisherParser):
         # so other sites' pages stop at one string test.
         if self._frame is False:
             self._frame = None
-            title = self.soup.title
+            title = _sx.child(self.soup, "title")
             if title is not None and _TITLE.match(title.get_text()):
-                frame = self.soup.find("div", id="resultado")
+                frame = _sx.find(self.soup, "div", id="resultado")
                 if frame is not None and self._label(frame, "AUTORES") is not None:
                     self._frame = frame
         return self._frame
 
     @staticmethod
     def _label(frame, word):
-        for b in frame.find_all("b"):
+        for b in _sx.find_all(frame, "b"):
             if squash(b.get_text()).rstrip(":").strip().upper() == word:
                 return b
         return None

@@ -5,6 +5,7 @@ LinkPaperContent_...). Its citation_author tags carry names only (sometimes one 
 no affiliations, and the abstract is printed as a visible span cut at about 1,000 characters plus a hidden "(More)"
 span with the rest, so the generic reader kept nothing on long abstracts. This reads the byline and joins the spans.
 """
+from parseland_lib import soup_index as _sx
 import re
 
 from parseland_lib.publisher.parsers.parser import PublisherParser
@@ -24,9 +25,9 @@ def _clean(text):
 def _head_title(soup):
     """The <title> in <head>, reached through direct children only: every parser's authors_found() runs on every DOI
     page, so the claim must cost next to nothing on pages that are not this site's (#2239: under 0.5 ms a page)."""
-    root = soup.find("html", recursive=False) or soup
-    head = root.find("head", recursive=False)
-    title = head.find("title", recursive=False) if head else None
+    root = _sx.find(soup, "html", recursive=False) or soup
+    head = _sx.find(root, "head", recursive=False)
+    title = _sx.find(head, "title", recursive=False) if head else None
     return title.get_text(strip=True) if title else ""
 
 
@@ -40,11 +41,11 @@ class SciTePress(PublisherParser):
 
     def authors_found(self):
         return self.is_publisher_specific_parser() and bool(
-            self.soup.find("span", id=_ID + "AuthorsRepeater_LabelAuthor_0"))
+            _sx.find(self.soup, "span", id=_ID + "AuthorsRepeater_LabelAuthor_0"))
 
     def parse_authors(self):
         names, author_nums, affs, aff_nums = {}, {}, {}, {}
-        for span in self.soup.find_all("span", id=_BYLINE_SPAN):
+        for span in _sx.find_all(self.soup, "span", id=_BYLINE_SPAN):
             sid = span["id"]
             if m := _AUTHOR.search(sid):
                 names[int(m.group(1))] = _clean(span.get_text(" "))
@@ -77,10 +78,10 @@ class SciTePress(PublisherParser):
         return authors
 
     def parse_abstract(self):
-        shown = self.soup.find("span", id=_ID + "LabelAbstract")
+        shown = _sx.find(self.soup, "span", id=_ID + "LabelAbstract")
         if not shown:
             return None
-        rest = self.soup.find("span", id=_ID + "MoreAbstract")
+        rest = _sx.find(self.soup, "span", id=_ID + "MoreAbstract")
         # The cut falls anywhere, often mid-word: the two spans join with nothing between them.
         text = re.sub(r"\s+", " ", shown.get_text() + (rest.get_text() if rest else "")).strip()
         return text or None

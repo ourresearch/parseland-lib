@@ -6,6 +6,7 @@ One hand-built PHP template on every journal of the site: the byline is one <p c
 an <h2> "Abstract" or "Summary", optional acknowledgments and funding sections (an <h2> or a bold label), and the
 references as one <ol id="ref">. The citation_author meta tags carry names only, and there is no abstract meta tag.
 """
+from parseland_lib import soup_index as _sx
 import copy
 import re
 
@@ -45,11 +46,11 @@ class AustinPublishingGroup(PublisherParser):
         if self.domain_in_canonical_link(DOMAIN) or self.domain_in_meta_og_url(DOMAIN):
             return True
         # one 2016 page has no canonical link; its citation URLs still name the site
-        return any(DOMAIN in (m.get("content") or "") for m in self.soup.select(
+        return any(DOMAIN in (m.get("content") or "") for m in _sx.select(self.soup, 
             'meta[name="citation_pdf_url"], meta[name="citation_fulltext_html_url"]'))
 
     def authors_found(self):
-        return bool(self.soup.select_one("p.subline")) and self.is_publisher_specific_parser()
+        return bool(_sx.select_one(self.soup, "p.subline")) and self.is_publisher_specific_parser()
 
     # --- byline and affiliations -------------------------------------------------------------------------------
 
@@ -57,14 +58,14 @@ class AustinPublishingGroup(PublisherParser):
     def _marked_text(tag):
         """The tag's text with each <sup> and each run of Unicode superscripts wrapped as \\x01mark\\x02."""
         tag = copy.copy(tag)
-        for sup in tag.find_all("sup"):
+        for sup in _sx.find_all(tag, "sup"):
             sup.replace_with(f"\x01{sup.get_text()}\x02")
         text = re.sub(r"\s+", " ", tag.get_text())
         return SUP_RUN.sub(lambda m: f"\x01{m.group(0).translate(SUPERSCRIPTS)}\x02", text)
 
     def _byline(self):
         """[(name, [affiliation keys], starred)] from the subline."""
-        sub = self.soup.select_one("p.subline")
+        sub = _sx.select_one(self.soup, "p.subline")
         text = self._marked_text(sub)
         marks = []
         text = MARK.sub(lambda m: marks.append(m.group(1)) or f"\x03{len(marks) - 1}\x03", text)
@@ -88,7 +89,7 @@ class AustinPublishingGroup(PublisherParser):
     def _header_paragraphs(self):
         """(affiliation paragraphs, corresponding-note paragraphs) from the p.affl run under the byline."""
         affs, notes = [], []
-        for p in self.soup.select("p.affl"):
+        for p in _sx.select(self.soup, "p.affl"):
             text = _text(p)
             if re.match(r"received\b", text, re.I):
                 break
@@ -164,7 +165,7 @@ class AustinPublishingGroup(PublisherParser):
 
     def _section(self, pattern):
         """Paragraph texts under the first heading whose whole text matches pattern, up to the next heading."""
-        for h in self.soup.find_all(["h2", "h3"]):
+        for h in _sx.find_all(self.soup, ["h2", "h3"]):
             if not pattern.fullmatch(_text(h)):
                 continue
             paras = []
@@ -186,8 +187,8 @@ class AustinPublishingGroup(PublisherParser):
 
     def _labelled(self, label):
         """The text of a paragraph that opens with a bold label ("Funding:", "Acknowledgements:")."""
-        art = self.soup.select_one("div.article") or self.soup
-        for b in art.find_all(["strong", "b"]):
+        art = _sx.select_one(self.soup, "div.article") or self.soup
+        for b in _sx.find_all(art, ["strong", "b"]):
             if b.parent.name != "p" or not re.fullmatch(label.pattern + r"\s*[:.]?", _text(b), re.I):
                 continue
             first = next((c for c in b.parent.contents if not (isinstance(c, NavigableString) and not c.strip())), None)
@@ -208,29 +209,29 @@ class AustinPublishingGroup(PublisherParser):
 
     def parse_references(self):
         """(references, complete): one plain <ol id="ref">, so the page numbers its items 1..n itself."""
-        ol = self.soup.select_one("ol#ref")
+        ol = _sx.select_one(self.soup, "ol#ref")
         if ol is None:
             return None, False
-        items = ol.find_all("li", recursive=False)
+        items = _sx.find_all(ol, "li", recursive=False)
         refs = []
         for li in items:
             raw = _text(li)
             if not raw:
                 continue
             doi = None
-            for a in li.find_all("a", href=True):
+            for a in _sx.find_all(li, "a", href=True):
                 if "doi.org/" in a["href"] and (d := DOI.search(a["href"])):
                     doi = d.group(0).rstrip(".,;")
                     break
             refs.append({"position": len(refs) + 1, "raw": raw, "doi": doi})
         if not refs:
             return None, False
-        stray = [t for t in ol.find_all(string=True, recursive=False) if t.strip() and not isinstance(t, Comment)]
+        stray = [t for t in _sx.find_all(ol, string=True, recursive=False) if t.strip() and not isinstance(t, Comment)]
         around = " ".join([_text(ol)] + [_text(s) for s in ol.find_next_siblings()[:3]])
         more = re.search(r"show more|load more|view all|see all|more references", around, re.I)
         start = ol.get("start")
         complete = (len(refs) == len(items) and not stray and not more and (start is None or start.strip() == "1")
-                    and len(self.soup.select("ol#ref")) == 1)
+                    and len(_sx.select(self.soup, "ol#ref")) == 1)
         return refs, complete
 
     def parse(self):

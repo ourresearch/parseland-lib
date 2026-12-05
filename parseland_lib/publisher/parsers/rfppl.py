@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 import re
 
 from parseland_lib.publisher.parsers.parser import PublisherParser
@@ -70,26 +71,26 @@ class RedFlower(PublisherParser):
             return self._byline_cache
         self._byline_cache = None
         # cheap first: the old site's fixed <title> (the soup's first <title>, in <head>)
-        title = self.soup.title
+        title = _sx.child(self.soup, "title")
         if title is None or _clean(title.get_text()) != _TITLE:
             return None
-        head = self.soup.find("td", class_="articleTitle")
+        head = _sx.find(self.soup, "td", class_="articleTitle")
         if head is None:
             return None
         row = head.find_parent("tr")
         nxt = row.find_next_sibling("tr") if row is not None else None
-        td = nxt.find("td") if nxt is not None else None
+        td = _sx.find(nxt, "td") if nxt is not None else None
         if td is None:
             return None
-        heading = head.find("span", class_="Heading1")
+        heading = _sx.find(head, "span", class_="Heading1")
         title_text = _clean((heading or head).get_text(" "))
         if td.get("height") == "40":
             names = _clean(td.get_text(" "))
             aff_row = nxt.find_next_sibling("tr")
-            aff_td = aff_row.find("td", class_="inner-content") if aff_row is not None else None
+            aff_td = _sx.find(aff_row, "td", class_="inner-content") if aff_row is not None else None
             affs = _clean(aff_td.get_text(" ")) if aff_td is not None else ""
         else:
-            paras = [p for p in td.find_all("p") if _clean(p.get_text(" "))]
+            paras = [p for p in _sx.find_all(td, "p") if _clean(p.get_text(" "))]
             if not paras:
                 return None
             names = _clean(paras[0].get_text(" "))
@@ -245,7 +246,7 @@ class RedFlower(PublisherParser):
     # ---- corresponding author -----------------------------------------------------------------------------------
 
     def _corresponding_text(self):
-        for strong in self.soup.find_all("strong"):
+        for strong in _sx.find_all(self.soup, "strong"):
             if not _CORR_LABEL.match(strong.get_text(" ")):
                 continue
             bits = []

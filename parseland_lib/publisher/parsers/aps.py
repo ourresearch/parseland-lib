@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 import re
 
 from bs4 import NavigableString, Tag
@@ -53,15 +54,15 @@ def aps_corresponding_names(soup):
     calls this before the parsers run (APS.parse_affs_2 edits the soup) and fills the flag by name only when the
     winning parser marked no one: on pages with no affiliation list the APS parser loses the dispatch.
     """
-    notes = soup.select("ul.contrib-notes")
+    notes = _sx.select(soup, "ul.contrib-notes")
     if not notes:
         return []
-    box = soup.select_one("section.article.authors") or notes[0].find_parent(["details", "section"])
+    box = _sx.select_one(soup, "section.article.authors") or notes[0].find_parent(["details", "section"])
     if box is None:
         return []
     phrase, email = set(), set()
-    for li in box.select("ul.contrib-notes li"):
-        sup = li.find("sup")
+    for li in _sx.select(box, "ul.contrib-notes li"):
+        sup = _sx.find(li, "sup")
         symbol = sup.get_text(strip=True) if sup else ""
         if not symbol:
             continue
@@ -121,20 +122,20 @@ class APS(PublisherParser):
             'journals.physiology.org')
 
     def authors_found(self):
-        return bool(self.soup.select(
-            'ul[title="list of authors"]')) or self.soup.select(
+        return bool(_sx.select(self.soup, 
+            'ul[title="list of authors"]')) or _sx.select(self.soup, 
             'section.article.authors p')
 
     def parse_authors_1(self):
         authors = []
-        author_tags = self.soup.select(
+        author_tags = _sx.select(self.soup, 
             'ul[title="list of authors"] + div [class*=accordion-tabbed__tab]')
         for author_tag in author_tags:
-            name = author_tag.select_one('a.author-name').text
-            is_corresponding = bool(author_tag.select('i.icon-Email'))
-            affs_tag = author_tag.select_one('.author-info')
-            affs_tag.select_one('.bottom-info').decompose()
-            affiliations = [tag.text for tag in affs_tag.find_all('p') if
+            name = _sx.select_one(author_tag, 'a.author-name').text
+            is_corresponding = bool(_sx.select(author_tag, 'i.icon-Email'))
+            affs_tag = _sx.select_one(author_tag, '.author-info')
+            _sx.select_one(affs_tag, '.bottom-info').decompose()
+            affiliations = [tag.text for tag in _sx.find_all(affs_tag, 'p') if
                             len(tag.text) > 3]
             authors.append({'name': name, 'affiliations': affiliations,
                             'is_corresponding': is_corresponding})
@@ -142,10 +143,10 @@ class APS(PublisherParser):
 
     def parse_affs_2(self):
         affs = []
-        if affs_tag := self.soup.select_one('section.article.authors ul'):
-            aff_tags = affs_tag.select('li')
+        if affs_tag := _sx.select_one(self.soup, 'section.article.authors ul'):
+            aff_tags = _sx.select(affs_tag, 'li')
             for aff in aff_tags:
-                sup = aff.find('sup')
+                sup = _sx.find(aff, 'sup')
                 _id = sup.text.strip()
                 sup.decompose()
                 affs.append(
@@ -155,7 +156,7 @@ class APS(PublisherParser):
     def parse_authors_2(self):
         authors = []
         affs = self.parse_affs_2()
-        author_tags = self.soup.select('section.article.authors p a')
+        author_tags = _sx.select(self.soup, 'section.article.authors p a')
         for author_tag in author_tags:
             author = Author(name=author_tag.text.strip(), aff_ids=[])
             if sup := author_tag.find_next_sibling('sup'):

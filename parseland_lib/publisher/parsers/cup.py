@@ -1,4 +1,6 @@
+from parseland_lib import soup_index as _sx
 import copy
+from bs4.element import NavigableString
 import re
 from urllib.parse import unquote
 
@@ -29,19 +31,19 @@ class CUP(PublisherParser):
         return self._claimed
 
     def authors_found(self):
-        if self.soup.find("div", class_="author"):
+        if _sx.find(self.soup, "div", class_="author"):
             return True
         if not self.is_publisher_specific_parser():
             return False
         return bool(
-            self.soup.select_one('meta[name="citation_author"]')
-            or self.soup.select_one('meta[name="citation_abstract"]')
-            or self.soup.select_one("h1.chapter-title")
-            or self.soup.select_one("li.author")
-            or self.soup.select_one(".contributors-details")
-            or self.soup.select_one("div.abstract")
-            or self.soup.select_one('div[class*="abstract"]')
-            or self.soup.select_one('section[class*="abstract"]')
+            _sx.select_one(self.soup, 'meta[name="citation_author"]')
+            or _sx.select_one(self.soup, 'meta[name="citation_abstract"]')
+            or _sx.select_one(self.soup, "h1.chapter-title")
+            or _sx.select_one(self.soup, "li.author")
+            or _sx.select_one(self.soup, ".contributors-details")
+            or _sx.select_one(self.soup, "div.abstract")
+            or _sx.select_one(self.soup, 'div[class*="abstract"]')
+            or _sx.select_one(self.soup, 'section[class*="abstract"]')
         )
 
     # No-abstract pages put an access notice inside div.abstract ("An abstract is
@@ -64,7 +66,7 @@ class CUP(PublisherParser):
     # v1.3 labels these pages "no abstract"). data-abstract-type="normal" under "Summary" or "Abstract" is kept.
     def _section_heading(self, tag):
         for parent in list(tag.parents)[:3]:
-            heading = parent.find(["h2", "h3"], recursive=False)
+            heading = _sx.find(parent, ["h2", "h3"], recursive=False)
             if heading:
                 return heading.get_text(" ", strip=True)
         return ""
@@ -77,7 +79,7 @@ class CUP(PublisherParser):
         return self._section_heading(tag).strip().lower() == "extract"
 
     def _marked_extracts(self):
-        return [tag for tag in self.soup.select("div.abstract") if self._is_marked_extract(tag)]
+        return [tag for tag in _sx.select(self.soup, "div.abstract") if self._is_marked_extract(tag)]
 
     def marked_openings(self):
         """The texts this page marks as the work's opening (its extract), for parse_page's guard."""
@@ -90,7 +92,7 @@ class CUP(PublisherParser):
             'div[class*="abstract"]',
             'section[class*="abstract"]',
         ):
-            for tag in self.soup.select(selector):
+            for tag in _sx.select(self.soup, selector):
                 if any(tag is m or m in tag.parents or tag in m.parents for m in extracts):
                     continue
                 text = tag.get_text(" ", strip=True)
@@ -133,7 +135,7 @@ class CUP(PublisherParser):
     def _contributor_names(self, tag):
         names = []
         for selector in ("span.author-name", "a.more-by-this-author", ".contributor-type__contributor"):
-            for node in tag.select(selector):
+            for node in _sx.select(tag, selector):
                 text = self._clean_contributor_name(node.get_text(" ", strip=True))
                 text = re.sub(r"\s+and$", "", text).strip(" ,")
                 if text and text not in names:
@@ -144,8 +146,8 @@ class CUP(PublisherParser):
 
     def _detail_affiliations_by_name(self):
         affiliations_by_name = {}
-        for author in self.soup.select("div.row.author"):
-            name_tag = author.find("dt")
+        for author in _sx.select(self.soup, "div.row.author"):
+            name_tag = _sx.find(author, "dt")
             if name_tag:
                 name = self._clean_contributor_name(name_tag.get_text(" ", strip=True))
             else:
@@ -155,7 +157,7 @@ class CUP(PublisherParser):
                 continue
 
             affiliations = []
-            affiliation_soup = author.find("div", class_="d-sm-flex")
+            affiliation_soup = _sx.find(author, "div", class_="d-sm-flex")
             if affiliation_soup:
                 for organization in affiliation_soup.stripped_strings:
                     organization = re.sub('email:.*?$', '', organization)
@@ -171,7 +173,7 @@ class CUP(PublisherParser):
         names = self._contributor_names(tag)
         row_affiliations = [
             self._clean_contributor_name(node.get_text(" ", strip=True))
-            for node in tag.select(".affiliation")
+            for node in _sx.select(tag, ".affiliation")
         ]
         row_affiliations = [aff for aff in row_affiliations if aff]
 
@@ -193,8 +195,8 @@ class CUP(PublisherParser):
 
     def _chapter_contributor_authors(self):
         if not (
-            self.soup.select_one("h1.chapter-title")
-            or self.soup.select_one("li.author.chapter")
+            _sx.select_one(self.soup, "h1.chapter-title")
+            or _sx.select_one(self.soup, "li.author.chapter")
         ):
             return []
 
@@ -214,9 +216,9 @@ class CUP(PublisherParser):
                 bucket.append(author)
                 seen[key][author.name] = author
 
-        for tag in self.soup.select("div.row.contributor-type, li.author"):
+        for tag in _sx.select(self.soup, "div.row.contributor-type, li.author"):
             classes = set(tag.get("class") or [])
-            label_tag = tag.select_one(".contributor-type__label")
+            label_tag = _sx.select_one(tag, ".contributor-type__label")
             label = label_tag.get_text(" ", strip=True).lower() if label_tag else ""
             text = tag.get_text(" ", strip=True).lower()
             authors = self._contributors_from_tag(tag, detail_affiliations)
@@ -248,16 +250,16 @@ class CUP(PublisherParser):
 
     @staticmethod
     def _heading_text(section):
-        heading = section.find(["h2", "h3", "h4"], recursive=False)
+        heading = _sx.find(section, ["h2", "h3", "h4"], recursive=False)
         return squash(heading.get_text()).rstrip(":").strip() if heading else ""
 
     @staticmethod
     def _section_body(section):
         """The section's text without its heading: its paragraphs joined by a newline."""
-        paragraphs = [squash(p.get_text()) for p in section.find_all("p")]
+        paragraphs = [squash(p.get_text()) for p in _sx.find_all(section, "p")]
         if not paragraphs:
             section = copy.copy(section)  # never edit the page the other parsers read
-            for heading in section.find_all(["h2", "h3", "h4"]):
+            for heading in _sx.find_all(section, ["h2", "h3", "h4"]):
                 heading.decompose()
             paragraphs = [squash(section.get_text())]
         return "\n".join(p for p in paragraphs if p) or None
@@ -265,7 +267,7 @@ class CUP(PublisherParser):
     def _back_matter(self):
         """(acknowledgments, funding_statement) as the page prints them, each None when it prints none."""
         acknowledgments, funding = [], []
-        for section in self.soup.find_all("div", class_=["ack", "funding-statement", "notes", "sec"]):
+        for section in _sx.find_all(self.soup, "div", class_=["ack", "funding-statement", "notes", "sec"]):
             heading = self._heading_text(section)
             in_ack = "ack" in (section.get("class") or [])
             if self._FUNDING_HEADING.match(heading):
@@ -279,6 +281,29 @@ class CUP(PublisherParser):
                 bucket.append(text)
         return "\n".join(acknowledgments) or None, "\n".join(funding) or None
 
+    @staticmethod
+    def _text_without(content, skipped_tags):
+        """content.get_text() leaving out the subtrees of the tags whose ids are in skipped_tags."""
+        types = content.interesting_string_types
+        parts = []
+        node, stop = _sx.walk_bounds(content)
+        while node is not stop:
+            if id(node) in skipped_tags:
+                after = _sx.walk_bounds(node)[1] if node.contents else node.next_element
+                node = after
+                continue
+            node_type = type(node)
+            if types is None:
+                if isinstance(node, NavigableString):
+                    parts.append(node)
+            elif isinstance(types, type):
+                if node_type is types:
+                    parts.append(node)
+            elif node_type in types:
+                parts.append(node)
+            node = node.next_element
+        return "".join(parts)
+
     def _references(self):
         """(references, references_complete). Complete only when the entries are numbered 1..n with no gap, no
         footnote sits among them and nothing in the list's container says there are more."""
@@ -287,27 +312,28 @@ class CUP(PublisherParser):
         if container is None:
             return None, False
         refs, numbers, skipped = [], [], False
-        for item in container.select(".circle-list__item"):
-            number_tag = item.select_one(".circle-list__item__number")
+        for item in _sx.select(container, ".circle-list__item"):
+            number_tag = _sx.select_one(item, ".circle-list__item__number")
             number = number_tag.get_text(strip=True) if number_tag else ""
             if self._NOTE_ID.match(item.get("id") or "") or self._PAGE_NOTE.match(number):
                 skipped = True
                 continue
-            content = item.select_one(".circle-list__item__grouped__content")
+            content = _sx.select_one(item, ".circle-list__item__grouped__content")
             if content is None:
                 skipped = True
                 continue
-            content = copy.copy(content)
             doi = None
-            for link in content.select("a.ref-link"):  # "CrossRef", "Google Scholar", "PubMed" buttons
+            skipped_tags = set()
+            for link in _sx.select(content, "a.ref-link"):  # "CrossRef", "Google Scholar", "PubMed" buttons
                 match = self._DOI_IN_LINK.search(unquote(link.get("href") or ""))
                 if match and doi is None:
                     doi = match.group(1).rstrip(".,;")
-                link.decompose()
-            label = content.find("span", class_="label", recursive=False)
+                skipped_tags.add(id(link))
+            label = _sx.find(content, "span", class_="label", recursive=False)
             if label:
-                label.decompose()
-            raw = squash(content.get_text())
+                skipped_tags.add(id(label))
+            # the text a copy of the content would give with the buttons and the label removed, read in place
+            raw = squash(self._text_without(content, skipped_tags))
             if not raw:
                 skipped = True
                 continue
@@ -324,7 +350,7 @@ class CUP(PublisherParser):
         if skipped or numbers != list(range(1, len(refs) + 1)):
             return refs, False
         # a "show more" marker outside the entries (a reference's own title may say "view all")
-        markers = container.find_all(string=self._MORE_MARKER)
+        markers = _sx.find_all(container, string=self._MORE_MARKER)
         return refs, all(marker.find_parent(class_="circle-list__item") for marker in markers)
 
     def _new_fields(self):
@@ -350,7 +376,7 @@ class CUP(PublisherParser):
 
     def _marked_when_every_author_starred(self, details, n):
         """Byline indexes (of n authors) the notes in `details` mark, or None when they can't be tied to authors."""
-        notes = [note.get_text(" ", strip=True) for note in details.select("div.corresp")
+        notes = [note.get_text(" ", strip=True) for note in _sx.select(details, "div.corresp")
                  if not note.find_parent("div", class_="author")]
         labelled = {i for i, note in enumerate(notes) if self._CORRESPONDENCE_NOTE.search(note)}
         emailed = {i for i, note in enumerate(notes) if self._EMAIL.search(note)}
@@ -368,9 +394,9 @@ class CUP(PublisherParser):
     def parse(self):
         result_authors = self._chapter_contributor_authors()
         if not result_authors:
-            authors = self.soup.findAll("div", class_="author")
+            authors = _sx.find_all(self.soup, "div", class_="author")
             for author in authors:
-                name_tag = author.find("dt")
+                name_tag = _sx.find(author, "dt")
                 if not name_tag:
                     continue
                 name = name_tag.text
@@ -381,7 +407,7 @@ class CUP(PublisherParser):
                 name = name.strip().replace("*", "")
 
                 affiliations = []
-                affiliation_soup = author.find("div", class_="d-sm-flex")
+                affiliation_soup = _sx.find(author, "div", class_="d-sm-flex")
                 if affiliation_soup:
                     for organization in affiliation_soup.stripped_strings:
                         organization = re.sub('email:.*?$', '', organization)
@@ -398,8 +424,8 @@ class CUP(PublisherParser):
             # every author starred: the notes decide (oxjob #2288); a lone author's note is left as it was
             if (len(result_authors) > 1 and all(a.is_corresponding for a in result_authors)
                     and self.is_publisher_specific_parser()):
-                details = next(a for a in authors if a.find("dt")).parent
-                n = len([a for a in details.find_all("div", class_="author", recursive=False) if a.find("dt")])
+                details = next(a for a in authors if _sx.find(a, "dt")).parent
+                n = len([a for a in _sx.find_all(details, "div", class_="author", recursive=False) if _sx.find(a, "dt")])
                 marked = self._marked_when_every_author_starred(details, n) if n == len(result_authors) else None
                 if marked is not None:
                     for index, author in enumerate(result_authors):

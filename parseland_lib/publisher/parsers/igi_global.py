@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 import copy
 import re
 
@@ -12,10 +13,10 @@ class IGIGlobal(PublisherParser):
         return self.domain_in_meta_og_url('igi-global.com')
 
     def authors_found(self):
-        return bool(self.soup.select('span[id*=lblAffiliates]'))
+        return bool(_sx.select(self.soup, 'span[id*=lblAffiliates]'))
 
     def parse_authors(self):
-        authors_tag = self.soup.select_one('span[id*=lblAffiliates]')
+        authors_tag = _sx.select_one(self.soup, 'span[id*=lblAffiliates]')
         authors_split = re.split(r',(?![^()]*\))| and (?![^()]*\))', authors_tag.text)
         authors = []
         for author_txt in authors_split:
@@ -35,11 +36,11 @@ class IGIGlobal(PublisherParser):
         return authors
 
     def parse_abstract(self):
-        if abs_tag := self.soup.select_one('span[id*=lblAbstract]'):
+        if abs_tag := _sx.select_one(self.soup, 'span[id*=lblAbstract]'):
             # the paywall's block sits inside the abstract's element: "Request access from your librarian to read
             # this chapter's full text." ended every abstract (#2239 phase 2)
             abs_tag = copy.copy(abs_tag)  # never edit the page other readers use
-            for sample in abs_tag.select('div#sample, .preview-footer'):
+            for sample in _sx.select(abs_tag, 'div#sample, .preview-footer'):
                 sample.decompose()
             return strip_prefix('abstract', abs_tag.text, flags=re.IGNORECASE).strip()
         return None

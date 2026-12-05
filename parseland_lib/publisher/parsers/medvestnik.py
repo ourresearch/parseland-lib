@@ -19,6 +19,7 @@ the current apps, the head.js loader script of the older journal sites), and eac
 Gold (label-v1): affiliations without markers are unlinked, so every author gets the whole list; the "Об авторах / Для
 корреспонденции" heading over every author's e-mail is not a corresponding mark, "Автор для связи" is.
 """
+from parseland_lib import soup_index as _sx
 import re
 
 from bs4 import Comment, NavigableString, Tag
@@ -103,13 +104,13 @@ class Medvestnik(PublisherParser):
 
     def _platform_head(self):
         """The platform's mark in <head>: checked first, so another site's page costs a <head> scan, no more."""
-        head = self.soup.head
+        head = _sx.child(self.soup, "head")
         if head is None:
             return None
-        ws = head.find("meta", attrs={"name": "ws"})
+        ws = _sx.find(head, "meta", attrs={"name": "ws"})
         if ws is not None and _PLATFORM in (ws.get("content") or ""):
             return ws.get("content")
-        for script in head.find_all("script", src=False):
+        for script in _sx.find_all(head, "script", src=False):
             if _PLATFORM in (script.string or ""):
                 return ""
         return None
@@ -119,11 +120,11 @@ class Medvestnik(PublisherParser):
         if ws is None:
             return None
         for layout, selector in _BYLINES:
-            if self.soup.select_one(selector) is None:
+            if _sx.select_one(self.soup, selector) is None:
                 continue
             if layout == "lib" and _LIB_APP not in ws:
                 return None  # the platform's news and reference apps share the markup; only the library holds articles
-            if layout == "journal" and self.soup.select_one("#main-content").find("a", href=_DOI_LINK) is None:
+            if layout == "journal" and _sx.select_one(self.soup, "#main-content").find("a", href=_DOI_LINK) is None:
                 return None  # "#main-content" is the apps' generic column: an article there carries its DOI ribbon
             return layout  # "#page-archive-article" names the old sites' article page (one in 28 prints no DOI)
         return None
@@ -131,14 +132,14 @@ class Medvestnik(PublisherParser):
     # ---- authors and affiliations
 
     def _names(self):
-        byline = self.soup.select_one(dict(_BYLINES)[self._layout])
+        byline = _sx.select_one(self.soup, dict(_BYLINES)[self._layout])
         if self._layout == "lib":
-            return [_clean(s.get_text()) for s in byline.select("span.author")]
+            return [_clean(s.get_text()) for s in _sx.select(byline, "span.author")]
         text = _clean(byline.get_text(" "))
         return [n.strip(" ,;") for n in _OUTSIDE_PARENS_COMMA.split(text) if n.strip(" ,;")]
 
     def _affiliation_lines(self):
-        block = self.soup.select_one(_AFFILIATIONS[self._layout])
+        block = _sx.select_one(self.soup, _AFFILIATIONS[self._layout])
         lines = []
         for line in _lines([block]) if block is not None else []:
             if lines and lines[-1].endswith(","):
@@ -174,7 +175,7 @@ class Medvestnik(PublisherParser):
     def _mark_corresponding(self, authors):
         if self._layout != "archive" or not authors:
             return
-        found = self.soup.find(string=_CONTACT)
+        found = _sx.find(self.soup, string=_CONTACT)
         if found is None:
             return
         rest = _clean(str(found)[_CONTACT.search(str(found)).end():])
@@ -188,15 +189,15 @@ class Medvestnik(PublisherParser):
 
     def _abstract(self):
         if self._layout == "lib":
-            lead = self.soup.select_one("div.article div.c-typography-lead")
-            first = lead.find("p") if lead is not None else None
+            lead = _sx.select_one(self.soup, "div.article div.c-typography-lead")
+            first = _sx.find(lead, "p") if lead is not None else None
             lines = _lines([first]) if first is not None else []
         elif self._layout == "archive":
-            wells = self.soup.select("#page-archive-article div.well")
+            wells = _sx.select(self.soup, "#page-archive-article div.well")
             first = wells[0] if wells else None
             lines = _lines([first]) if first is not None and not _KEYWORDS.match(first.get_text()) else []
         else:
-            quote = self.soup.select_one("#main-content blockquote")
+            quote = _sx.select_one(self.soup, "#main-content blockquote")
             nodes = []
             for node in quote.next_siblings:
                 if isinstance(node, Tag) and node.name not in _INLINE and node.name != "br":
@@ -216,8 +217,8 @@ class Medvestnik(PublisherParser):
     # ---- back matter
 
     def _funding(self):
-        container = self.soup.select_one(_CONTAINERS[self._layout])
-        found = container.find(string=_FUNDING) if container is not None else None
+        container = _sx.select_one(self.soup, _CONTAINERS[self._layout])
+        found = _sx.find(container, string=_FUNDING) if container is not None else None
         if found is None:
             return None
         text = str(found)
@@ -225,7 +226,7 @@ class Medvestnik(PublisherParser):
         return statement or None
 
     def _references(self):
-        heading = self.soup.find(["h2", "h3"], string=_REF_HEADING)
+        heading = _sx.find(self.soup, ["h2", "h3"], string=_REF_HEADING)
         if heading is None:
             return None, False
         items, paragraphs = [], []
@@ -235,7 +236,7 @@ class Medvestnik(PublisherParser):
                     break
                 if node.name == "li":
                     items.append(node)
-                elif node.name == "p" and node.find("p") is None:
+                elif node.name == "p" and _sx.find(node, "p") is None:
                     paragraphs.append(node)
         from parseland_lib.back_matter import _clean_doi, _pick_doi, _printed_doi
         refs, complete = [], False
@@ -263,7 +264,7 @@ class Medvestnik(PublisherParser):
             complete = bool(entries) and not stray and numbers == list(range(1, len(numbers) + 1))
         out = []
         for i, (tag, raw) in enumerate(entries, 1):
-            link = tag.find("a", href=_DOI_LINK)
+            link = _sx.find(tag, "a", href=_DOI_LINK)
             doi = _pick_doi(_clean_doi(link["href"]) if link else None, _printed_doi(raw))
             out.append({"position": i, "raw": raw, "doi": doi})
         return (out or None), bool(out) and complete

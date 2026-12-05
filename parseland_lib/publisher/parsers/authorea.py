@@ -11,6 +11,7 @@ Not read here: the pop-ups' institutions (under the swarm's 1,000-works floor: t
 in 80) and the abstract, which stays the generic reader's. Wiley's newer pages (www.authorea.com/doi/full/...) carry
 no pop-ups and stay with the generic reader, which reads their institution tags.
 """
+from parseland_lib import soup_index as _sx
 import re
 
 from parseland_lib.publisher.parsers.generic import GenericPublisherParser
@@ -29,15 +30,15 @@ class Authorea(PublisherParser):
         # looked up in the small <head> only, and the answer is kept (the dispatcher asks twice).
         claim = self.__dict__.get("_claim")
         if claim is None:
-            head = self.soup.head
-            link = head.find("link", rel="canonical") if head is not None else None
+            head = _sx.child(self.soup, "head")
+            link = _sx.find(head, "link", rel="canonical") if head is not None else None
             claim = bool(link is not None and "authorea.com/" in (link.get("href") or ""))
             self._claim = claim
         return claim
 
     def _popovers(self):
         if "_pops" not in self.__dict__:
-            self._pops = self.soup.select("div.author-popover") if self.is_publisher_specific_parser() else []
+            self._pops = _sx.select(self.soup, "div.author-popover") if self.is_publisher_specific_parser() else []
         return self._pops
 
     def authors_found(self):
@@ -46,7 +47,7 @@ class Authorea(PublisherParser):
     def parse(self):
         authors = []
         for pop in self._popovers():
-            name_tag = pop.select_one(".author-popover-name")
+            name_tag = _sx.select_one(pop, ".author-popover-name")
             name = squash(name_tag.get_text(" ")) if name_tag is not None else ""
             if not name:
                 continue

@@ -16,6 +16,7 @@ corresponding author, funding or acknowledgments.
 The claim reads only the <title> in <head> (the site's brand ends every title) before it looks for the list, so pages
 of other sites cost a few top-level child scans.
 """
+from parseland_lib import soup_index as _sx
 import re
 
 from bs4 import Tag
@@ -62,7 +63,7 @@ class SciScanPub(PublisherParser):
         text = title.get_text().casefold()
         if not any(mark in text for mark in TITLE_MARKS):
             return False
-        return self.soup.select_one("div.Main_articlescontents ul.article_abstract") is not None
+        return _sx.select_one(self.soup, "div.Main_articlescontents ul.article_abstract") is not None
 
     def authors_found(self):
         return self.is_publisher_specific_parser() and bool(self._read()["authors"])
@@ -80,13 +81,13 @@ class SciScanPub(PublisherParser):
     def _read_page(self):
         out = {"authors": [], "abstract": None, "acknowledgments": None, "funding_statement": None,
                "references": None, "references_complete": False}
-        main = self.soup.select_one("div.Main_articlescontents")
-        listing = main.select_one("ul.article_abstract") if main else None
+        main = _sx.select_one(self.soup, "div.Main_articlescontents")
+        listing = _sx.select_one(main, "ul.article_abstract") if main else None
         if listing is None:
             return out
         rows = []  # (label, li) in page order
-        for li in listing.find_all("li", recursive=False):
-            label = li.find("span", class_="abstract_title")
+        for li in _sx.find_all(listing, "li", recursive=False):
+            label = _sx.find(li, "span", class_="abstract_title")
             rows.append((_text(label).rstrip(":：").strip() if label else "", li))
         out["authors"] = self._authors(main, rows)
         out["abstract"] = self._abstract(rows)
@@ -95,16 +96,16 @@ class SciScanPub(PublisherParser):
 
     @staticmethod
     def _contents(li):
-        return li.find_all(class_="abstract_content", recursive=False)
+        return _sx.find_all(li, class_="abstract_content", recursive=False)
 
     def _authors(self, main, rows):
         anchors = []
         for label, li in rows:
             if AUTHORS_LABEL.match(label):
-                anchors = [a for c in self._contents(li) for a in c.find_all("a")]
+                anchors = [a for c in self._contents(li) for a in _sx.find_all(c, "a")]
                 break
         if not anchors:
-            anchors = main.select("h3.citation_author a.author_name")
+            anchors = _sx.select(main, "h3.citation_author a.author_name")
         authors = []
         for a in anchors:
             raw = _text(a)
@@ -170,7 +171,7 @@ class SciScanPub(PublisherParser):
 
     @staticmethod
     def _references(main):
-        paras = main.select("div.article_content p.ref")
+        paras = _sx.select(main, "div.article_content p.ref")
         if not paras:
             return None, False
         refs, numbers = [], []

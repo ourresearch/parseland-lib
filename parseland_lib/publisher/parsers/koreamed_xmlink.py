@@ -9,6 +9,7 @@ the Synapse viewer's printed abstract, corresponding authors named after "Addres
 correspondence" / "Corresponding to", the JATS view's lettered affiliations when the meta tags leave them blank, and
 the reference list and acknowledgments both layouts print.
 """
+from parseland_lib import soup_index as _sx
 import copy
 import re
 from urllib.parse import unquote
@@ -24,6 +25,7 @@ _CORR_NOTE = re.compile(
 _NOTE_MAX = 800  # a note, not a paragraph of body text that happens to say "corresponding to"
 _REF_NUMBER = re.compile(r"^\s*(\d{1,4})\s*[.)]\s*")
 _CLAIM_TAGS = frozenset(("link", "a", "li"))  # the only tags the claim's marks can sit on
+_CLAIM_TAG_LIST = ["link", "a", "li"]
 
 
 def _doi(link):
@@ -50,9 +52,19 @@ class KoreaMedXMLink(PublisherParser):
         byline author link, a JATS reference item. A page with none of them can match no claim selector, so it is
         turned away without running them (three CSS-selector walks cost about 2 ms a page; this pass about 0.2)."""
         if self._marks is None:
+            # (the tags whose href or name value may hold a mark, from the page's index: one test each)
+            viewers = _sx.value_holders(self.soup, "href", "ViewNLM_m")
+            authors = _sx.value_holders(self.soup, "href", "search_result.php?term=author&")
+            refs = _sx.value_holders(self.soup, "name", "jats-ref-pub")
+            if viewers is not None and authors is not None and refs is not None:
+                self._marks = (
+                    any(el.name == "link" and "ViewNLM_m" in (el.get("href") or "") for el in viewers),
+                    any(el.name == "a" and "search_result.php?term=author&" in (el.get("href") or "") for el in authors),
+                    any(el.name == "li" and el.get("name") == "jats-ref-pub" for el in refs))
+                return self._marks
             viewer = author = ref = False
-            for el in self.soup.descendants:
-                name = el.name  # None on text and comments
+            for el in _sx.find_all(self.soup, _CLAIM_TAG_LIST):  # (the same tags, in the same order)
+                name = el.name
                 if name not in _CLAIM_TAGS:
                     continue
                 if name == "link":
@@ -70,13 +82,13 @@ class KoreaMedXMLink(PublisherParser):
 
     def _synapse_viewer(self):
         if self._synapse is None:
-            self._synapse = self._page_marks()[0] and bool(self.soup.select_one("div.abody span.capture-id"))
+            self._synapse = self._page_marks()[0] and bool(_sx.select_one(self.soup, "div.abody span.capture-id"))
         return self._synapse
 
     def _jats_view(self):
         if self._jats is None:
             marks = self._page_marks()
-            self._jats = (marks[1] or marks[2]) and bool(self.soup.select_one(
+            self._jats = (marks[1] or marks[2]) and bool(_sx.select_one(self.soup, 
                 'div.author_layer a[href*="search_result.php?term=author&"], '
                 'ul.reference li.ref_layer[name="jats-ref-pub"]'))
         return self._jats
@@ -107,18 +119,18 @@ class KoreaMedXMLink(PublisherParser):
     # ---- abstract (Synapse viewer)
     def synapse_abstract(self):
         """The table row under the viewer's "Abstract" heading: labelled parts ("Purpose" ...) or plain paragraphs."""
-        for head in self.soup.select("div.tl-main-part"):
+        for head in _sx.select(self.soup, "div.tl-main-part"):
             if _text(head).lower() != "abstract":
                 continue
             row = head.find_parent("tr")
             cell = row.find_next_sibling("tr") if row else None
-            cell = cell.find("td") if cell else None
+            cell = _sx.find(cell, "td") if cell else None
             if not cell:
                 return None
             cell = copy.copy(cell)  # labels are cut out below; the page's own soup stays whole for later readers
             parts = []
-            for child in cell.find_all(["div", "p"], recursive=False):
-                label = child.find("span", class_="tl-default") if child.name == "div" else None
+            for child in _sx.find_all(cell, ["div", "p"], recursive=False):
+                label = _sx.find(child, "span", class_="tl-default") if child.name == "div" else None
                 if label:
                     label_text = _text(label)
                     label.extract()
@@ -132,8 +144,8 @@ class KoreaMedXMLink(PublisherParser):
 
     # ---- affiliations (JATS view)
     def _english_byline(self):
-        for layer in self.soup.select("div.author_layer"):
-            links = layer.select('a[href*="search_result.php?term=author&"]')
+        for layer in _sx.select(self.soup, "div.author_layer"):
+            links = _sx.select(layer, 'a[href*="search_result.php?term=author&"]')
             if links:
                 return layer, links
         return None, []
@@ -148,7 +160,7 @@ class KoreaMedXMLink(PublisherParser):
         affs = {}
         unlabelled = []
         for entry in copy.copy(aff_layer).select("p.metadata-entry"):
-            sup = entry.find("sup")
+            sup = _sx.find(entry, "sup")
             label = _text(sup) if sup else ""
             if sup:
                 sup.extract()
@@ -175,14 +187,14 @@ class KoreaMedXMLink(PublisherParser):
         names = set()
         if self._synapse_viewer():
             # the viewer puts an envelope icon after the corresponding author's name and explains it in a note
-            spans = [s for s in self.soup.select("div.abody span.capture-id") if s.select_one('img[src*="icon_corresp"]')]
+            spans = [s for s in _sx.select(self.soup, "div.abody span.capture-id") if _sx.select_one(s, 'img[src*="icon_corresp"]')]
             if any(_CORR_NOTE.search(_text(s)) or "correspondence to" in _text(s).lower() for s in spans):
                 for span in spans:
                     text = _text(span)
                     if len(text) < 120 and not _CORR_NOTE.search(text):
                         names |= self._matching(text, authors)
         if not names:
-            for string in self.soup.find_all(string=_CORR_NOTE):
+            for string in _sx.find_all(self.soup, string=_CORR_NOTE):
                 note = _text(string.parent)
                 if len(note) > _NOTE_MAX:
                     continue
@@ -203,26 +215,26 @@ class KoreaMedXMLink(PublisherParser):
     # ---- back matter
     def references(self):
         refs = []
-        items = self.soup.select("div.bm div.ref-item")  # Synapse viewer
+        items = _sx.select(self.soup, "div.bm div.ref-item")  # Synapse viewer
         if items:
             for item in items:
-                data = item.find("div", class_="ref-data")
+                data = _sx.find(item, "div", class_="ref-data")
                 if not data:
                     continue
-                doi_link = data.select_one('a[href*="doi.org/"]')
+                doi_link = _sx.select_one(data, 'a[href*="doi.org/"]')
                 data = copy.copy(data)  # the PubMed / Crossref icon links sit in an inner div
-                for inner in data.find_all("div"):
+                for inner in _sx.find_all(data, "div"):
                     inner.decompose()
-                label = item.find("div", class_="ref-label")
+                label = _sx.find(item, "div", class_="ref-label")
                 refs.append({"position": len(refs) + 1, "label": _text(label) if label else "", "raw": _text(data),
                              "doi": _doi(doi_link)})
             return refs
-        for ul in self.soup.select("ul.reference"):  # JATS view; the page repeats an empty copy in a hidden tab
-            for li in ul.select("li.ref_layer"):
-                span = li.find("span")
+        for ul in _sx.select(self.soup, "ul.reference"):  # JATS view; the page repeats an empty copy in a hidden tab
+            for li in _sx.select(ul, "li.ref_layer"):
+                span = _sx.find(li, "span")
                 text = _text(span) if span else ""
                 m = _REF_NUMBER.match(text)
-                doi_link = li.select_one('a[href*="doi.org/"]')
+                doi_link = _sx.select_one(li, 'a[href*="doi.org/"]')
                 refs.append({"position": len(refs) + 1, "label": m.group(1) if m else "",
                              "raw": text[m.end():] if m else text, "doi": _doi(doi_link)})
             if refs:
@@ -241,7 +253,7 @@ class KoreaMedXMLink(PublisherParser):
         return numbers == list(range(1, len(refs) + 1))
 
     def acknowledgments(self):
-        for head in self.soup.select("div.tl-main-part"):  # Synapse viewer: heading table, then paragraphs
+        for head in _sx.select(self.soup, "div.tl-main-part"):  # Synapse viewer: heading table, then paragraphs
             if re.match(r"acknowledg", _text(head), re.I):
                 table = head.find_parent("table")
                 texts = []
@@ -250,7 +262,7 @@ class KoreaMedXMLink(PublisherParser):
                         break
                     texts.append(_text(sib))
                 return " ".join(t for t in texts if t) or None
-        for head in self.soup.select("h4.link-target"):  # JATS view: heading, then one block
+        for head in _sx.select(self.soup, "h4.link-target"):  # JATS view: heading, then one block
             if re.match(r"acknowledg", _text(head), re.I):
                 body = head.find_next_sibling()
                 if body and body.name == "div":

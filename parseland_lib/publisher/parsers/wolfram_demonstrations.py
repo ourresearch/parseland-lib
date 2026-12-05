@@ -13,6 +13,7 @@ characters) was over 200 characters long. The page itself prints both:
 No page shows affiliations (one in 71 sampled puts a school in brackets after the name, left out), a corresponding
 author, acknowledgments, funding or references.
 """
+from parseland_lib import soup_index as _sx
 import re
 
 from bs4 import Tag
@@ -32,12 +33,12 @@ def _is_item_page(soup):
     Every parser's claim runs on every DOI page (#2239: under 0.5 ms a page it does not claim), so only the direct
     children of <head> are read, and of <body> when <head> holds no title: a keywords tag with a stray quote makes
     lxml close <head> early and move the rest of it, title and links, to the top of <body> (1 sampled page in 72)."""
-    html = soup.find("html", recursive=False) or soup
-    for scope in (html.find("head", recursive=False), html.find("body", recursive=False)):
-        title = scope.find("title", recursive=False) if scope is not None else None
+    html = _sx.find(soup, "html", recursive=False) or soup
+    for scope in (_sx.find(html, "head", recursive=False), _sx.find(html, "body", recursive=False)):
+        title = _sx.find(scope, "title", recursive=False) if scope is not None else None
         if title is not None:
             return title.get_text().strip().endswith(_SITE_TITLE) and any(
-                (link.get("href") or "").endswith(_ITEM_CSS) for link in scope.find_all("link", recursive=False))
+                (link.get("href") or "").endswith(_ITEM_CSS) for link in _sx.find_all(scope, "link", recursive=False))
     return False
 
 
@@ -56,7 +57,7 @@ class WolframDemonstrations(PublisherParser):
         return claim
 
     def _byline(self):
-        return self.soup.find("p", class_="contributed-by")
+        return _sx.find(self.soup, "p", class_="contributed-by")
 
     def authors_found(self):
         return self.is_publisher_specific_parser() and self._byline() is not None
@@ -69,17 +70,17 @@ class WolframDemonstrations(PublisherParser):
                 break
             lead.append(node)
         names = [squash(a.get_text()) for node in lead if isinstance(node, Tag)
-                 for a in ([node] if node.name == "a" else node.find_all("a"))]
+                 for a in ([node] if node.name == "a" else _sx.find_all(node, "a"))]
         if not any(names):
             text = _LEAD.sub("", squash(" ".join(node.get_text() for node in lead)))
             names = _NAME_SEP.split(squash(_BRACKETS.sub(" ", text)))
         return list(dict.fromkeys(name for name in names if name))
 
     def _abstract(self):
-        section = self.soup.find("div", id="section-description")
+        section = _sx.find(self.soup, "div", id="section-description")
         if section is None:
             return None
-        paragraphs = [squash(p.get_text()) for p in section.find_all("p", id="descriptionSectionParagraph")]
+        paragraphs = [squash(p.get_text()) for p in _sx.find_all(section, "p", id="descriptionSectionParagraph")]
         return "\n".join(p for p in paragraphs if p) or None
 
     def parse(self):

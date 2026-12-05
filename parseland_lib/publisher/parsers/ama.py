@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 import re
 import unicodedata
 
@@ -81,7 +82,7 @@ def ama_cut_opening(soup, abstract):
     # "... Arch Dermatol. 1997;133:331-336" also ends a whole abstract (~70 works)
     if not 130 <= len(text.split()) <= 160 or re.search(r"[.?!)\]\"'”’]$|\d{4} ?[;:] ?\d+ ?[:;(].{0,14}\d$", text):
         return False
-    date = soup.find("meta", {"name": "citation_publication_date"})
+    date = _sx.find(soup, "meta", {"name": "citation_publication_date"})
     year = re.match(r"\d{4}", (date.get("content") or "").strip()) if date else None
     return bool(year) and int(year.group()) < 2000 and AMA(soup).is_publisher_specific_parser()
 
@@ -97,18 +98,18 @@ class AMA(PublisherParser):
         return self.domain_in_canonical_link('jamanetwork.com')
 
     def authors_found(self):
-        return bool(self.soup.select('span.wi-fullname'))
+        return bool(_sx.select(self.soup, 'span.wi-fullname'))
 
     def parse(self):
         generic = GenericPublisherParser(self.soup)
         msg = generic.parse()
-        if corresponding_tag := self.soup.select_one('p.authorInfoSection'):
+        if corresponding_tag := _sx.select_one(self.soup, 'p.authorInfoSection'):
             corr_text = corresponding_tag.text
             for author in msg['authors']:
                 if author['name'] in corr_text:
                     author['is_corresponding'] = True
         if msg['authors'] and not any(a.get('affiliations') for a in msg['authors']):
-            notes = [n.get_text(" ") for n in self.soup.select('.meta-author-notes .authorInfo')]
+            notes = [n.get_text(" ") for n in _sx.select(self.soup, '.meta-author-notes .authorInfo')]
             for author, affiliations in zip(msg['authors'], self.note_affiliations([a['name'] for a in msg['authors']], notes)):
                 author['affiliations'] = affiliations
         return msg

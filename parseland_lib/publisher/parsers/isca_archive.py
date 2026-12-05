@@ -13,6 +13,7 @@ acknowledgments, funding or references.
 Authors stay the generic parser's reading, the citation_author tags: the works these pages stand for already have
 their authors (the #2338 sizing found 0 works the byline would add), so the byline is not read.
 """
+from parseland_lib import soup_index as _sx
 import re
 
 from parseland_lib.publisher.parsers.parser import PublisherParser
@@ -29,21 +30,21 @@ class ISCAArchive(PublisherParser):
 
     def is_publisher_specific_parser(self):
         # the <title> first (cheap: it stands near the top of every page), then the archive's card
-        title = self.soup.title
+        title = _sx.child(self.soup, "title")
         if title is None or not title.get_text().lstrip().startswith("ISCA Archive"):
             return False
         return self._byline() is not None
 
     def _byline(self):
-        card = self.soup.find("div", class_="w3-card")
-        if card is None or card.find("h3") is None:
+        card = _sx.find(self.soup, "div", class_="w3-card")
+        if card is None or _sx.find(card, "h3") is None:
             return None
-        return card.find("h5")
+        return _sx.find(card, "h5")
 
     def _abstract_paragraphs(self):
-        block = self.soup.find("div", id="abstract")
+        block = _sx.find(self.soup, "div", id="abstract")
         if block is not None:
-            return block.find_all("p") or [block]
+            return _sx.find_all(block, "p") or [block]
         byline = self._byline()
         paragraphs = []
         for tag in byline.find_next_siblings() if byline is not None else []:

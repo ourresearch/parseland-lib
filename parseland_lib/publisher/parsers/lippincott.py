@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 import re
 from typing import List
 
@@ -43,7 +44,7 @@ def _fold(text):
 
 def _byline_entries(authors_section):
     """(name, marks) per author in an LWW byline paragraph ("Lee, Nathan J. MD<sup>1,a</sup>; ..."), byline order."""
-    para = authors_section.find("p")
+    para = _sx.find(authors_section, "p")
     if para is None:
         return []
     entries, buf, marks = [], "", []
@@ -107,17 +108,17 @@ def lww_corresponding_names(soup):
     as the byline writes them, so the parsed author is found whichever parser won the page. Call it on the page's
     soup before any parser runs: Lippincott.get_authors removes the byline's <sup> marks.
     """
-    authors_section = soup.find(id="ejp-article-authors")
-    holder = soup.select_one("div.ejp-article-authors-info-holder")
+    authors_section = _sx.find(soup, id="ejp-article-authors")
+    holder = _sx.select_one(soup, "div.ejp-article-authors-info-holder")
     if authors_section is None or holder is None:
         return []
     entries = _byline_entries(authors_section)
     if not entries:
         return []
-    paras = holder.find_all("p")
+    paras = _sx.find_all(holder, "p")
     for i, para in enumerate(paras):
         text = re.sub(r"\s+", " ", para.get_text(" ", strip=True))
-        first_sup = para.find("sup")
+        first_sup = _sx.find(para, "sup")
         mark = first_sup.get_text(strip=True) if first_sup is not None and text.startswith(
             first_sup.get_text(" ", strip=True)) else None
         body = text[len(first_sup.get_text(" ", strip=True)):].strip() if mark else text
@@ -170,7 +171,7 @@ def _is_correspondence_note(para, entries):
     body = re.sub(r"^[\s*\u2217\u2020\u2021\u00a7\u00b6#]+", "", text)
     if _LWW_CORR_LABEL.match(body) or re.match(r"contact\s+author\b", body, re.I):
         return True
-    has_email = para.select_one('a[href*="mailto"], a[href*="email-protection"], .__cf_email__') is not None \
+    has_email = _sx.select_one(para, 'a[href*="mailto"], a[href*="email-protection"], .__cf_email__') is not None \
         or _EMAIL_TEXT.search(text)
     # "c1" is the correspondence note's id, but Anesthesiology gives its "From the Department of ..." paragraph the id
     # "c001": an id like that is a note only when the paragraph carries an e-mail (#2239 round 8c)
@@ -251,12 +252,12 @@ class Lippincott(PublisherParser):
 
     def is_publisher_specific_parser(self):
         return self.domain_in_meta_og_url(
-            "journals.lww.com") or bool(self.soup.find(
+            "journals.lww.com") or bool(_sx.find(self.soup, 
             id="ejp-article-authors")) or self.substr_in_citation_publisher(
             'American Society of Anesthesiologists')
 
     def authors_found(self):
-        return self.soup.find(id="ejp-article-authors") or self.soup.select(
+        return _sx.find(self.soup, id="ejp-article-authors") or _sx.select(self.soup, 
             '.al-author-name')
 
     @staticmethod
@@ -280,7 +281,7 @@ class Lippincott(PublisherParser):
         return author_affiliations
 
     def parse(self):
-        if bool(self.soup.select('.al-author-name')):
+        if bool(_sx.select(self.soup, '.al-author-name')):
             authors_affiliations = self.get_authors_2()
         else:
             authors = self.get_authors()
@@ -290,14 +291,14 @@ class Lippincott(PublisherParser):
             authors_affiliations = self.assign_affs_from_name(authors_affiliations, affiliations)
 
         abstract = None
-        if abs_wrap := self.soup.select_one(
+        if abs_wrap := _sx.select_one(self.soup, 
                 'section#abstractWrap'):
             # The tabbed template holds two panels, "Abstract" and a machine-written "Plain Language Summary" ("Text
             # is machine generated and may contain inaccuracies."): only the first is the abstract (#2239 phase 2).
-            abs_wrap = abs_wrap.select_one('.ejp-article-text-abstract') or abs_wrap
+            abs_wrap = _sx.select_one(abs_wrap, '.ejp-article-text-abstract') or abs_wrap
             if len(abs_wrap.text) > 100:
                 abstract = abs_wrap.text.strip()
-        elif (abstract_tag := self.soup.select_one('section#ArticleBody')) and not self._is_full_text(abstract_tag):
+        elif (abstract_tag := _sx.select_one(self.soup, 'section#ArticleBody')) and not self._is_full_text(abstract_tag):
             abstract = abstract_tag.text.strip()
         abstract = re.sub('^abstract', '', abstract,
                           flags=re.IGNORECASE).strip() if abstract else None
@@ -317,14 +318,14 @@ class Lippincott(PublisherParser):
         if self._LETTER_OPENING.match(body.get_text()):
             return True
         return any(self._BACK_MATTER_HEADING.match(h.get_text(" ", strip=True))
-                   for h in body.find_all(re.compile("^h[1-6]$")))
+                   for h in _sx.find_all(body, re.compile("^h[1-6]$")))
 
     @classmethod
     def affs_last_name_map(cls, aff_tags):
         d = {}
         fallback_affs = []
         for aff_tag in aff_tags:
-            if email_tag := aff_tag.find('a'):
+            if email_tag := _sx.find(aff_tag, 'a'):
                 email_tag.decompose()
             aff_txt = aff_tag.text.strip()
             fallback_affs.append(aff_txt)
@@ -340,13 +341,13 @@ class Lippincott(PublisherParser):
 
     def get_authors_2(self):
         author_names = [tag.text for tag in
-                        self.soup.select('.al-author-name a.linked-name')]
-        affiliation_tags = self.soup.select('.article-footnote')
+                        _sx.select(self.soup, '.al-author-name a.linked-name')]
+        affiliation_tags = _sx.select(self.soup, '.article-footnote')
         affs_map, affs = self.affs_last_name_map(affiliation_tags)
         authors = []
         corr_author_email = ''
-        if corr_author_email_tag := self.soup.select_one(
-            '.article-footnote a[href*=mailto]') or self.soup.select_one(
+        if corr_author_email_tag := _sx.select_one(self.soup, 
+            '.article-footnote a[href*=mailto]') or _sx.select_one(self.soup, 
             '.info-author-correspondence a[href*=mailto]'):
             corr_author_email = corr_author_email_tag.get('href')
         for name in author_names:
@@ -360,10 +361,10 @@ class Lippincott(PublisherParser):
 
     def get_authors(self):
         authors = []
-        author_section = self.soup.find(id="ejp-article-authors")
+        author_section = _sx.find(self.soup, id="ejp-article-authors")
         if not author_section:
             return authors
-        author_soup = author_section.findAll("sup")
+        author_soup = _sx.find_all(author_section, "sup")
         # the byline's marks, read before the names' <sup>s are removed below (#2239 round 8c)
         self._byline_marks = {mark for _, marks in _byline_entries(author_section) for mark in marks}
 
@@ -403,8 +404,8 @@ class Lippincott(PublisherParser):
 
         # authors without ids
         if author_section.p:
-            author_names = author_section.find("p")
-            for sup in author_names.find_all('sup'):
+            author_names = _sx.find(author_section, "p")
+            for sup in _sx.find_all(author_names, 'sup'):
                 sup.decompose()
 
             parsed_author_names = author_names.text.split(";")
@@ -441,7 +442,7 @@ class Lippincott(PublisherParser):
         only when the author-info notes use it for a corresponding note ("*Corresponding author: ..."), or, with no
         star in the notes at all, when it sits on some authors only (#2128 kept that case).
         """
-        holder = self.soup.select_one("div.ejp-article-authors-info-holder")
+        holder = _sx.select_one(self.soup, "div.ejp-article-authors-info-holder")
         text = holder.get_text(" ", strip=True) if holder is not None else ""
         address_star, self._address_author = self._star_keys_an_address(holder, starred)
         if address_star:
@@ -461,7 +462,7 @@ class Lippincott(PublisherParser):
         """
         if holder is None or not starred:
             return None, None
-        for para in holder.find_all("p"):
+        for para in _sx.find_all(holder, "p"):
             note = para.get_text(" ", strip=True)
             star = re.match(r"\s*" + _STAR + r"\s*", note)
             if star and re.search(r"e-?mail", note, re.I) and (name := _statement_name(note[star.end():])) and (
@@ -477,7 +478,8 @@ class Lippincott(PublisherParser):
         are told apart by the note's first-named person ("Correspondence to Carol L. Shields"). A note naming several
         authors ("... to Ashlea A. Lem ..., or Misty Schwartz") marks each.
         """
-        tag = self.soup.find(lambda t: t.name == 'p' and 'correspondence' in t.text.lower())
+        found = lambda t: t.name == 'p' and 'correspondence' in t.text.lower()  # noqa: E731
+        tag = _sx.find_where(self.soup, {'p'}.__contains__, found, found)
         if tag is None:
             return []
         text = re.sub(r"\s+", " ", tag.get_text(" ", strip=True))
@@ -542,7 +544,7 @@ class Lippincott(PublisherParser):
             aff_text = strip_prefix(r'[0-9]+', aff_text)
             return aff_text.strip(' ,:')
 
-        aff_soup = self.soup.find("div",
+        aff_soup = _sx.find(self.soup, "div",
                                   class_="ejp-article-authors-info-holder")
         if not aff_soup:
             return []
@@ -550,12 +552,12 @@ class Lippincott(PublisherParser):
         results = []
         # The correspondence note is the corresponding author's postal address, not an affiliation: it was added to
         # that author, often twice (once more by assign_affs_from_name), or to every unmarked author (#2239).
-        authors_section = self.soup.find(id="ejp-article-authors")
+        authors_section = _sx.find(self.soup, id="ejp-article-authors")
         entries = _byline_entries(authors_section) if authors_section is not None else []
-        notes = [p for p in aff_soup.findAll("p") if _is_correspondence_note(p, entries) or _is_person_note(p, entries)]
+        notes = [p for p in _sx.find_all(aff_soup, "p") if _is_correspondence_note(p, entries) or _is_person_note(p, entries)]
 
         # affiliations with ids
-        affiliations = aff_soup.findAll("sup")
+        affiliations = _sx.find_all(aff_soup, "sup")
         for aff in affiliations:
             if aff.parent.get("id", "").startswith("cor") or aff.find_parent("p") in notes:
                 continue
@@ -569,7 +571,7 @@ class Lippincott(PublisherParser):
                 Affiliation(aff_id=aff_id, organization=organization))
 
         # affiliation with no ids
-        affiliations = [p for p in aff_soup.findAll("p") if p not in notes]
+        affiliations = [p for p in _sx.find_all(aff_soup, "p") if p not in notes]
         if affiliations and ';' in affiliations[0].text:
             aff_texts = [txt.strip() for txt in affiliations[0].text.split(';')]
             for aff_text in aff_texts:

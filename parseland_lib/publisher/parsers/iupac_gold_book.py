@@ -15,6 +15,7 @@ Not claimed or not read:
   already carry it as their one reference), so no reference list either.
 - Pure and Applied Chemistry pages (10.1351/pac*) are De Gruyter's, read by de_gruyter.py.
 """
+from parseland_lib import soup_index as _sx
 import re
 
 from parseland_lib.publisher.parsers.parser import PublisherParser
@@ -26,13 +27,13 @@ _CITE_AS = re.compile(r"^\s*cite\s+as\s*:?\s*IUPAC\.", re.I)
 def _head(soup):
     """<head>, reached through direct children only: every parser's claim runs on every DOI page (#2239: under 0.5 ms a
     page it does not claim), so nothing here walks the whole tree."""
-    html = soup.find("html", recursive=False)
+    html = _sx.find(soup, "html", recursive=False)
     return (html or soup).find("head", recursive=False)
 
 
 def _head_meta(soup, name):
     head = _head(soup)
-    tag = head.find("meta", attrs={"name": name}, recursive=False) if head is not None else None
+    tag = _sx.find(head, "meta", attrs={"name": name}, recursive=False) if head is not None else None
     return (tag.get("content") or "").strip() if tag is not None else ""
 
 
@@ -46,7 +47,7 @@ class IupacGoldBook(PublisherParser):
 
     def _cite_as_credit(self):
         """The term card's "Cite as: IUPAC. ..." footer (3.0.1 pages); None on 5.0.0 pages ("Citation: ...")."""
-        for footer in self.soup.select("#notecard div.panel-footer"):
+        for footer in _sx.select(self.soup, "#notecard div.panel-footer"):
             if _CITE_AS.match(" ".join(footer.get_text(" ", strip=True).split())):
                 return footer
         return None

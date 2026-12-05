@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 import re
 
 from bs4 import Tag
@@ -37,7 +38,7 @@ class Optica(PublisherParser):
         return self.domain_in_meta_og_url('optica.org')
 
     def authors_found(self):
-        return bool(self.soup.select('#authorAffiliations'))
+        return bool(_sx.select(self.soup, '#authorAffiliations'))
 
     @staticmethod
     def merge_authors(authors):
@@ -83,14 +84,14 @@ class Optica(PublisherParser):
                 author['is_corresponding'] = False
 
     def _noted_corresponding_names(self, n_authors):
-        box = self.soup.select_one('#authorAffiliations')
-        byline = box.select_one('p > strong') if box else None
+        box = _sx.select_one(self.soup, '#authorAffiliations')
+        byline = _sx.select_one(box, 'p > strong') if box else None
         if byline is None:
             return []
         marks = self._byline_marks(byline)
         phrase_symbols, email_symbols, unsymbolled = set(), set(), []
-        for p in box.find_all('p'):
-            if p.find(['strong', 'em']):
+        for p in _sx.find_all(box, 'p'):
+            if _sx.find(p, ['strong', 'em']):
                 continue
             first = next((c for c in p.children if isinstance(c, Tag) or c.strip()), None)
             symbol = first.get_text(strip=True) if isinstance(first, Tag) and first.name == 'sup' else ''

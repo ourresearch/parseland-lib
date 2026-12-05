@@ -16,6 +16,7 @@ A peer-review report's DOI (10.25136/review.N) resolves to the reviewed article'
 leaves every page with a reviews block to the generic parser (as before), so that no report is credited to the
 article's authors. The e-mail shown for every author is not a corresponding-author mark (label-v1).
 """
+from parseland_lib import soup_index as _sx
 import re
 
 from bs4 import NavigableString, Tag
@@ -82,17 +83,17 @@ class NBPublish(PublisherParser):
     def is_publisher_specific_parser(self):
         """The site's own citation_abstract_html_url tag (one tag, read from <head> only)."""
         if getattr(self, "_claim", None) is None:
-            head = self.soup.head
-            tag = head.find("meta", attrs={"name": "citation_abstract_html_url"}) if head else None
+            head = _sx.child(self.soup, "head")
+            tag = _sx.find(head, "meta", attrs={"name": "citation_abstract_html_url"}) if head else None
             self._claim = bool(tag and SITE.match((tag.get("content") or "").strip()))
         return self._claim
 
     def _cells(self):
-        return [td for td in self.soup.select("table.article td.author_desc") if td.find("b", recursive=False)]
+        return [td for td in _sx.select(self.soup, "table.article td.author_desc") if _sx.find(td, "b", recursive=False)]
 
     def authors_found(self):
         # a page with a reviews block may be a review report's DOI: left to the generic parser (see the docstring)
-        return (self.is_publisher_specific_parser() and not self.soup.find("div", id="reviews")
+        return (self.is_publisher_specific_parser() and not _sx.find(self.soup, "div", id="reviews")
                 and bool(self._cells()))
 
     def parse_authors(self):
@@ -133,7 +134,7 @@ class NBPublish(PublisherParser):
 
     def parse_references(self):
         titles = {}
-        for div in self.soup.find_all("div", class_="subpart_title"):
+        for div in _sx.find_all(self.soup, "div", class_="subpart_title"):
             titles.setdefault(div.get_text(" ", strip=True).lower(), div)
         heading = titles.get("references") or titles.get("библиография")
         entries = self._list_after(heading) if heading else []
@@ -142,7 +143,7 @@ class NBPublish(PublisherParser):
         refs = []
         for _, raw, holder in entries:
             doi = None
-            for a in holder.find_all("a", href=True):
+            for a in _sx.find_all(holder, "a", href=True):
                 if "doi.org/" in a["href"] and (m := DOI.search(a["href"])):
                     doi = m.group(1)
                     break

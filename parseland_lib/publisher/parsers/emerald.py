@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 from parseland_lib.elements import AuthorAffiliations
 from parseland_lib.publisher.parsers.parser import PublisherParser
 
@@ -31,7 +32,7 @@ class Emerald(PublisherParser):
             name = author.a.text.strip()
 
             affiliations = []
-            affiliation_soup = author.find(
+            affiliation_soup = _sx.find(author, 
                 "span", class_="intent_contributor_affiliate"
             )
             if affiliation_soup:

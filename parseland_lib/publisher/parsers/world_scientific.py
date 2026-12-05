@@ -1,5 +1,6 @@
 import re
 
+from parseland_lib import soup_index as _sx
 from parseland_lib.elements import AuthorAffiliations
 from parseland_lib.publisher.parsers.parser import PublisherParser
 
@@ -24,7 +25,7 @@ class WorldScientific(PublisherParser):
         return context is not None and "wspc-site" in (context.get("content") or "")
 
     def authors_found(self):
-        return self.soup.find("div", class_="loa-wrapper")
+        return _sx.find(self.soup, "div", class_="loa-wrapper")
 
     def parse_authors(self):
         """One author per byline accordion tab: the name from its link, the affiliations from the info card's plain
@@ -58,7 +59,7 @@ class WorldScientific(PublisherParser):
         return result_authors
 
     def parse_abstract(self):
-        if abs_tag := self.soup.select_one('.abstractInFull'):
+        if abs_tag := _sx.select_one(self.soup, '.abstractInFull'):
             return abs_tag.text
         return None
 

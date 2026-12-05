@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 from parseland_lib.repository.parsers.parser import RepositoryParser
 
 
@@ -8,13 +9,13 @@ class DOAJ(RepositoryParser):
         return self.domain_in_meta_og_url("doaj.org/article/")
 
     def authors_found(self):
-        return self.soup.find("dl", {"id": "authors-affiliations"})
+        return _sx.find(self.soup, "dl", {"id": "authors-affiliations"})
 
     def parse(self):
         authors = []
-        dl = self.soup.find("dl", {"id": "authors-affiliations"})
+        dl = _sx.find(self.soup, "dl", {"id": "authors-affiliations"})
 
-        for dt in dl.find_all("dt"):
+        for dt in _sx.find_all(dl, "dt"):
             author = {
                 "name": dt.text,
                 "affiliations": [],
@@ -25,7 +26,7 @@ class DOAJ(RepositoryParser):
                 if dd_or_dt.name != "dd":
                     break
                 # DOAJ lists the author's ORCID link ("ORCiD") in the same <dd> slots as affiliations (#2239)
-                link = dd_or_dt.find("a", href=True)
+                link = _sx.find(dd_or_dt, "a", href=True)
                 if link and "orcid.org/" in link["href"] and dd_or_dt.get_text(" ", strip=True).lower() == "orcid":
                     continue
                 author["affiliations"].append(dd_or_dt.text)

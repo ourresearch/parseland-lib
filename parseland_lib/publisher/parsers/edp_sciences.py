@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 import re
 
 from bs4 import Tag
@@ -23,12 +24,12 @@ def _edp_publisher(soup):
     """EDP Sciences' citation_publisher tag ("EDP Sciences", "Éditions EDK, Groupe EDP Sciences"), looked for among
     <head>'s direct children only: every parser's claim runs on every DOI page (#2239: under 0.5 ms a page it does
     not claim), so nothing walks the whole tree. On all 68 sampled EDP pages that carry it, the tag sits there."""
-    html = soup.find("html", recursive=False)
+    html = _sx.find(soup, "html", recursive=False)
     head = (html or soup).find("head", recursive=False)
     if head is None:
         return False
     return any(meta.get("name") == "citation_publisher" and "EDP Sciences" in (meta.get("content") or "")
-               for meta in head.find_all("meta", recursive=False))
+               for meta in _sx.find_all(head, "meta", recursive=False))
 
 
 class EDPSciences(PublisherParser):
@@ -47,18 +48,18 @@ class EDPSciences(PublisherParser):
         # Pages this parser does not claim answer False before any whole-page search (oxjob #2330): the generic
         # parser runs first on them anyway.
         return bool(self.is_publisher_specific_parser()
-                    and self.soup.find("meta", {"name": "citation_author"})
-                    and self.soup.select('.article-authors'))
+                    and _sx.find(self.soup, "meta", {"name": "citation_author"})
+                    and _sx.select(self.soup, '.article-authors'))
 
     def parse_abstract(self):
-        if abs_heading := self.soup.select_one("a[name='abs']"):
+        if abs_heading := _sx.select_one(self.soup, "a[name='abs']"):
             return abs_heading.parent.find_next_sibling('p').text
 
     def _byline(self):
         """[(name, {marks})] in byline order: each span.author and the superscripts after it, up to the next author
         ("Name<sup>1</sup><sup>,3</sup><sup>*</sup>" -> {"1", "3", "*"})."""
         byline = []
-        for span in self.soup.select(".article-authors span.author"):
+        for span in _sx.select(self.soup, ".article-authors span.author"):
             marks = set()
             sib = span.next_sibling
             while sib is not None and not (isinstance(sib, Tag) and sib.name == "span"
@@ -72,7 +73,7 @@ class EDPSciences(PublisherParser):
     def _notes(self):
         """[(mark or None, text)]: one per line of p.corresp; the mark is the line's leading <sup> (or symbol)."""
         notes = []
-        for p in self.soup.select("p.corresp"):
+        for p in _sx.select(self.soup, "p.corresp"):
             mark, text = None, ""
             for child in list(p.children) + [None]:
                 if child is None or (isinstance(child, Tag) and child.name == "br"):
@@ -96,7 +97,7 @@ class EDPSciences(PublisherParser):
         notes = self._notes() if byline else []
         if not notes:
             return set()
-        aff_marks = {_mark_key(sup.get_text()) for sup in self.soup.select("p.aff sup")}
+        aff_marks = {_mark_key(sup.get_text()) for sup in _sx.select(self.soup, "p.aff sup")}
         names, emailed = set(), set()
         for mark, text in notes:
             if mark:

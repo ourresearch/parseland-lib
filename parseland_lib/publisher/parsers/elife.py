@@ -14,6 +14,7 @@ Scope, on purpose (#2268 sizing, 24 pages weighted by works):
   land on those pages are review sub-articles (decision letters, author responses) that land on the article's own page,
   and from the HTML alone the parser can't tell them from the article.
 """
+from parseland_lib import soup_index as _sx
 import re
 
 from parseland_lib.publisher.parsers.generic import GenericPublisherParser
@@ -32,8 +33,8 @@ class ELifeReviewedPreprint(PublisherParser):
         # Cheap marker first (#2239: every parser's claim runs on every page): read citation_publisher from <head>
         # only, never the whole tree. On every stored page whose head has one, it is the document's first one, the
         # one substr_in_citation_publisher reads; a page with no <head> still gets the whole-document search.
-        scope = self.soup.head or self.soup
-        if tag := scope.select_one('meta[name="citation_publisher"]'):
+        scope = _sx.child(self.soup, "head") or self.soup
+        if tag := _sx.select_one(scope, 'meta[name="citation_publisher"]'):
             return "elife" in tag.get("content").lower()
         return False
 
@@ -43,7 +44,7 @@ class ELifeReviewedPreprint(PublisherParser):
         if claim is None:
             claim = False
             if self._citation_publisher_is_elife():
-                data = self.soup.find("script", id="__NEXT_DATA__")
+                data = _sx.find(self.soup, "script", id="__NEXT_DATA__")
                 claim = bool(data and data.string and _RP_ROUTE in data.string)
             self._claim = claim
         return claim
@@ -51,7 +52,7 @@ class ELifeReviewedPreprint(PublisherParser):
     def _byline(self):
         byline = self.__dict__.get("_byline_items")
         if byline is None:
-            byline = self._byline_items = self.soup.select("ol.author-list > li.author-list__author")
+            byline = self._byline_items = _sx.select(self.soup, "ol.author-list > li.author-list__author")
         return byline
 
     def authors_found(self):
@@ -60,15 +61,15 @@ class ELifeReviewedPreprint(PublisherParser):
     def parse_authors(self):
         authors = []
         for item in self._byline():
-            name_tag = item.find(class_="author-list__author_name")
+            name_tag = _sx.find(item, class_="author-list__author_name")
             if not name_tag:
                 continue
-            name = " ".join(s.strip() for s in name_tag.find_all(string=True, recursive=False) if s.strip())
+            name = " ".join(s.strip() for s in _sx.find_all(name_tag, string=True, recursive=False) if s.strip())
             name = name or name_tag.get_text(" ", strip=True).rstrip("*").strip()
             if not name:
                 continue
             corresponding = any(_CORRESPONDENCE.match(h.get_text(" ", strip=True))
-                                for h in item.select(".author-list__email--heading"))
+                                for h in _sx.select(item, ".author-list__email--heading"))
             authors.append({"name": name, "affiliations": [], "is_corresponding": corresponding})
         return authors
 

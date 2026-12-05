@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 import copy
 import re
 
@@ -24,13 +25,13 @@ class ActaHorticulturae(PublisherParser):
         # (a page elsewhere that cites an Acta Horticulturae DOI has neither of the others)
         own = re.compile(r"^https?://www\.actahort\.org/")
         return bool(
-            self.soup.find("b", string=re.compile(r"^\s*ISHS Acta Horticulturae\s+\d+\s*:"))
-            and self.soup.find("a", href=re.compile(r"^https?://(dx\.)?doi\.org/10\.17660/ActaHortic\.", re.I))
-            and (self.soup.find("a", href=own) or self.soup.find("form", action=own)))
+            _sx.find(self.soup, "b", string=re.compile(r"^\s*ISHS Acta Horticulturae\s+\d+\s*:"))
+            and _sx.find(self.soup, "a", href=re.compile(r"^https?://(dx\.)?doi\.org/10\.17660/ActaHortic\.", re.I))
+            and (_sx.find(self.soup, "a", href=own) or _sx.find(self.soup, "form", action=own)))
 
     def _row_value(self, *labels):
         """The cell after a bold row label such as "Authors:" in the record table, or None."""
-        for b in self.soup.find_all("b"):
+        for b in _sx.find_all(self.soup, "b"):
             if b.get_text(strip=True) in labels:
                 td = b.find_parent("td")
                 if td is not None and (value := td.find_next_sibling("td")) is not None:
@@ -51,13 +52,13 @@ class ActaHorticulturae(PublisherParser):
         return [{"name": n, "affiliations": [], "is_corresponding": False} for n in names if n]
 
     def parse_abstract(self):
-        label = self.soup.find("b", string=re.compile(r"^\s*Abstract:\s*$"))
+        label = _sx.find(self.soup, "b", string=re.compile(r"^\s*Abstract:\s*$"))
         td = label.find_parent("td") if label is not None else None
         if td is None:
             return None
         td = copy.copy(td)  # never edit the page other parsers read
-        td.find("b", string=re.compile(r"^\s*Abstract:\s*$")).decompose()
-        for comment in td.find_all(string=lambda s: isinstance(s, Comment)):
+        _sx.find(td, "b", string=re.compile(r"^\s*Abstract:\s*$")).decompose()
+        for comment in _sx.find_all(td, string=lambda s: isinstance(s, Comment)):
             comment.extract()
         # inline markup (<i>, <sup>) joins without spaces: "h<sup>-1</sup>" stays "h-1"
         text = re.sub(r"\s+", " ", td.get_text("")).strip()

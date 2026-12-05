@@ -7,6 +7,7 @@ same number, kept whole (an entry often joins several variants of one address, a
 The "Abstract" tab is usually empty. Nothing marks a corresponding author, and the page shows no acknowledgments,
 funding or references. Book pages (no "Author" row; citation_* meta tags) are left to the generic parser.
 """
+from parseland_lib import soup_index as _sx
 import re
 
 from bs4 import NavigableString, Tag
@@ -24,9 +25,9 @@ def _squash(text):
 def _title_text(soup):
     """The <title> in <head>, reached through direct children only: every parser's claim runs on every DOI page
     (#2239: under 0.5 ms a page it does not claim), so nothing walks the whole tree here."""
-    html = soup.find("html", recursive=False)
+    html = _sx.find(soup, "html", recursive=False)
     head = (html or soup).find("head", recursive=False)
-    title = head.find("title", recursive=False) if head is not None else None
+    title = _sx.find(head, "title", recursive=False) if head is not None else None
     return title.get_text() if title is not None else ""
 
 
@@ -70,11 +71,11 @@ class JaypeeDigital(PublisherParser):
 
     def _cells(self):
         """The details grid's cells by label ("author", "author affiliations", ...)."""
-        grid = self.soup.select_one("div.bookDetailsPage")
+        grid = _sx.select_one(self.soup, "div.bookDetailsPage")
         cells = {}
         if grid is None:
             return cells
-        for label in grid.select("div.font-weight-bold"):
+        for label in _sx.select(grid, "div.font-weight-bold"):
             value = label.find_next_sibling("div")
             if value is not None:
                 cells.setdefault(_squash(label.get_text()).rstrip(":").lower(), value)
@@ -84,13 +85,13 @@ class JaypeeDigital(PublisherParser):
         return self.is_publisher_specific_parser() and bool(_numbered_entries(self._cells().get("author")))
 
     def _abstract(self):
-        tabs = self.soup.select_one("div.custTabbing")
+        tabs = _sx.select_one(self.soup, "div.custTabbing")
         if tabs is None:
             return None
-        for li in tabs.select("ul.tabs > li"):
+        for li in _sx.select(tabs, "ul.tabs > li"):
             if _squash(li.get_text()).lower() == "abstract" and li.get("rel"):
                 rel = li["rel"][0] if isinstance(li["rel"], list) else li["rel"]
-                content = tabs.find("div", id=rel)
+                content = _sx.find(tabs, "div", id=rel)
                 text = _squash(content.get_text(" ")) if content is not None else ""
                 return text or None
         return None

@@ -14,6 +14,7 @@ Neither marks a corresponding author otherwise. Both run their Korean and Englis
 citation_abstract holds the Korean one; this parser leaves the abstract as the generic parser reads it. KISS
 (kiss.kstudy.com), the template's third site, prints names only and stays with the generic parser.
 """
+from parseland_lib import soup_index as _sx
 import re
 
 from bs4 import Comment
@@ -39,7 +40,7 @@ def _clean(text):
 
 def _text(node, skip=None):
     """The node's text without HTML comments (DBpia keeps an old copy of the byline in one) or `skip`'s text."""
-    return _clean(" ".join(s for s in node.find_all(string=True)
+    return _clean(" ".join(s for s in _sx.find_all(node, string=True)
                            if not isinstance(s, Comment) and (skip is None or skip not in s.parents)))
 
 
@@ -68,11 +69,11 @@ def _head_points_elsewhere(soup, word):
     authors_found() on every DOI page, so a whole-page search on pages a parser does not claim is paid on every page
     (oxjob #2239's per-page CPU budget). DBpia and earticle name themselves in the head (canonical link, og:url,
     og:site_name, asset paths); a page with no head, or a head with no absolute URL, still gets the full test."""
-    head = soup.head
+    head = _sx.child(soup, "head")
     if head is None:
         return False
     elsewhere = False
-    for tag in head.find_all(True):
+    for tag in _sx.find_all(head, True):
         for key, value in tag.attrs.items():
             value = (" ".join(value) if isinstance(value, list) else value).lower()
             if word in value:
@@ -107,8 +108,9 @@ class DBpia(PublisherParser):
 
     def is_publisher_specific_parser(self):
         if getattr(self, "_claimed", None) is None:
-            self._claimed = (not _head_points_elsewhere(self.soup, "dbpia")
-                             and bool(self.soup.select_one(f"{DBPIA_LIST}, {DBPIA_WRAP}, {DBPIA_LINKS}")))
+            # (both tests only read the page: the indexed one first, the <head> walk only for a page it passes)
+            self._claimed = (bool(_sx.select_one(self.soup, f"{DBPIA_LIST}, {DBPIA_WRAP}, {DBPIA_LINKS}"))
+                             and not _head_points_elsewhere(self.soup, "dbpia"))
         return self._claimed
 
     def authors_found(self):
@@ -119,23 +121,23 @@ class DBpia(PublisherParser):
 
     def _authors(self):
         if getattr(self, "_cache", None) is None:
-            byline = ([self._list_item(li) for li in self.soup.select(DBPIA_LIST)]
-                      or [self._wrap_item(span) for span in self.soup.select(DBPIA_WRAP)]
-                      or [a for p in self.soup.select(DBPIA_LINKS)[:1] for a in self._linked_byline(p)])
-            dialog = [self._list_item(li) for li in self.soup.select(DBPIA_DIALOG)]
+            byline = ([self._list_item(li) for li in _sx.select(self.soup, DBPIA_LIST)]
+                      or [self._wrap_item(span) for span in _sx.select(self.soup, DBPIA_WRAP)]
+                      or [a for p in _sx.select(self.soup, DBPIA_LINKS)[:1] for a in self._linked_byline(p)])
+            dialog = [self._list_item(li) for li in _sx.select(self.soup, DBPIA_DIALOG)]
             self._cache = [a for a in (dialog if len(dialog) > len(byline) else byline) if a["name"]]
         return self._cache
 
     @staticmethod
     def _list_item(li):
-        agency = li.select_one(".authorList__agency")
-        name_tag = li.select_one(".authorList__author")
+        agency = _sx.select_one(li, ".authorList__agency")
+        name_tag = _sx.select_one(li, ".authorList__author")
         name = _text(name_tag) if name_tag else _text(li, skip=agency)
         return _author(name, _unwrap(_text(agency)) if agency else None)
 
     @staticmethod
     def _wrap_item(span):
-        name, aff = span.select_one(".authorName"), span.select_one(".authorAffiliation")
+        name, aff = _sx.select_one(span, ".authorName"), _sx.select_one(span, ".authorAffiliation")
         if name is None:
             return _name_aff(_text(span))
         return _author(_text(name), _text(aff) if aff else None)
@@ -145,9 +147,9 @@ class DBpia(PublisherParser):
         return [_name_aff(entry) for entry in _split_outside_parens(_text(p))]
 
     def _references(self):
-        section = self.soup.select_one("section.thesisDetail__reference")
+        section = _sx.select_one(self.soup, "section.thesisDetail__reference")
         refs = []
-        for link in section.select(".referList a.referenceLink") if section else []:
+        for link in _sx.select(section, ".referList a.referenceLink") if section else []:
             if raw := _text(link):
                 doi = m.group(1).rstrip(".,;)]") if (m := DOI.search(raw)) else None
                 refs.append({"position": len(refs) + 1, "raw": raw, "doi": doi})
@@ -160,13 +162,15 @@ class Earticle(PublisherParser):
 
     def _author_section(self):
         if getattr(self, "_section", _UNSET) is _UNSET:
-            self._section = None if _head_points_elsewhere(self.soup, "earticle") else self._find_author_section()
+            # (both only read the page: the section first, the <head> walk only when there is one)
+            section = self._find_author_section()
+            self._section = None if section is None or _head_points_elsewhere(self.soup, "earticle") else section
         return self._section
 
     def _find_author_section(self):
-        for section in self.soup.select("div.art-detail div.otherInfo div.detail-info div.section"):
-            heading = section.find("h4")
-            if heading and _clean(heading.get_text()) == "저자" and section.select_one("ul.authors"):
+        for section in _sx.select(self.soup, "div.art-detail div.otherInfo div.detail-info div.section"):
+            heading = _sx.find(section, "h4")
+            if heading and _clean(heading.get_text()) == "저자" and _sx.select_one(section, "ul.authors"):
                 return section
         return None
 
@@ -183,8 +187,8 @@ class Earticle(PublisherParser):
         if getattr(self, "_cache", None) is None:
             section = self._author_section()
             authors, roles = [], []
-            for li in section.select("ul.authors > li") if section else []:
-                role = li.select_one(".write_type")
+            for li in _sx.select(section, "ul.authors > li") if section else []:
+                role = _sx.select_one(li, ".write_type")
                 text = _text(li, skip=role)
                 if m := NAME_BRACKET.match(text):
                     inner = m.group("inner").split("|", 1)

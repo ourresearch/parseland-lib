@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 import re
 from unicodedata import normalize
 
@@ -110,16 +111,16 @@ class Wiley(PublisherParser):
         return self.domain_in_meta_og_url("onlinelibrary.wiley.com") or self.text_in_meta_og_site_name('Wiley Online Library')
 
     def authors_found(self):
-        return self.soup.find("div", class_="loa-authors") or (
+        return _sx.find(self.soup, "div", class_="loa-authors") or (
             self.is_publisher_specific_parser() and self._abstract_signal_found()
         )
 
     def _abstract_signal_found(self):
-        if self.soup.select_one('section[class*="abstract"], div[class*="abstract"]'):
+        if _sx.select_one(self.soup, 'section[class*="abstract"], div[class*="abstract"]'):
             return True
-        if self.soup.select_one('meta[name="citation_abstract"]'):
+        if _sx.select_one(self.soup, 'meta[name="citation_abstract"]'):
             return True
-        if self.soup.select_one('div.article__body p'):
+        if _sx.select_one(self.soup, 'div.article__body p'):
             return True
         return bool(self.parse_abstract_meta_tags())
 
@@ -129,8 +130,8 @@ class Wiley(PublisherParser):
 
     def get_authors(self):
         results = []
-        if author_soup := self.soup.find("div", class_="loa-authors"):
-            authors = author_soup.findAll("span", class_="accordion__closed")
+        if author_soup := _sx.find(self.soup, "div", class_="loa-authors"):
+            authors = _sx.find_all(author_soup, "span", class_="accordion__closed")
         else:
             authors = []
         # Wiley pages often list a per-author "Email this author" mailto as a
@@ -142,7 +143,7 @@ class Wiley(PublisherParser):
         # the page lacks structured CA metadata (older Wiley/Blackwell
         # templates) and mailto becomes the best per-author CA heuristic.
         def _has_author_type_ca(span):
-            tag = span.find("p", class_="author-type")
+            tag = _sx.find(span, "p", class_="author-type")
             return bool(tag and "corresponding" in tag.text.lower())
 
         author_type_ca_count = sum(1 for a in authors if _has_author_type_ca(a))
@@ -150,20 +151,20 @@ class Wiley(PublisherParser):
         page_has_broadcast_author_type_ca = (
             len(authors) > 1
             and author_type_ca_count == len(authors)
-            and not author_soup.select_one('a[href*=mailto]')
+            and not _sx.select_one(author_soup, 'a[href*=mailto]')
         )
 
         for author in authors:
             affiliations = []
             name = author.a.text
-            aff_soup = author.findAll("p", class_=None)
+            aff_soup = _sx.find_all(author, "p", class_=None)
 
             is_corresponding = False
 
-            author_type = author.find("p", class_="author-type")
+            author_type = _sx.find(author, "p", class_="author-type")
             if author_type and "corresponding" in author_type.text.lower():
                 is_corresponding = not page_has_broadcast_author_type_ca
-            elif not page_has_structured_ca and author.select_one('a[href*=mailto]'):
+            elif not page_has_structured_ca and _sx.select_one(author, 'a[href*=mailto]'):
                 is_corresponding = True
 
             for aff in aff_soup:
@@ -176,7 +177,7 @@ class Wiley(PublisherParser):
                 ):
                     is_corresponding = True
 
-            info_div = author.find("div", class_="author-info")
+            info_div = _sx.find(author, "div", class_="author-info")
             if (
                 not page_has_broadcast_author_type_ca
                 and info_div
@@ -204,7 +205,7 @@ class Wiley(PublisherParser):
                 affiliations.append(normalize("NFKD", aff_txt))
 
             if not affiliations:
-                for aff in author.select("div.author-affiliation, p.author-affiliation"):
+                for aff in _sx.select(author, "div.author-affiliation, p.author-affiliation"):
                     aff_txt = aff.get_text(" ", strip=True)
                     if aff_txt:
                         affiliations.append(normalize("NFKD", aff_txt))
@@ -264,9 +265,9 @@ class Wiley(PublisherParser):
     @staticmethod
     def _notes(author):
         """An author block's notes: its plain paragraphs, plus any bare text ("Additional corresponding author: ...")."""
-        notes = [p.get_text(" ", strip=True) for p in author.findAll("p", class_=None)]
-        if info := author.find("div", class_="author-info"):
-            if bare := " ".join(s.strip() for s in info.find_all(string=True, recursive=False) if s.strip()):
+        notes = [p.get_text(" ", strip=True) for p in _sx.find_all(author, "p", class_=None)]
+        if info := _sx.find(author, "div", class_="author-info"):
+            if bare := " ".join(s.strip() for s in _sx.find_all(info, string=True, recursive=False) if s.strip()):
                 notes.append(bare)
         return notes
 
@@ -349,7 +350,7 @@ class Wiley(PublisherParser):
         period on the parsed token means ``c.`` is searched inside ``c elliott``
         and the match fails. Example DOI: ``10.1111/j.1467-789x.2007.00418.x``.
         """
-        block = self.soup.find("div", class_="article-header__correspondence-to")
+        block = _sx.find(self.soup, "div", class_="article-header__correspondence-to")
         if not block:
             return
         # (oxjob #2288) A cue in the block ("Correspondence to: Sven Fischer", "Corresponding author : Juan J.
@@ -398,7 +399,7 @@ class Wiley(PublisherParser):
 
     def get_abstract(self):
         # Primary: h2/h3 "Abstract" or "Summary" heading -> next sibling text.
-        if abs_headings := self.soup.find_all(
+        if abs_headings := _sx.find_all(self.soup, 
             lambda tag: is_h_tag(tag) and (tag.text.lower().strip() == 'abstract' or tag.text.lower() == 'summary')
         ):
             for abstract_heading in abs_headings:
@@ -422,11 +423,11 @@ class Wiley(PublisherParser):
         # `10.1002/9780470693551.ch43` is "This chapter contains section
         # titled: Introduction" (50 chars). A 100-char gate dropped them.
         for selector in ('section[class*="abstract"]', 'div[class*="abstract"]'):
-            for el in self.soup.select(selector):
+            for el in _sx.select(self.soup, selector):
                 cls = ' '.join(el.get('class') or []).lower()
                 if 'graphical' in cls or 'related' in cls:
                     continue
-                paragraphs = [p.text.strip() for p in el.find_all('p') if p.text.strip()]
+                paragraphs = [p.text.strip() for p in _sx.find_all(el, 'p') if p.text.strip()]
                 if not paragraphs:
                     continue
                 text = '\n'.join(paragraphs).strip()
@@ -461,7 +462,7 @@ class Wiley(PublisherParser):
         # remaining miss: 10.1111/bjh.15726 (long editorial, 15 paragraphs,
         # gold 4832 chars) — the only regression vs iter-1 and accepted as
         # a trade-off for the FP-cleanup wins this fallback gate produces.
-        if paragraphs := self.soup.select('div.article__body p'):
+        if paragraphs := _sx.select(self.soup, 'div.article__body p'):
             if len(paragraphs) <= 5:
                 text = '\n'.join(p.text for p in paragraphs).strip()
                 if len(text) > 100:

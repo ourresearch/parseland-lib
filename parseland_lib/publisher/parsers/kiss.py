@@ -16,6 +16,7 @@ one, else the first ("If several language versions are shown, give the English o
 
 KISS prints no affiliations, no corresponding-author mark and, on every sampled page, an empty "References (0)" list.
 """
+from parseland_lib import soup_index as _sx
 import re
 
 from bs4 import Comment, NavigableString
@@ -70,10 +71,10 @@ class KISS(PublisherParser):
         # <head> for KISS's og:url, and only then for the article page's byline.
         claim = self.__dict__.get("_kiss_claim")
         if claim is None:
-            head = self.soup.head
-            og_url = head.find("meta", attrs={"property": "og:url"}) if head is not None else None
+            head = _sx.child(self.soup, "head")
+            og_url = _sx.find(head, "meta", attrs={"property": "og:url"}) if head is not None else None
             claim = bool(og_url and "kiss.kstudy.com" in (og_url.get("content") or "")
-                         and self.soup.select_one(_BYLINE))
+                         and _sx.select_one(self.soup, _BYLINE))
             self._kiss_claim = claim
         return claim
 
@@ -87,10 +88,10 @@ class KISS(PublisherParser):
 
     def _authors(self):
         if self.__dict__.get("_kiss_authors") is None:
-            byline = self.soup.select_one(_BYLINE)
+            byline = _sx.select_one(self.soup, _BYLINE)
             names = [_name(e) for e in _split_byline(_clean(byline.get_text(" ")))] if byline else []
             # the Detail page's tags give one name per entry; the thesis-view page's one tag holds the whole byline
-            tags = [_clean(t.get("content")) for t in self.soup.find_all("meta", attrs={"name": "citation_author"})]
+            tags = [_clean(t.get("content")) for t in _sx.find_all(self.soup, "meta", attrs={"name": "citation_author"})]
             if names and len(tags) == len(names) and all(tags):
                 names = tags
             self._kiss_authors = [{"name": n, "affiliations": [], "is_corresponding": None} for n in names if n]
@@ -98,14 +99,14 @@ class KISS(PublisherParser):
 
     def _abstract(self):
         versions = None
-        for section in self.soup.select("#journal_info .wrap_info"):  # the Detail page's accordion
-            heading = section.select_one(".accordion-title a")
-            if heading is not None and _clean(heading.find(string=True, recursive=False)) in _ABSTRACT_HEADINGS:
-                versions = [_paragraphs(p) for p in section.select(".wrap_part_body > p")]
+        for section in _sx.select(self.soup, "#journal_info .wrap_info"):  # the Detail page's accordion
+            heading = _sx.select_one(section, ".accordion-title a")
+            if heading is not None and _clean(_sx.find(heading, string=True, recursive=False)) in _ABSTRACT_HEADINGS:
+                versions = [_paragraphs(p) for p in _sx.select(section, ".wrap_part_body > p")]
                 break
         if versions is None:  # the thesis-view.asp page's "초록 보기" section
-            heading = next((h for h in self.soup.select("section > h4") if _clean(h.get_text()) == "초록 보기"), None)
-            versions = [_paragraphs(pre) for pre in heading.parent.find_all("pre")] if heading else []
+            heading = next((h for h in _sx.select(self.soup, "section > h4") if _clean(h.get_text()) == "초록 보기"), None)
+            versions = [_paragraphs(pre) for pre in _sx.find_all(heading.parent, "pre")] if heading else []
         versions = [v for v in versions if v]
         if not versions:
             return None

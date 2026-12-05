@@ -5,6 +5,7 @@ label: "Author(s)", "Affiliation(s)", "Abstract", "Keywords", "References". Byli
 ("Juanjuan Tan1,2,*, Jianhong Dong2"), affiliations are one per line with a leading number when the byline has numbers,
 and a last "*Corresponding Author" line explains the star. Pages show no acknowledgments or funding section.
 """
+from parseland_lib import soup_index as _sx
 import re
 
 from parseland_lib.publisher.parsers.parser import PublisherParser
@@ -28,15 +29,15 @@ class AEPH(PublisherParser):
     parser_name = "aeph"
 
     def is_publisher_specific_parser(self):
-        footer = self.soup.select_one("div.s2_2")
-        return bool(footer and PUBLISHER in footer.get_text() and self.soup.select_one("div.s4_8"))
+        footer = _sx.select_one(self.soup, "div.s2_2")
+        return bool(footer and PUBLISHER in footer.get_text() and _sx.select_one(self.soup, "div.s4_8"))
 
     def authors_found(self):
         return self.is_publisher_specific_parser() and bool(self._sections().get("Author(s)", "").strip())
 
     def _sections(self):
         sections = {}
-        for label in self.soup.select("div.s4_8"):
+        for label in _sx.select(self.soup, "div.s4_8"):
             value = label.find_next_sibling("div")
             if value is not None and "s4_9" in (value.get("class") or []):
                 sections.setdefault(label.get_text(strip=True), value.get_text())

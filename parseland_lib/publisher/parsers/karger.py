@@ -1,10 +1,11 @@
+from parseland_lib import soup_index as _sx
 import re
 import unicodedata
 
 from bs4 import NavigableString
 
 from parseland_lib.publisher.parsers.parser import PublisherParser
-from parseland_lib.publisher.parsers.utils import is_h_tag, squash
+from parseland_lib.publisher.parsers.utils import is_h_name, is_h_tag, squash
 
 # The contact block's first line names the corresponding author, after a lead-in and a title ("Correspondence to:
 # Dr. Didier G. Ebo", "Dott. Filippo Salvati, via ...") and before an address, credentials or e-mail after a comma
@@ -16,6 +17,9 @@ def _plain(text):
     """Casefolded, accents dropped, whitespace squashed: "Müller-Stich" and "Muller-Stich" match."""
     text = unicodedata.normalize("NFKD", squash(text)).casefold()
     return "".join(c for c in text if not unicodedata.combining(c))
+
+
+_KARGER_CLASSES = frozenset(("al-author-name", "autoren"))
 
 
 class Karger(PublisherParser):
@@ -41,7 +45,8 @@ class Karger(PublisherParser):
         # Asked on every DOI page (#2239: under 0.5 ms a page it does not claim). Same answer as the CSS selects
         # 'span.autoren' or '.al-author-name' anywhere in the page, in one plain walk of the tree that reads each
         # tag's class list (~0.2 ms a page against ~1.4 ms for the two selects; oxjob #2330).
-        for tag in self.soup.descendants:
+        tags = _sx.class_tags(self.soup, _KARGER_CLASSES.__contains__)  # (the tags that may pass, if indexed)
+        for tag in self.soup.descendants if tags is None else tags:
             attrs = getattr(tag, "attrs", None)
             if not attrs or not (classes := attrs.get("class")):
                 continue
@@ -52,14 +57,14 @@ class Karger(PublisherParser):
         return False
 
     def parse_authors_2(self):
-        author_tags = self.soup.select('.al-author-name')
+        author_tags = _sx.select(self.soup, '.al-author-name')
         authors = []
         for author_tag in author_tags:
-            name = author_tag.find('a').text
-            author = {'name': name, 'affiliations': [], 'is_corresponding': bool(author_tag.select_one('.info-card-footnote'))}
-            aff_tags = author_tag.select('.info-card-affilitation .aff')
+            name = _sx.find(author_tag, 'a').text
+            author = {'name': name, 'affiliations': [], 'is_corresponding': bool(_sx.select_one(author_tag, '.info-card-footnote'))}
+            aff_tags = _sx.select(author_tag, '.info-card-affilitation .aff')
             for aff_tag in aff_tags:
-                label = aff_tag.find('span')
+                label = _sx.find(aff_tag, 'span')
                 label.decompose()
                 author['affiliations'].append(aff_tag.text)
             authors.append(author)
@@ -67,7 +72,7 @@ class Karger(PublisherParser):
 
     def parse_affiliations(self):
         affs = {}
-        if affs_tag := self.soup.select_one('div#cAffi'):
+        if affs_tag := _sx.select_one(self.soup, 'div#cAffi'):
             current_sup = None
             for child in affs_tag.children:
                 if child.name == 'br':
@@ -79,7 +84,7 @@ class Karger(PublisherParser):
         return affs
 
     def parse_authors(self):
-        authors_tag = self.soup.select_one('span.autoren')
+        authors_tag = _sx.select_one(self.soup, 'span.autoren')
         affiliations = self.parse_affiliations()
         current_author = None
         authors = []
@@ -127,10 +132,10 @@ class Karger(PublisherParser):
         """Mark the authors ``div#cAuthors`` names: its first line's name, matched to a byline "Family I." by family
         name and first initial, and any author whose byline label is footnoted there as co-corresponding. Nobody is
         marked unless exactly one byline name matches the contact."""
-        contact = self.soup.select_one('div#cAuthors')
+        contact = _sx.select_one(self.soup, 'div#cAuthors')
         if contact is None or not authors:
             return
-        lines = [squash(p.get_text(" ")) for p in contact.find_all('p')] or [squash(contact.get_text(" "))]
+        lines = [squash(p.get_text(" ")) for p in _sx.find_all(contact, 'p')] or [squash(contact.get_text(" "))]
 
         def named(line):
             name = _plain(_TITLE.sub("", _CONTACT_LEAD.sub("", line)).split(",")[0])
@@ -147,7 +152,7 @@ class Karger(PublisherParser):
         for line in lines[1:]:
             if len(more := named(line)) == 1:
                 marked.add(id(more[0]))
-        for sup in contact.find_all('sup'):
+        for sup in _sx.find_all(contact, 'sup'):
             note = sup.next_sibling
             if isinstance(note, NavigableString) and "corresponding" in note.lower():
                 marked |= {id(a) for a in authors if sup.get_text(strip=True) in labels.get(id(a), ())}
@@ -155,9 +160,9 @@ class Karger(PublisherParser):
             author['is_corresponding'] = id(author) in marked
 
     def parse_abstract(self):
-        if abs_heading := self.soup.find(lambda tag: is_h_tag(tag) and 'abstract' in tag.text.lower()):
+        if abs_heading := _sx.find_where(self.soup, is_h_name, lambda tag: 'abstract' in tag.text.lower(), lambda tag: is_h_tag(tag) and 'abstract' in tag.text.lower()):
             return abs_heading.find_next_sibling('p').text
 
     def parse(self):
-        authors = self.parse_authors_2() if bool(self.soup.select('.al-author-name')) else self.parse_authors()
+        authors = self.parse_authors_2() if bool(_sx.select(self.soup, '.al-author-name')) else self.parse_authors()
         return {'authors': authors, 'abstract': self.parse_abstract()}

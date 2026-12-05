@@ -21,6 +21,7 @@ Journal articles keep the citation_author tags' names and affiliations (what the
 marks are added when the byline lists the same authors. WordPress pages are left to the generic parser: their tags
 hold the byline and abstract, and they print no corresponding mark.
 """
+from parseland_lib import soup_index as _sx
 import json
 import re
 
@@ -45,7 +46,7 @@ def _paragraphs(html):
     if not isinstance(html, str) or not html.strip():
         return []
     frag = BeautifulSoup(html, "lxml")
-    blocks = frag.find_all(lambda t: t.name == "p" and t.find("p") is None) or [frag]
+    blocks = _sx.find_all(frag, lambda t: t.name == "p" and _sx.find(t, "p") is None) or [frag]
     return [text for text in (squash(b.get_text()) for b in blocks) if text]
 
 
@@ -59,7 +60,7 @@ def _without_source(paragraphs):
 
 
 def _doi(li):
-    for text in [li.get_text()] + [a.get("href") or "" for a in li.find_all("a")]:
+    for text in [li.get_text()] + [a.get("href") or "" for a in _sx.find_all(li, "a")]:
         if m := _DOI.search(text):
             return m.group(0).rstrip(".,;)")
     return None
@@ -90,9 +91,9 @@ class JoVE(PublisherParser):
         own <link> children are read; nothing walks the page until this passes."""
         if self._canon is False:
             self._canon = None
-            html = self.soup.find("html", recursive=False)
+            html = _sx.find(self.soup, "html", recursive=False)
             head = (html or self.soup).find("head", recursive=False)
-            for link in head.find_all("link", recursive=False) if head is not None else []:
+            for link in _sx.find_all(head, "link", recursive=False) if head is not None else []:
                 if "canonical" in (link.get("rel") or []):
                     href = link.get("href") or ""
                     self._canon = href if href.startswith(_APP) else None
@@ -111,7 +112,7 @@ class JoVE(PublisherParser):
     def _domain(self):
         """The page's own item in the embedded Next.js data, or {}."""
         m = _ITEM_ID.match(self._canonical() or "")
-        script = self.soup.find("script", id="__NEXT_DATA__")
+        script = _sx.find(self.soup, "script", id="__NEXT_DATA__")
         if not m or script is None:
             return {}
         try:
@@ -128,18 +129,18 @@ class JoVE(PublisherParser):
     def _byline(self):
         """[(name, [affiliation], corresponding)] from the printed byline."""
         institutions = {}
-        for span in self.soup.find_all(attrs={"data-atm": "institution-name"}):
+        for span in _sx.find_all(self.soup, attrs={"data-atm": "institution-name"}):
             sup = span.find_previous_sibling("sup")
             text = squash(span.get_text()).rstrip(",").strip()
             if sup is not None and text:
                 institutions.setdefault(squash(sup.get_text()), text)
         byline = []
-        for name_el in self.soup.find_all(attrs={"data-atm": "author-name"}):
+        for name_el in _sx.find_all(self.soup, attrs={"data-atm": "author-name"}):
             link = name_el.find_parent("a")
             if link is None or "author" not in (link.get("rel") or []) or not (name := squash(name_el.get_text())):
                 continue
             affs = []
-            for sup in link.find_all("sup"):
+            for sup in _sx.find_all(link, "sup"):
                 aff = institutions.get(squash(sup.get_text()))
                 if aff and aff not in affs:
                     affs.append(aff)
@@ -154,7 +155,7 @@ class JoVE(PublisherParser):
                 continue
             if sib.name == "a" and "author" in (sib.get("rel") or []):
                 return False
-            if sib.get("title") == _CORRESPONDING or sib.find(attrs={"title": _CORRESPONDING}) is not None:
+            if sib.get("title") == _CORRESPONDING or _sx.find(sib, attrs={"title": _CORRESPONDING}) is not None:
                 return True
         return False
 
@@ -178,8 +179,8 @@ class JoVE(PublisherParser):
         return text if text and len(text) >= _ABSTRACT_FLOOR else None
 
     def _references(self):
-        head = self.soup.find("h2", id="references")
-        lists = head.parent.find_all("ol") if head is not None and head.parent is not None else []
+        head = _sx.find(self.soup, "h2", id="references")
+        lists = _sx.find_all(head.parent, "ol") if head is not None and head.parent is not None else []
         if len(lists) != 1:
             return None, False
         items = lists[0].find_all("li", recursive=False)

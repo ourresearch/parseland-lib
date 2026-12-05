@@ -12,6 +12,7 @@ No citation_* meta tags; the meta description holds the citation, which the gene
 Nothing on the page marks a corresponding author. The pages' canonical link names the site, and the claim reads only
 the <head>'s own children, so pages of other sites cost almost nothing.
 """
+from parseland_lib import soup_index as _sx
 import re
 from urllib.parse import urlsplit
 
@@ -96,10 +97,10 @@ class Universum7(PublisherParser):
     def is_publisher_specific_parser(self):
         if "_claimed" not in self.__dict__:
             self._claimed = self._item = False
-            html = self.soup.find("html", recursive=False)
-            head = html.find("head", recursive=False) if html is not None else None
+            html = _sx.find(self.soup, "html", recursive=False)
+            head = _sx.find(html, "head", recursive=False) if html is not None else None
             if head is not None:
-                for link in head.find_all("link", recursive=False):
+                for link in _sx.find_all(head, "link", recursive=False):
                     if "canonical" in (link.get("rel") or []):
                         try:
                             url = urlsplit((link.get("href") or "").strip())
@@ -124,29 +125,29 @@ class Universum7(PublisherParser):
                    "references": None, "references_complete": False}
             if self.is_publisher_specific_parser() and self._item:
                 out["authors"] = self._authors()
-                body = self.soup.select_one("div.article_content")
+                body = _sx.select_one(self.soup, "div.article_content")
                 if body is not None:
-                    blocks = [b for b in body.find_all(BLOCKS) if b.name in ("ol", "ul") or _text(b)]
+                    blocks = [b for b in _sx.find_all(body, BLOCKS) if b.name in ("ol", "ul") or _text(b)]
                     out["abstract"] = self._abstract(blocks)
                     out["references"], out["references_complete"] = self._references(blocks)
             self._cache = out
         return self._cache
 
     def _authors(self):
-        byline = [_text(a) for a in self.soup.select("div.authors_article a")]
-        items = self.soup.select("div.author_information div.item")
+        byline = [_text(a) for a in _sx.select(self.soup, "div.authors_article a")]
+        items = _sx.select(self.soup, "div.author_information div.item")
         authors = []
         if items and (not byline or len(items) == len(byline)):
             for i, item in enumerate(items):
-                infos = item.select("div.information")
+                infos = _sx.select(item, "div.information")
                 if not infos:
                     return []
                 info = infos[0]
                 if byline:  # the language version in the byline's script
                     cyr = bool(CYR.search(byline[i]))
-                    info = next((x for x in infos if x.select_one(".name") is not None
-                                 and bool(CYR.search(_text(x.select_one(".name")))) == cyr), infos[0])
-                name_tag, post_tag = info.select_one(".name"), info.select_one(".post")
+                    info = next((x for x in infos if _sx.select_one(x, ".name") is not None
+                                 and bool(CYR.search(_text(_sx.select_one(x, ".name")))) == cyr), infos[0])
+                name_tag, post_tag = _sx.select_one(info, ".name"), _sx.select_one(info, ".post")
                 name = _text(name_tag) if name_tag is not None else ""
                 if not name and byline:
                     name = byline[i]
@@ -195,7 +196,7 @@ class Universum7(PublisherParser):
         rest = blocks[start + 1:]
         first = rest[0]
         if first.name == "ol":
-            items = [_text(li) for li in first.find_all("li", recursive=False)]
+            items = [_text(li) for li in _sx.find_all(first, "li", recursive=False)]
             items = [t for t in items if t]
             after = [b for b in rest[1:] if not any(p is first for p in b.parents)]
             whole = (bool(items) and _start(first) <= 1 and not SHOW_MORE.search(_text(first))

@@ -17,6 +17,7 @@ It answers only on pages where no other parser gives an affiliation (the tags gi
 which reads some themes' span.affiliation) and these blocks add at least one; on every other page the winning
 parser's result stands as before, byline and abstract included.
 """
+from parseland_lib import soup_index as _sx
 import copy
 import re
 import unicodedata
@@ -60,7 +61,7 @@ def _matched(keys, entries):
 
 
 def _affiliation(value):
-    if value.find(class_=("label", "role")) is not None:  # a role and a name, not an affiliation
+    if _sx.find(value, class_=("label", "role")) is not None:  # a role and a name, not an affiliation
         return None
     text = squash(value.get_text(" "))
     return None if not text or _ROLE_ONLY.match(text) else text
@@ -73,27 +74,27 @@ class OpenMonographPress(PublisherParser):
         # Every parser's claim runs on every DOI page (#2239's per-page CPU rule): the generator tag is looked for in
         # the small <head> only, and the answer is kept (authors_found() and the caller both ask).
         if not hasattr(self, "_claimed"):
-            head = self.soup.head
-            generator = head.find("meta", attrs={"name": "generator"}) if head is not None else None
+            head = _sx.child(self.soup, "head")
+            generator = _sx.find(head, "meta", attrs={"name": "generator"}) if head is not None else None
             self._claimed = bool(generator and _OMP_GENERATOR.match(generator.get("content") or ""))
         return self._claimed
 
     def _block_entries(self):
         """[(name, [affiliation])] from the monograph's "item authors" block, in page order."""
-        block = self.soup.select_one("div.item.authors")
+        block = _sx.select_one(self.soup, "div.item.authors")
         if block is None:
             return []
         entries = []
-        subs = block.select(".sub_item")
+        subs = _sx.select(block, ".sub_item")
         if subs:
             for sub in subs:
-                label = next((l for l in sub.select(".label") if l.find_parent(class_="value") is None), None)
+                label = next((l for l in _sx.select(sub, ".label") if l.find_parent(class_="value") is None), None)
                 if label is None:
                     continue
-                affs = [a for v in sub.select(".value") if (a := _affiliation(v))]
+                affs = [a for v in _sx.select(sub, ".value") if (a := _affiliation(v))]
                 entries.append((squash(label.get_text(" ")), affs))
             return entries
-        for node in block.find_all(class_=("label", "value")):
+        for node in _sx.find_all(block, class_=("label", "value")):
             classes = node.get("class") or []
             if "label" in classes:
                 entries.append((squash(node.get_text(" ")), []))
@@ -104,11 +105,11 @@ class OpenMonographPress(PublisherParser):
     def _biography_entries(self):
         """[(name, [affiliation])] from the "about the authors" block's headings: "Name, <span class="affiliation">..."."""
         entries = []
-        for label in self.soup.select("div.item.author_bios .sub_item > .label"):
-            affs = [a for span in label.select(".affiliation") if (a := squash(span.get_text(" ")))]
+        for label in _sx.select(self.soup, "div.item.author_bios .sub_item > .label"):
+            affs = [a for span in _sx.select(label, ".affiliation") if (a := squash(span.get_text(" ")))]
             if not affs:
                 continue
-            name = "".join(t for t in label.find_all(string=True) if t.find_parent(class_="affiliation") is None)
+            name = "".join(t for t in _sx.find_all(label, string=True) if t.find_parent(class_="affiliation") is None)
             if name := squash(name).strip(" ,;"):
                 entries.append((name, affs))
         return entries

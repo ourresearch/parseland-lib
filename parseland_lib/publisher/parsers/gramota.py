@@ -12,6 +12,7 @@ Two platforms carry the publisher's 10.30853 DOIs:
 Neither page marks a corresponding author. Funding sections (h2#fund) are left to parse.py's headed back matter.
 The claim reads only the <head>'s own children (a few dozen tags), so pages of other sites cost almost nothing.
 """
+from parseland_lib import soup_index as _sx
 import re
 
 from bs4 import NavigableString, Tag
@@ -47,10 +48,10 @@ class Gramota(PublisherParser):
     def _platform(self):
         if "_kind" not in self.__dict__:
             self._kind = None
-            html = self.soup.find("html", recursive=False)
-            head = html.find("head", recursive=False) if html is not None else None
+            html = _sx.find(self.soup, "html", recursive=False)
+            head = _sx.find(html, "head", recursive=False) if html is not None else None
             if head is not None:
-                for tag in head.find_all(("link", "meta"), recursive=False):
+                for tag in _sx.find_all(head, ("link", "meta"), recursive=False):
                     if tag.name == "link":
                         href = (tag.get("href") or "").strip().lower()
                         if href.endswith("/gramota.css") and _own_stylesheet(href):
@@ -89,11 +90,11 @@ class Gramota(PublisherParser):
 
     def _read_old(self):
         out = {}
-        title = self.soup.find("h2")
+        title = _sx.find(self.soup, "h2")
         row = title.find_parent("tr") if title is not None else None
         byline_row = row.find_next_sibling("tr") if row is not None else None
-        cell = byline_row.find("td") if byline_row is not None else None
-        names_tag = cell.find("b") if cell is not None else None
+        cell = _sx.find(byline_row, "td") if byline_row is not None else None
+        names_tag = _sx.find(cell, "b") if cell is not None else None
         if names_tag is None:
             return out
         names = [n for n in (_text(x) for x in _text(names_tag).split(",")) if n]
@@ -114,7 +115,7 @@ class Gramota(PublisherParser):
         # gets the whole list (label-v1 "unlinked")
         out["authors"] = [{"name": n, "affiliations": list(affiliations), "is_corresponding": False} for n in names]
         table = title.find_parent("table")
-        for b in table.find_all("b") if table is not None else []:
+        for b in _sx.find_all(table, "b") if table is not None else []:
             label = _text(b)
             if out.get("abstract") is None and ABSTRACT_LABEL.match(label) and b.parent is not None:
                 text = ABSTRACT_LABEL.sub("", _text(b.parent), count=1).strip()
@@ -129,14 +130,14 @@ class Gramota(PublisherParser):
         ol = label.find_next_sibling("ol")
         if ol is None:
             return None, False
-        entries = [t for t in (_text(li) for li in ol.find_all("li")) if t]
+        entries = [t for t in (_text(li) for li in _sx.find_all(ol, "li")) if t]
         if not entries:
             return None, False
         refs = [{"position": i, "raw": t, "doi": None} for i, t in enumerate(entries, 1)]
         start = (ol.get("start") or "1").strip()
         container = _text(label.parent)
         outside = len(container) - len(_text(label)) - sum(len(t) for t in entries)
-        whole = (start in ("", "1") and len(ol.find_all("ol")) == 0 and not SHOW_MORE.search(container)
+        whole = (start in ("", "1") and len(_sx.find_all(ol, "ol")) == 0 and not SHOW_MORE.search(container)
                  and outside <= 2 * len(entries) + 10)  # only the joins between entries sit outside them
         return refs, whole
 
@@ -145,15 +146,15 @@ class Gramota(PublisherParser):
     def _read_new(self):
         out = {}
         authors = []
-        for card in self.soup.select("div.a-author"):
-            name_tag = card.select_one("p.a-author-name")
+        for card in _sx.select(self.soup, "div.a-author"):
+            name_tag = _sx.select_one(card, "p.a-author-name")
             name = _text(name_tag) if name_tag is not None else ""
             if not name:
                 continue
-            affs = [a for p in card.select("p.a-author-affil") for a in _split_affiliations(_text(p))]
+            affs = [a for p in _sx.select(card, "p.a-author-affil") for a in _split_affiliations(_text(p))]
             authors.append({"name": name, "affiliations": affs, "is_corresponding": False})
         out["authors"] = authors
-        heading = self.soup.find("h2", id="abst")
+        heading = _sx.find(self.soup, "h2", id="abst")
         if heading is not None:
             parts = []
             for sib in heading.find_next_siblings():
@@ -162,10 +163,10 @@ class Gramota(PublisherParser):
                 if sib.name == "p" and _text(sib):
                     parts.append(_text(sib))
             out["abstract"] = " ".join(parts) or None
-        heading = self.soup.find("h2", id="ref")
+        heading = _sx.find(self.soup, "h2", id="ref")
         ol = heading.find_next_sibling() if heading is not None else None
         if ol is not None and ol.name == "ol" and "a-ref-items" in (ol.get("class") or []):
-            items = [li for li in ol.find_all("li", recursive=False) if _text(li)]
+            items = [li for li in _sx.find_all(ol, "li", recursive=False) if _text(li)]
             if items:
                 out["references"] = [{"position": i, "raw": _text(li), "doi": None} for i, li in enumerate(items, 1)]
                 nums = [REFNUM.match(li.get("refnum") or "") for li in items]

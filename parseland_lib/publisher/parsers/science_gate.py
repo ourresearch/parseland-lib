@@ -6,6 +6,7 @@ comma-separated byline whose <sup> numbers point into the "Affiliation(s):" list
 <ol>. Pages from 2024 on also carry citation_author meta tags, but those attach the institution only to the first
 author; 2023 pages carry none. So everything is read from the visible page.
 """
+from parseland_lib import soup_index as _sx
 import re
 
 from bs4 import Comment, NavigableString, Tag
@@ -45,7 +46,7 @@ class ScienceGate(PublisherParser):
 
     def is_publisher_specific_parser(self):
         for name in ("citation_abstract_html_url", "citation_pdf_url"):
-            tag = self.soup.find("meta", attrs={"name": name})
+            tag = _sx.find(self.soup, "meta", attrs={"name": name})
             if tag and DOMAIN in (tag.get("content") or ""):
                 return True
         return bool(self.domain_in_canonical_link(DOMAIN))
@@ -55,7 +56,7 @@ class ScienceGate(PublisherParser):
 
     def _heading(self, pattern):
         rx = re.compile(pattern, re.I)
-        for tag in self.soup.find_all(["h2", "h3", "h4", "p"]):
+        for tag in _sx.find_all(self.soup, ["h2", "h3", "h4", "p"]):
             if rx.fullmatch(_clean(tag.get_text()).rstrip(":").strip()):
                 return tag
         return None
@@ -116,13 +117,13 @@ class ScienceGate(PublisherParser):
             # shortcut: one page in 54 prints its list as bare <p>s; left alone (#2210 RESULT.json)
             return None, False
         refs = []
-        for li in ol.find_all("li", recursive=False):
+        for li in _sx.find_all(ol, "li", recursive=False):
             doi = None
-            for a in li.find_all("a", href=True):
+            for a in _sx.find_all(li, "a", href=True):
                 if m := DOI.search(a["href"]):
                     doi = doi or m.group(1).rstrip(".")
             # the "[Google Scholar]" search link is the site's, not the reference's (brackets sit outside it on 2025+ pages)
-            parts = [str(s) for s in li.find_all(string=True)
+            parts = [str(s) for s in _sx.find_all(li, string=True)
                      if not isinstance(s, Comment) and not ((a := s.find_parent("a")) and
                                                             "scholar.google" in (a.get("href") or ""))]
             if raw := _clean(re.sub(r"\[\s*\]", " ", "".join(parts))):
@@ -148,7 +149,7 @@ class ScienceGate(PublisherParser):
             authors.append({"name": a["name"], "affiliations": affs, "is_corresponding": explained and a["star"]})
 
         abstract = self._section(r"Abstract")
-        if not abstract and (tag := self.soup.select_one("p.article_abstract")):
+        if not abstract and (tag := _sx.select_one(self.soup, "p.article_abstract")):
             abstract = _clean(tag.get_text()) or None
 
         ack = self._section(r"Acknowledge?ments?")

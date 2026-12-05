@@ -1,16 +1,17 @@
+from parseland_lib import soup_index as _sx
 from urllib.parse import urlparse
 
 def get_base_url_from_soup(soup):
     """Extract base URL from BeautifulSoup object."""
-    base_tag = soup.find('base', href=True)
+    base_tag = _sx.find(soup, 'base', href=True)
     if base_tag:
         return base_tag['href']
 
-    canonical = soup.find('link', {'rel': 'canonical', 'href': True})
+    canonical = _sx.find(soup, 'link', {'rel': 'canonical', 'href': True})
     if canonical:
         return canonical['href']
 
-    og_url = soup.find('meta', {'property': 'og:url', 'content': True})
+    og_url = _sx.find(soup, 'meta', {'property': 'og:url', 'content': True})
     if og_url:
         return og_url['content']
 
@@ -21,11 +22,11 @@ def get_base_url_from_soup(soup):
     ]
 
     for tag, attrs in meta_url_tags:
-        meta = soup.find(tag, attrs)
+        meta = _sx.find(soup, tag, attrs)
         if meta:
             return meta['content']
 
-    for meta in soup.find_all('meta', content=True):
+    for meta in _sx.find_all(soup, 'meta', content=True):
         content = meta['content']
         if content.startswith(('http://', 'https://')):
             parsed = urlparse(content)

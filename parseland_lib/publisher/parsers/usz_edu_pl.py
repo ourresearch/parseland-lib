@@ -12,6 +12,7 @@ right, so this parser returns the generic parser's authors and abstract unchange
 It takes only pages that print one. The pages mark no corresponding author and print no acknowledgments or funding
 section.
 """
+from parseland_lib import soup_index as _sx
 import re
 
 from parseland_lib.publisher.parsers.generic import GenericPublisherParser
@@ -30,8 +31,8 @@ class UniversityOfSzczecinPress(PublisherParser):
     def is_publisher_specific_parser(self):
         # one tag in <head>: every PublisherParser is asked on every DOI page (#2239's per-page budget)
         if getattr(self, "_claim", None) is None:
-            head = self.soup.head
-            tag = head.find("meta", attrs={"name": "citation_abstract_html_url"}) if head is not None else None
+            head = _sx.child(self.soup, "head")
+            tag = _sx.find(head, "meta", attrs={"name": "citation_abstract_html_url"}) if head is not None else None
             self._claim = bool(tag is not None and _HOME.match(tag.get("content") or ""))
         return self._claim
 
@@ -51,10 +52,10 @@ class UniversityOfSzczecinPress(PublisherParser):
         if getattr(self, "_panel", False) is False:
             self._panel = None
             if self.is_publisher_specific_parser():
-                for title in self.soup.select("div.panel-heading h3.panel-title"):
+                for title in _sx.select(self.soup, "div.panel-heading h3.panel-title"):
                     if _LIST_TITLE.match(squash(title.get_text())):
                         panel = title.find_parent("div", class_="panel")
-                        if panel is not None and panel.find("td", class_="td-wrap") is not None:
+                        if panel is not None and _sx.find(panel, "td", class_="td-wrap") is not None:
                             self._panel = panel
                             break
         return self._panel
@@ -72,8 +73,8 @@ class UniversityOfSzczecinPress(PublisherParser):
         if panel is None:
             return None, False
         refs, numbers, odd = [], [], False
-        for row in panel.find_all("tr"):
-            cells = row.find_all("td", recursive=False)
+        for row in _sx.find_all(panel, "tr"):
+            cells = _sx.find_all(row, "td", recursive=False)
             entry = cells[-1] if cells and "td-wrap" in (cells[-1].get("class") or []) else None
             raw = squash(entry.get_text(" ")) if entry is not None else ""
             if len(cells) != 2 or not raw:
@@ -86,5 +87,5 @@ class UniversityOfSzczecinPress(PublisherParser):
         if not refs:
             return None, False
         whole = (not odd and numbers == list(range(1, len(numbers) + 1))
-                 and panel.find(string=_MORE) is None and _entries_look_whole([r["raw"] for r in refs]))
+                 and _sx.find(panel, string=_MORE) is None and _entries_look_whole([r["raw"] for r in refs]))
         return refs, whole

@@ -12,6 +12,7 @@ page prints:
 The abstract, acknowledgments and funding statement are left to parse.py's shared readers (the "Abstract" heading
 reader and back_matter.headed_back_matter), which read them right on this site already.
 """
+from parseland_lib import soup_index as _sx
 import copy
 import re
 import unicodedata
@@ -90,7 +91,7 @@ def _same_place(a, b):
 def _popup_lines(popup):
     """An author's affiliation strings from the byline pop-up: one per <p>, split at <br>, without the e-mail line."""
     lines = []
-    for p in popup.find_all("p"):
+    for p in _sx.find_all(popup, "p"):
         parts, current = [], []
         for node in p.children:
             if isinstance(node, Comment):
@@ -131,14 +132,14 @@ class OAText(PublisherParser):
         return False
 
     def authors_found(self):
-        return self.is_publisher_specific_parser() and self.soup.select_one(
+        return self.is_publisher_specific_parser() and _sx.select_one(self.soup, 
             "div.custom-tootip-head[data-dropdown]") is not None
 
     def _authors(self):
-        popups = {div.get("id"): div for div in self.soup.select("div[data-dropdown-content][id]")}
+        popups = {div.get("id"): div for div in _sx.select(self.soup, "div[data-dropdown-content][id]")}
         authors = []
-        for head in self.soup.select("div.custom-tootip-head[data-dropdown]"):
-            tag = head.select_one("p.author-title") or head
+        for head in _sx.select(self.soup, "div.custom-tootip-head[data-dropdown]"):
+            tag = _sx.select_one(head, "p.author-title") or head
             name = _LEADING_TITLE.sub("", squash(_TITLE_IN_BRACKETS.sub(" ", tag.get_text(" "))))
             if not name:
                 continue
@@ -149,14 +150,14 @@ class OAText(PublisherParser):
 
     def _corresponding_entries(self):
         """(name, correspondence address) for each author the Author Info tab lists under "Corresponding author"."""
-        info = self.soup.find(id=_AUTHOR_INFO_TAB)
+        info = _sx.find(self.soup, id=_AUTHOR_INFO_TAB)
         if info is None:
             return []
         entries, labelled = [], False
-        for h4 in info.find_all("h4"):
+        for h4 in _sx.find_all(info, "h4"):
             # an h4's own spans (older pages leave the label's h4 open around the name's h4)
-            spans = h4.find_all("span", recursive=False)
-            texts = [squash(s.get_text(" ")) for s in spans] or [squash("".join(h4.find_all(string=True, recursive=False)))]
+            spans = _sx.find_all(h4, "span", recursive=False)
+            texts = [squash(s.get_text(" ")) for s in spans] or [squash("".join(_sx.find_all(h4, string=True, recursive=False)))]
             name_parts = []
             for text in texts:
                 if m := _CORRESPONDING_LABEL.match(text):
@@ -186,10 +187,10 @@ class OAText(PublisherParser):
         # imported here: back_matter imports this package, which imports every parser module
         from parseland_lib.back_matter import _clean_doi, _pick_doi, _printed_doi
 
-        article = self.soup.find(id=_ARTICLE_TAB)
+        article = _sx.find(self.soup, id=_ARTICLE_TAB)
         if article is None:
             return None, False
-        headings = [h for h in article.find_all(_SECTION_HEADINGS) if _REFERENCES_HEADING.match(h.get_text(" "))]
+        headings = [h for h in _sx.find_all(article, _SECTION_HEADINGS) if _REFERENCES_HEADING.match(h.get_text(" "))]
         if not headings:
             return None, False
         heading = headings[-1]
@@ -197,10 +198,10 @@ class OAText(PublisherParser):
         if found is None or article not in found.parents or found.find_previous(_SECTION_HEADINGS) is not heading:
             return None, False
         refs, skipped = [], False
-        for item in found.find_all("li", recursive=False):
-            link = item.find("a", href=re.compile(r"doi\.org/10\."))
+        for item in _sx.find_all(found, "li", recursive=False):
+            link = _sx.find(item, "a", href=re.compile(r"doi\.org/10\."))
             item = copy.copy(item)
-            for a in item.find_all("a"):
+            for a in _sx.find_all(item, "a"):
                 if _LINK_LABEL.match(a.get_text()):
                     a.decompose()
             raw = squash(item.get_text())
@@ -211,7 +212,7 @@ class OAText(PublisherParser):
             refs.append({"position": len(refs) + 1, "raw": raw, "doi": doi})
         if not refs:
             return None, False
-        stray = [squash(s) for s in found.find_all(string=True, recursive=False) if not isinstance(s, Comment)]
+        stray = [squash(s) for s in _sx.find_all(found, string=True, recursive=False) if not isinstance(s, Comment)]
         beside = []
         if found.parent is heading.parent:
             for node in list(heading.next_siblings):

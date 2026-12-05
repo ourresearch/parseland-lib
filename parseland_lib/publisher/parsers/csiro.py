@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 import re
 
 from bs4 import NavigableString, Tag
@@ -15,8 +16,8 @@ def _og_url_in_head(soup):
     """The page's og:url, read from <head> only. Every parser's authors_found() runs on every DOI page (#2239: under
     0.5 ms a page it does not claim), so <head> is reached through direct children and searched alone; the whole-page
     select below runs only on publish.csiro.au pages (the select alone cost 1.0 ms a page, #2338)."""
-    head = (soup.find("html", recursive=False) or soup).find("head", recursive=False)
-    tag = head.find("meta", attrs={"property": "og:url"}) if head else None
+    head = (_sx.find(soup, "html", recursive=False) or soup).find("head", recursive=False)
+    tag = _sx.find(head, "meta", attrs={"property": "og:url"}) if head else None
     return (tag.get("content") or "") if tag else ""
 
 
@@ -29,16 +30,16 @@ class CSIRO(PublisherParser):
     def authors_found(self):
         if 'publish.csiro.au' not in _og_url_in_head(self.soup):
             return False
-        return bool(self.soup.select('.editors')) or bool(self.old_byline_links())
+        return bool(_sx.select(self.soup, '.editors')) or bool(self.old_byline_links())
 
     def old_byline_links(self):
         """Names the old byline links to an e-mail address. Articles from before about 2004 print
         <div class="Editors"> (capital E): plain names, the one the site has an address for wrapped in a mailto link,
         which citation_author_email repeats (oxjob #2338)."""
-        byline = self.soup.find("div", class_="Editors")
+        byline = _sx.find(self.soup, "div", class_="Editors")
         if not byline:
             return []
-        return [name for a in byline.find_all("a", href=_MAILTO) if (name := a.get_text(" ", strip=True))]
+        return [name for a in _sx.find_all(byline, "a", href=_MAILTO) if (name := a.get_text(" ", strip=True))]
 
     def parse_old_byline(self):
         """The old byline's mailto link marks that author as corresponding (the gold marks the one author whose
@@ -62,9 +63,9 @@ class CSIRO(PublisherParser):
 
     def parse_affs(self):
         affs = {}
-        aff_tags = self.soup.select('#full-description p')
+        aff_tags = _sx.select(self.soup, '#full-description p')
         for aff_tag in aff_tags:
-            sup = aff_tag.find('sup')
+            sup = _sx.find(aff_tag, 'sup')
             num = sup.text.strip()
             sup.decompose()
             aff_text = aff_tag.text.strip()
@@ -72,7 +73,7 @@ class CSIRO(PublisherParser):
         return affs
 
     def parse_authors(self):
-        authors_tag = self.soup.select_one('.editors')
+        authors_tag = _sx.select_one(self.soup, '.editors')
         authors = []
         affs = self.parse_affs()
         for tag in authors_tag.children:
@@ -92,7 +93,7 @@ class CSIRO(PublisherParser):
         return authors
 
     def mark_corresponding(self, authors):
-        authors_tag = self.soup.select_one('.editors')
+        authors_tag = _sx.select_one(self.soup, '.editors')
         current_name = None
         for child in authors_tag.children:
             if isinstance(child, NavigableString):
@@ -107,7 +108,7 @@ class CSIRO(PublisherParser):
         return authors
 
     def parse(self):
-        if not self.soup.select_one('.editors'):
+        if not _sx.select_one(self.soup, '.editors'):
             return self.parse_old_byline()
         authors = self.parse_author_meta_tags()
         authors = self.mark_corresponding(authors)

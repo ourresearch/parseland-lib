@@ -9,6 +9,7 @@ reader, so both paths give the same names. The pages show no affiliations and no
 Left to the other readers: the abstract (meta "abstract" and the "Description" entry, often cut mid-sentence; too few
 works lack it to earn code by #2339's floor). The pages show no acknowledgments, funding statement or reference list.
 """
+from parseland_lib import soup_index as _sx
 from parseland_lib.publisher.parsers.parser import PublisherParser
 
 _RECORD_URL = "vital.lib.tsu.ru/vital/access/manager/Repository/"
@@ -24,8 +25,8 @@ class TsuVital(PublisherParser):
         # the record's dc.Identifier ("koha:000720381; DOI:...; https://vital.lib.tsu.ru/vital/access/manager/
         # Repository/koha:000720381"). Kept, since authors_found() and the dispatcher both ask.
         if not hasattr(self, "_claimed"):
-            head = self.soup.head
-            tag = head.find("meta", attrs={"name": "dc.Identifier"}) if head is not None else None
+            head = _sx.child(self.soup, "head")
+            tag = _sx.find(head, "meta", attrs={"name": "dc.Identifier"}) if head is not None else None
             self._claimed = tag is not None and _RECORD_URL in (tag.get("content") or "")
         return self._claimed
 

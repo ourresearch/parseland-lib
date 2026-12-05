@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 import re
 
 from parseland_lib.repository.parsers.parser import RepositoryParser
@@ -10,18 +11,18 @@ class DergiPark(RepositoryParser):
         return self.domain_in_meta_og_url("dergipark.org.tr")
 
     def authors_found(self):
-        return self.soup.find("p", {"id": re.compile(r"^author\d+$")})
+        return _sx.find(self.soup, "p", {"id": re.compile(r"^author\d+$")})
 
     def parse(self):
         authors = []
 
-        for author_paragraph in self.soup.findAll(
+        for author_paragraph in _sx.find_all(self.soup, 
             "p", {"id": re.compile(r"^author\d+$")}
         ):
-            [s.extract() for s in author_paragraph.find_all("small")]
+            [s.extract() for s in _sx.find_all(author_paragraph, "small")]
             [
                 a.extract()
-                for a in author_paragraph.find_all(
+                for a in _sx.find_all(author_paragraph, 
                     "a", {"class": re.compile(r"claim-authorship")}
                 )
             ]

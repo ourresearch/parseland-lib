@@ -1,14 +1,16 @@
+from parseland_lib import soup_index as _sx
 import json
 import re
 import unicodedata
 from urllib.parse import unquote
 
+from bs4 import NavigableString, UnicodeDammit
 from lxml import etree
 
-from parseland_lib.legacy_parse_utils.pdf import get_pdf_in_meta, \
+from parseland_lib.legacy_parse_utils.pdf import get_pdf_in_meta, finder_attribute_absent, \
     trust_publisher_license, find_normalized_license, site_license_covers_articles, _host_in, _CC_SHORTHAND_RE
 from parseland_lib.legacy_parse_utils.strings import normalized_strings_equal, \
-    get_tree
+    get_tree, get_tree_and_source, lend_tree_and_source, remember_encoding, caseless_ascii_text, caseless_ascii_bytes, ascii_bytes
 
 
 # Site chrome, never the article's own licence statement: a site-wide "content of this site is licensed CC BY" footer
@@ -22,6 +24,18 @@ SITE_CHROME_FINDERS = [
     " or contains(@class, 'footer-') or contains(@class, '-footer') or contains(@class, '_footer')"
     " or @id='footer' or starts-with(@id, 'footer') or contains(@id, '-footer') or contains(@id, '_footer')]",
 ]
+
+# SITE_CHROME_FINDERS as run: the footer-name finder first narrowed to the elements whose class or id holds "footer",
+# which each of its conditions needs (the same elements, in the same order; most elements are passed over sooner)
+_SITE_CHROME_QUERIES = [
+    "//*[contains(@class, 'footer') or contains(@id, 'footer')][" + finder[len("//*["):-1] + "]"
+    if finder.startswith("//*[contains(concat(' ', normalize-space(@class), ' '), ' footer ')") else finder
+    for finder in SITE_CHROME_FINDERS]
+
+# what the source must hold (lower-cased) for a chrome query to match anything: an element's start tag, or a class or
+# id value's letters (see literal_in_source); b"" for a query read without it
+_CHROME_QUERY_NEEDS = {"//footer": b"<footer", "//nav": b"<nav"}
+_CHROME_QUERY_NEEDS.update({query: b"footer" for query in _SITE_CHROME_QUERIES if query.startswith("//*[contains(@class")})
 
 # Where the page's own content is (#2239): HTML allows one <main> (or role="main") per page and never inside a
 # <footer> or <nav>, so an element that holds it is not site chrome, whatever its tag or name says.
@@ -60,10 +74,15 @@ _INLINE_TAGS = frozenset(('a', 'span', 'b', 'strong', 'i', 'em', 'u', 'small', '
 _LICENSE_BADGE = re.compile(r"(?:i\.creativecommons\.org|licensebuttons\.net)/l/(by(?:-[a-z]{2})*)/", re.IGNORECASE)
 
 
-def _licenses_named(element):
+def _licenses_named(element, text=None, hrefs=None):
     """The licences the element names exactly, in its text, its links and its licence badges together
-    (find_normalized_license alone gives only the first by rank)."""
-    named = " ".join([" ".join(element.itertext())] + [link.get('href') or '' for link in element.iter('a')])
+    (find_normalized_license alone gives only the first by rank). `text`, `hrefs`: " ".join(element.itertext()) and
+    its links' addresses ('' for none), when the caller has read them."""
+    if text is None:
+        text = " ".join(element.itertext())
+    if hrefs is None:
+        hrefs = [link.get('href') or '' for link in element.iter('a')]
+    named = " ".join([text] + hrefs)
     licenses = {find_normalized_license(mention.group(0)) for mention in _EXACT_LICENSE_MENTION.finditer(named)}
     for image in element.iter('img'):
         if badge := _LICENSE_BADGE.search(image.get('src') or ''):
@@ -71,11 +90,12 @@ def _licenses_named(element):
     return licenses - {None}
 
 
-def _article_statements(section):
+def _article_statements(section, text=None):
     """The sentences in a site-chrome element that license the page's article itself (_ARTICLE_STATEMENT). Whether
     they stand is decided for the page's chrome as a whole (_clear_site_chrome): not when it names several licences.
     """
-    text = " ".join(section.itertext())
+    if text is None:
+        text = " ".join(section.itertext())
     if 'rticle' not in text and 'RTICLE' not in text:
         return []  # nearly every nav and footer: skip the whitespace pass
     text = re.sub(r"\s+", " ", text)
@@ -350,7 +370,7 @@ def _flow_text(element):
     return "".join(parts)
 
 
-def _journal_statements(section, names, ojs=True):
+def _journal_statements(section, names, ojs=True, text=None, hrefs=None):
     """The sentences in a site-chrome element of an OJS page that license the work, the journal or its articles
     (_OJS_SUBJECT, or one of the journal's own `names`), each with its licence link's address; and its licence lines
     with no subject (_licence_lines).
@@ -358,8 +378,11 @@ def _journal_statements(section, names, ojs=True):
     (_JOURNAL_SUBJECT, or the journal's title from the meta tags), in words: the licence named in the text, and after a
     journal's title a licensing word ("<Journal>: <badge>" is a badge). `names`: _journal_names, or a function that
     returns it (read only for a section that names a licence)."""
-    if not _LICENSE_HINT.search(" ".join(section.itertext())) and not any(
-            'creativecommons.org/licenses/' in (link.get('href') or '') for link in section.iter('a')):
+    if text is None:
+        text = " ".join(section.itertext())
+    if hrefs is None:
+        hrefs = [link.get('href') or '' for link in section.iter('a')]
+    if not _LICENSE_HINT.search(text) and not any('creativecommons.org/licenses/' in href for href in hrefs):
         return []  # nearly every nav and footer
     if callable(names):
         names = names()
@@ -498,7 +521,7 @@ def _says_in_words(tree, license):
             continue
         text = re.sub(r"\s+", " ", text)
         for mention in _CREATIVE_COMMONS.finditer(text):
-            end = text.find('. ', mention.end())
+            end = _sx.find(text, '. ', mention.end())
             sentence = text[text.rfind('. ', 0, mention.start()) + 1:len(text) if end < 0 else end]
             terms = [term for term, words in _TERMS_IN_WORDS if words.search(sentence)]
             if 'cc-' + "".join(terms) != license:  # also when it spells none, or both -nd and -sa
@@ -527,7 +550,7 @@ _ARTICLE_OWN_FOOTER = re.compile(r"(?:^|\s)article[\w\-]*footer", re.IGNORECASE)
 _NOT_FOOTER = re.compile(r"(?:^|\s)no[nt]?[\-_]footer(?:\s|$)", re.IGNORECASE)
 
 
-def _clear_site_chrome(tree, journal_statements=None, ojs=True):
+def _clear_site_chrome(tree, journal_statements=None, ojs=True, source=None, absent=None):
     """Clear the page's site chrome (SITE_CHROME_FINDERS), except chrome that holds the page; True when anything went.
     `journal_statements`: a list that takes the journal's own licence statements found in the cleared chrome
     (_journal_statements: on an Open Journal Systems page when `ojs`, by the narrower rule for other sites when not);
@@ -557,7 +580,10 @@ def _clear_site_chrome(tree, journal_statements=None, ojs=True):
       alone counted);
     - a cleared element keeps the sentences that license the page's article itself (_ARTICLE_STATEMENT), as plain text.
     """
-    mains = set(_MAIN_CONTENT(tree))
+    # (`source`: the text get_tree_and_source() read the tree from, when faithful; then an element named "main" has
+    # those letters in it in some case, and so does a role="main")
+    lowered = source.lower() if source is not None else None
+    mains = set(_MAIN_CONTENT(tree)) if source is None or b"main" in lowered else set()
     holders = {ancestor for main in mains for ancestor in main.iterancestors()}
     cleared = False
     known = []
@@ -567,7 +593,10 @@ def _clear_site_chrome(tree, journal_statements=None, ojs=True):
             known.append(_journal_names(tree, ojs))
         return known[0]
     named, kept = set(), []  # the licences the cleared chrome names; the article statements left in it
-    for section_finder in SITE_CHROME_FINDERS:
+    for section_finder in _SITE_CHROME_QUERIES:
+        if source is not None and (finder_attribute_absent(section_finder, source, absent) or (
+                _CHROME_QUERY_NEEDS.get(section_finder, b"") not in lowered)):
+            continue  # (clearing only clears, or adds <p> elements with no attributes)
         for section in tree.xpath(section_finder):
             if section in mains or section.tag in ('html', 'body') \
                     or _NOT_FOOTER.search(f"{section.get('id') or ''} {section.get('class') or ''}"):
@@ -578,10 +607,12 @@ def _clear_site_chrome(tree, journal_statements=None, ojs=True):
             if section not in holders:
                 if section.getroottree().getroot() is not tree:
                     continue  # already gone with an enclosing element cleared earlier in this pass
-                statements = _article_statements(section)
+                text = " ".join(section.itertext())  # (read once for the three readers: nothing changes it)
+                hrefs = [link.get('href') or '' for link in section.iter('a')]
+                statements = _article_statements(section, text)
                 if journal_statements is not None:
-                    journal_statements.extend(_journal_statements(section, names, ojs))
-                named |= _licenses_named(section)
+                    journal_statements.extend(_journal_statements(section, names, ojs, text, hrefs))
+                named |= _licenses_named(section, text, hrefs)
                 section.clear()
                 for statement in statements:
                     kept.append(etree.SubElement(section, 'p'))
@@ -709,31 +740,59 @@ def _drop_code_comments_naming_a_license(tree):
 def _drop_non_statements(text):
     """The search text without option lists, map attributions, image credits and promises about another version; the
     same object when it has none."""
-    text = _LICENSE_OPTIONS.sub('', text)
-    text = _MAP_ATTRIBUTION.sub('', text)
+    if '"enum"' in text:  # (each pattern's literal start, looked for first: a faster scan than the pattern's)
+        text = _LICENSE_OPTIONS.sub('', text)
+    if 'OpenStreetMap' in text:
+        text = _MAP_ATTRIBUTION.sub('', text)
     if any(hint in text for hint in _IMAGE_CREDIT_HINTS):
         text = _IMAGE_CREDIT.sub('', text)
-    if _ACCEPTED_MANUSCRIPT_HINT.search(text):
+    if 'ccepted' in text and _ACCEPTED_MANUSCRIPT_HINT.search(text) and _may_promise_manuscript(text):
         text = _ACCEPTED_MANUSCRIPT_PROMISE.sub('', text)
-    if 'omain' in text:
+    if 'omain' in text and _may_name_public_domain(text):
         text = _TERM_NAMED_PUBLIC_DOMAIN.sub('', text)
     return text
+
+
+# what every match of _TERM_NAMED_PUBLIC_DOMAIN has, in lower-cased text
+_PUBLIC_DOMAIN_RUN = re.compile(r"public\s+domain")
+# ... in caseless_ascii_bytes(): a white-space character there is an ASCII one or bytes 0x80-0xFF
+_PUBLIC_DOMAIN_BYTES = re.compile(rb"public[\x09-\x0d\x1c-\x20\x80-\xff]+domain")
+
+
+# what every match of _ACCEPTED_MANUSCRIPT_PROMISE opens with, in caseless_ascii_bytes() (white space as there)
+_PROMISE_OPENING_BYTES = re.compile(rb"will[\x09-\x0d\x1c-\x20\x80-\xff]+make[\x09-\x0d\x1c-\x20\x80-\xff]+the"
+                                    rb"[\x09-\x0d\x1c-\x20\x80-\xff]")
+
+
+def _may_promise_manuscript(text):
+    """False only when _ACCEPTED_MANUSCRIPT_PROMISE finds nothing in the text."""
+    lowered = caseless_ascii_bytes(text)
+    return lowered is None or _PROMISE_OPENING_BYTES.search(lowered) is not None
+
+
+def _may_name_public_domain(text):
+    """False only when _TERM_NAMED_PUBLIC_DOMAIN finds nothing in the text."""
+    lowered = caseless_ascii_bytes(text)
+    return lowered is None or _PUBLIC_DOMAIN_BYTES.search(lowered) is not None
 
 
 def page_potential_license_text(page, keep_site_chrome=False, ojs_page=False, journal_footer=False):
     """`ojs_page`: an Open Journal Systems page, whose footer speaks for the journal (#2239, round 5; round 7 rule 1).
     `journal_footer`: on any other page, read a footer sentence that names the journal, its articles or its materials
     (round 7, rule 2)."""
-    tree = get_tree(page)
+    tree, source = get_tree_and_source(page)
 
     if tree is None:
         return _drop_non_statements(page)
+    absent = set() if source is not None else None  # (strings not in the source: see finder_attribute_absent)
 
     # the journal's own footer statements (#2239, rounds 5 and 7)
     journal_statements = [] if ojs_page or journal_footer else None
-    section_removed = False if keep_site_chrome else _clear_site_chrome(tree, journal_statements, ojs=ojs_page)
-    if 'rightslink' in page:
-        section_removed |= _keep_own_rightslink_licence(tree)
+    section_removed = False if keep_site_chrome else _clear_site_chrome(tree, journal_statements, ojs=ojs_page,
+                                                                         source=source, absent=absent)
+    if 'rightslink' in page and _keep_own_rightslink_licence(tree):
+        section_removed = True
+        absent = None  # (it rewrote link addresses)
     section_removed |= _drop_code_comments_naming_a_license(tree)
 
     bad_section_finders = [
@@ -780,6 +839,8 @@ def page_potential_license_text(page, keep_site_chrome=False, ojs_page=False, jo
         bad_section_finders.append("//div[contains(@class, 'component-table-of-contents')]")
 
     for section_finder in bad_section_finders:
+        if absent is not None and finder_attribute_absent(section_finder, source, absent):
+            continue  # (the clearing above only clears, or adds <p> elements with no attributes)
         for bad_section in tree.xpath(section_finder):
             bad_section.clear()
             section_removed = True
@@ -800,6 +861,8 @@ def page_potential_license_text(page, keep_site_chrome=False, ojs_page=False, jo
             not _speaks_of_creative_commons(tree)
             or _says_in_words(tree, find_normalized_license(journal_statements[0]))):
         text = f"{text}\n{journal_statements[0]}"
+    if not section_removed:  # (nothing above changed the tree: what a later reader of the same page would read)
+        lend_tree_and_source(page, (tree, source))
     return text
 
 
@@ -848,15 +911,95 @@ def ieee_article_page(page):
     no IEEE Xplore document metadata, so other pages keep the whole-page search."""
     if not page:
         return None
-    start = page.find(_IEEE_METADATA)
+    start = _sx.find(page, _IEEE_METADATA)
     if start == -1:
         return None
-    end = page.find('</script>', start)
+    end = _sx.find(page, '</script>', start)
     flag = _IEEE_IS_OPEN_ACCESS.search(page, start, end if end != -1 else len(page))
     return None if flag is None else flag.group(1) == 'true'
 
 
-def license_search_text(page, resolved_url=None, ojs_page=False, journal_footer=False):
+# What page_potential_license_text's text must hold, as lower-case letters with nothing between them, for
+# find_normalized_license() to name a licence in it, for _opens_license() to find an opening in it, or for the text to
+# be other than the page's own text with markup and site chrome cleared: every lookup, CC shorthand and opening holds
+# one of these (each other character it has is no letter), and so does every statement a cleared element may leave
+# (a journal's needs "ommons" or "CC BY"; an article's, a licence: see _clear_site_chrome) and every pattern
+# _drop_non_statements() takes out of the text but the option lists, whose '"enum"' is looked for as it is.
+_LICENCE_TEXT_KEYS = (
+    b"ommons", b"ccby", b"publicdomain", b"noknowncopyrightrestrictions",
+    b"arxivorgperpetual", b"arxivorgnonexclusive", b"arxivorglicensesnonexclusivedistrib", b"arxivorglicensesassumed",
+    b"koreanjpatholorgauthorsaccessphp", b"elseviercomopenaccessuserlicense",
+    b"pubsacsorgpagepolicyauthorchoicetermsofusehtml", b"opencanadacaenopengovernmentlicencecanada",
+    b"distributedundertheterms", b"thisisanopenaccessarticleundertheterms", b"thisisanopenaccessarticlepublishedunder",
+    b"openaccessarticleheadercontainer",
+    b"openstreetmap", b"mageby", b"hotoby", b"ictureby", b"magecredit", b"hotocredit", b"cceptedmanuscript")
+# ... grouped under a word the keys of a group share: a text without the word holds none of them
+_LICENCE_KEY_GROUPS = []
+for _key in _LICENCE_TEXT_KEYS:
+    _word = next((word for word in (b"arxivorg", b"openaccessarticle") if word in _key), _key)
+    _group = next((group for group in _LICENCE_KEY_GROUPS if group[0] == _word), None)
+    if _group is None:
+        _LICENCE_KEY_GROUPS.append((_word, [_key]))
+    else:
+        _group[1].append(_key)
+
+
+def _holds_licence_key(letters):
+    """any(key in letters for key in _LICENCE_TEXT_KEYS)"""
+    for word, keys in _LICENCE_KEY_GROUPS:
+        if word in letters and (len(keys) == 1 and keys[0] == word or any(key in letters for key in keys)):
+            return True
+    return False
+
+
+# (bytes.translate() tables: A-Z to a-z, and every byte but those letters taken out)
+_TO_LOWER = bytes(byte + 32 if 0x41 <= byte <= 0x5a else byte for byte in range(256))
+_NOT_LETTERS = bytes(byte for byte in range(256) if not (0x41 <= byte <= 0x5a or 0x61 <= byte <= 0x7a))
+# the UTF-8 of the characters that lower-case or match case-insensitively to an ASCII letter: U+0130, U+0131, U+017F,
+# U+212A
+_LETTER_LOOKALIKES = (b"\xc4\xb0", b"\xc4\xb1", b"\xc5\xbf", b"\xe2\x84\xaa")
+_PRINTED_COMMENT = re.compile(rb"<!--.*?-->", re.DOTALL)
+_AFTER_MARKUP = re.compile(rb">([^<]*)")
+
+
+def _names_no_licence(page):
+    """True only when the text page_potential_license_text(page) gives has no licence find_normalized_license() names
+    and no opening _opens_license() finds, for a page printed from a soup (str(soup), soup_index.markup()): its text
+    and attribute values are escaped (no character reference but &amp;, &lt;, &gt; and &quot;), so what lxml reads
+    is the page's own characters. The text lxml makes of the page is its characters between markup, run together
+    where markup is dropped; what the clearing leaves of an element, its strings run together with spaces; what
+    tostring() prints of the tree, those with markup between; all of it is in the page's letters or in the letters
+    between its markup (a run of strings with tags and comments taken out), run together, whichever lxml drops.
+    Only for text lxml reads as UTF-8 or ASCII, as get_tree_and_source() does: another encoding may read other letters
+    from the bytes."""
+    if not isinstance(page, str):
+        return False
+    try:
+        raw = page.encode('utf-8')
+        remember_encoding(page, raw)  # (for get_tree_and_source(page), next)
+        letters = raw.translate(_TO_LOWER, _NOT_LETTERS)
+        if _holds_licence_key(letters):
+            return False
+        if b'"enum"' in raw or b"rightslink" in raw or any(lookalike in raw for lookalike in _LETTER_LOOKALIKES):
+            return False
+        read = raw
+        if b"&nbsp;" in raw:  # (what get_tree_and_source() reads)
+            read = raw.replace(b"&nbsp;", b" ")
+            letters = read.translate(_TO_LOWER, _NOT_LETTERS)
+            if _holds_licence_key(letters):
+                return False
+        between = b"".join(_AFTER_MARKUP.findall(_PRINTED_COMMENT.sub(b"", b">" + read)))
+        if b'"enum"' in between:
+            return False
+        letters = between.translate(_TO_LOWER, _NOT_LETTERS)
+        if _holds_licence_key(letters):
+            return False
+        return UnicodeDammit(read, is_html=True).original_encoding in ("utf-8", "ascii")
+    except Exception:
+        return False
+
+
+def license_search_text(page, resolved_url=None, ojs_page=False, journal_footer=False, printed=False):
     """The text the licence regexes run over, on both the publisher and the repository path.
 
     A ScienceDirect page counts only its article's own licence statement (repository records such as Zenodo
@@ -893,6 +1036,8 @@ def license_search_text(page, resolved_url=None, ojs_page=False, journal_footer=
     unsworks_license_text = unsworks_item_license_text(page, resolved_url)
     if unsworks_license_text is not None:
         return unsworks_license_text
+    if printed and _names_no_licence(page):
+        return ''  # (`printed`: the page is a soup's printing; the licence readers find nothing in '' either)
     return page_potential_license_text(page, keep_site_chrome=site_license_covers_articles(resolved_url),
                                        ojs_page=ojs_page, journal_footer=journal_footer)
 
@@ -928,6 +1073,9 @@ _I18N_LABEL = (r'&q;[a-z][\w-]*\.(?:[\w.,-]|&s;)*&q;'
 # repositorium.uminho.pt): "item.page.rights.CCBYNCND30":"CC BY-NC-ND 3.0", "licence.cc-by-nc-nd":"CC-BY-NC-ND",
 # "controlledVocabulary.dc.rights.httpscreativecommonsorglicensesby-nc-nd10":"CC BY-NC-ND 1.0: ...".
 _I18N_LABEL_PLAIN = r'"[a-z][\w-]*\.[\w.,\'-]*"\s*:\s*"(?:[^"\\]|\\.)*"'
+# ... the same matches, each run taken whole: no run gives anything back, since what follows each one is a character
+# its own class doesn't hold ('.' after the key's first part, '"' after the key and the value, ':' after the spaces)
+_I18N_LABEL_PLAIN_RUNS = re.compile(r'"[a-z][\w-]*+\.[\w.,\'-]*+"\s*+:\s*+"(?:[^"\\]++|\\.)*+"')
 
 
 def drop_dspace_cris_licence_vocabulary(page):
@@ -938,8 +1086,9 @@ def drop_dspace_cris_licence_vocabulary(page):
     if 'oaire_licenseCondition' in page:
         page = re.sub(_LICENCE_VOCABULARY, '', page)
     if 'dspace-angular-state' in page:
-        page = re.sub(_I18N_LABEL, '', page)
-        page = re.sub(_I18N_LABEL_PLAIN, '', page)
+        if '&q;' in page:  # (where every match of the first starts)
+            page = re.sub(_I18N_LABEL, '', page)
+        page = _I18N_LABEL_PLAIN_RUNS.sub('', page)
     return page
 
 
@@ -1088,10 +1237,11 @@ def unsworks_item_license_text(page, resolved_url=None):
                     for value in re.findall(_DSPACE7_VALUE, field.group(1)))
 
 
-def detect_bronze(soup, resolved_url):
+def detect_bronze(soup, resolved_url, page=None):
     from parseland_lib.publisher.parsers.nejm import NewEnglandJournalOfMedicine
     from parseland_lib.publisher.parsers.elsevier_bv import ElsevierBV
-    page = str(soup)
+    if page is None:  # `page`: str(soup), when the caller has it
+        page = _sx.markup(soup)
     open_version_string = None
     bronze_url_snippet_patterns = [
         ('sciencedirect.com/',
@@ -1128,7 +1278,7 @@ def detect_bronze(soup, resolved_url):
     bronze_publisher_patterns = [
         (NewEnglandJournalOfMedicine(soup).is_publisher_specific_parser,
          '<meta content="yes" name="evt-free"'),
-        (lambda: soup.find('meta', {'name': 'dc.Publisher', 'content': lambda x: 'university of chicago press' in x.lower()}),
+        (lambda: _sx.find(soup, 'meta', {'name': 'dc.Publisher', 'content': lambda x: 'university of chicago press' in x.lower()}),
          r'<img[^>]*class="[^"]*accessIconLocation'),
         (ElsevierBV(soup).is_publisher_specific_parser,
          r'<span[^>]*class="[^"]*article-header__access[^"]*"[^>]*>Open Archive</span>'),
@@ -1163,14 +1313,102 @@ def detect_bronze(soup, resolved_url):
     return open_version_string
 
 
-def detect_hybrid(soup, license_search_substr, resolved_url):
+_HYBRID_LICENSE_OPENINGS = re.compile(
+    r"creativecommons.org/licenses/|distributed under the terms |This is an open access article under the terms "
+    r"|This is an open-access article distributed under the terms |This is an open access article published under "
+    r'|<div class="openAccess-articleHeaderContainer|this article is published under the creative commons '
+    r"|This work is licensed under a Creative Commons ", re.IGNORECASE)
+
+
+# a run of text each match of _HYBRID_LICENSE_OPENINGS has, lower-cased ("creativecommons.org": any character for the
+# dot)
+_HYBRID_LICENSE_OPENING_RUNS = ("org/licenses/", "distributed under the terms ",
+                                "this is an open access article under the terms ",
+                                "this is an open-access article distributed under the terms ",
+                                "this is an open access article published under ",
+                                '<div class="openaccess-articleheadercontainer',
+                                "this article is published under the creative commons ",
+                                "this work is licensed under a creative commons ")
+
+
+# for each of detect_hybrid's license_patterns in turn, a run of text every match of it has, lower-cased
+_LICENSE_PATTERN_RUNS = ("org/licenses/", "distributed under the terms ", "this is an open access article under the terms ",
+                         "this is an open-access article distributed under the terms ",
+                         "this is an open access article published under ",
+                         '<div class="openaccess-articleheadercontainer',
+                         "this article is published under the creative commons ",
+                         "this work is licensed under a creative commons ")
+
+
+def _may_hold(text, runs):
+    """False only when a case-insensitive pattern each of whose matches has all these runs of text (lower-case, of
+    ASCII letters and other characters that match only themselves) finds nothing in the text."""
+    lowered = caseless_ascii_bytes(text)
+    return lowered is None or all(ascii_bytes(run) in lowered for run in runs)
+
+
+# _HYBRID_LICENSE_OPENINGS for lower-cased text (its first opening's dot is any character but a newline there too)
+_LOWER_FIRST_OPENING = re.compile(r"creativecommons.org/licenses/")
+# ... in caseless_ascii_bytes(): a character there but a newline is an ASCII one or a run of bytes 0x80-0xFF
+_LOWER_FIRST_OPENING_BYTES = re.compile(rb"creativecommons(?:[^\n\x80-\xff]|[\x80-\xff]+)org/licenses/")
+
+
+def _opens_license(text):
+    """bool(_HYBRID_LICENSE_OPENINGS.search(text)): its openings but the first are plain text, which a
+    case-insensitive pattern finds where the lower-cased text has them lower-cased."""
+    lowered = caseless_ascii_bytes(text) if isinstance(text, str) else None
+    if lowered is None:
+        return bool(_HYBRID_LICENSE_OPENINGS.search(text))
+    return any(ascii_bytes(run) in lowered for run in _HYBRID_LICENSE_OPENING_RUNS[1:]) or \
+        _LOWER_FIRST_OPENING_BYTES.search(lowered) is not None
+
+
+# what each match of a licence pattern of detect_hybrid starts with, lower-cased (the first one's group starts it)
+_LICENSE_PATTERN_STARTS = {
+    r"(creativecommons.org/licenses/[a-z\-]+)": "creativecommons",
+    "distributed under the terms (.*) which permits": "distributed under the terms ",
+    "This is an open access article under the terms (.*) which permits":
+        "this is an open access article under the terms ",
+    "This is an open-access article distributed under the terms (.*), where it is permissible":
+        "this is an open-access article distributed under the terms ",
+    "This is an open access article published under (.*) which permits":
+        "this is an open access article published under ",
+    '<div class="openAccess-articleHeaderContainer(.*?)</div>': '<div class="openaccess-articleheadercontainer',
+    r'this article is published under the creative commons (.*) licence':
+        "this article is published under the creative commons ",
+    r'This work is licensed under a Creative Commons (.*), which permits ':
+        "this work is licensed under a creative commons ",
+}
+
+
+def _first_caseless_group(pattern, text, lowered):
+    """re.findall(pattern, text, re.IGNORECASE)[0] for a pattern of one group, None when it finds nothing.
+    `lowered`: caseless_ascii_bytes(text), where every match starts with its _LICENSE_PATTERN_STARTS text: the first
+    match is the first of those places where the pattern matches."""
+    compiled = re.compile(pattern, re.IGNORECASE)
+    start = ascii_bytes(_LICENSE_PATTERN_STARTS[pattern])
+    ascii = text.isascii()  # (then a byte offset of `lowered` is a character offset of the text)
+    byte_at = char_at = 0
+    at = lowered.find(start)
+    while at != -1:
+        char_at += at - byte_at if ascii else len(lowered[byte_at:at].decode("utf-8", "surrogatepass"))
+        byte_at = at
+        found = compiled.match(text, char_at)
+        if found:
+            return found.group(1)
+        at = lowered.find(start, at + 1)
+    return None
+
+
+def detect_hybrid(soup, license_search_substr, resolved_url, page=None):
     from parseland_lib.publisher.parsers.cup import CUP
     from parseland_lib.publisher.parsers.ieee import IEEE
     from parseland_lib.publisher.parsers.oxford import Oxford
     from parseland_lib.publisher.parsers.rsc import RSC
     from parseland_lib.publisher.parsers.wiley import Wiley
 
-    page = str(soup)
+    if page is None:  # `page`: str(soup), when the caller has it
+        page = _sx.markup(soup)
     open_version_string, license = None, None
     hybrid_url_snippet_patterns = [
         ('projecteuclid.org/', '<strong>Full-text: Open access</strong>'),
@@ -1251,8 +1489,8 @@ def detect_hybrid(soup, license_search_substr, resolved_url):
     ]
 
     for (publisher_func, pattern) in hybrid_publisher_patterns:
-        if publisher_func() and re.findall(pattern, page,
-                                                            re.IGNORECASE | re.DOTALL):
+        if publisher_func() and (pattern != "/accessOA.png" or _may_hold(page, ("/accessoa", "png"))) and \
+                re.findall(pattern, page, re.IGNORECASE | re.DOTALL):
             open_version_string = "open (via page says Open Access)"
             license = "unspecified-oa"
 
@@ -1271,9 +1509,17 @@ def detect_hybrid(soup, license_search_substr, resolved_url):
     ]
 
 
-    if trust_publisher_license(resolved_url):
-        for pattern in license_patterns:
-            matches = re.findall(pattern, license_search_substr, re.IGNORECASE)
+    # Each pattern starts with one of these: a page with none of them has no match for any (one scan, not eight).
+    if trust_publisher_license(resolved_url) and _opens_license(license_search_substr):
+        lowered = caseless_ascii_bytes(license_search_substr)
+        for pattern, run in zip(license_patterns, _LICENSE_PATTERN_RUNS):
+            if lowered is None:
+                matches = re.findall(pattern, license_search_substr, re.IGNORECASE)
+            elif ascii_bytes(run) not in lowered:
+                continue  # (no match: findall would find none)
+            else:
+                first = _first_caseless_group(pattern, license_search_substr, lowered)
+                matches = [] if first is None else [first]
             if matches:
                 normalized_license = find_normalized_license(matches[0])
                 license = normalized_license or 'unspecified-oa'
@@ -1284,8 +1530,47 @@ def detect_hybrid(soup, license_search_substr, resolved_url):
 
     return open_version_string, license
 
-def detect_sd_author_manuscript(soup):
-    if bool(soup.find(lambda tag: tag.text == 'View Open Manuscript')):
+_SD_MANUSCRIPT_LINK = 'View Open Manuscript'
+
+
+def _text_is(tag, text):
+    """tag.text == text, reading no more of the tag's strings than it takes to tell."""
+    parts = []
+    length = 0
+    for string in tag.strings:
+        length += len(string)
+        if length > len(text):
+            return False
+        parts.append(string)
+    return "".join(parts) == text
+
+
+# where a tag whose text is the label may print: its strings print as they are (the label has no character the
+# printer escapes), the first from the label's start, each one followed by markup ('<'), the end a string type prints
+# after its text (']]>', '-->', '?>', '>'), the next string or the page's end; so the label prints whole, or a
+# beginning of it before one of those or the end
+_SD_MANUSCRIPT_PRINTED = re.compile("|".join(
+    [re.escape(_SD_MANUSCRIPT_LINK)] + [re.escape(_SD_MANUSCRIPT_LINK[:n]) + r"(?:[<\]>?-]|\Z)"
+                                        for n in range(len(_SD_MANUSCRIPT_LINK) - 1, 0, -1)]))
+
+
+def detect_sd_author_manuscript(soup, printed=None):
+    """`printed`: the soup as soup_index.markup() prints it now, when the caller has it."""
+    if printed is not None and _SD_MANUSCRIPT_PRINTED.search(printed) is None:
+        return None
+    # A tag's text is its strings run together, so the first non-empty one of a tag whose text is the label is a
+    # beginning of the label: a page with no such string has no such tag, and the whole-tree walk that reads every
+    # tag's text is skipped.
+    node, stop = _sx.walk_bounds(soup)
+    begins = _SD_MANUSCRIPT_LINK.startswith
+    while node is not stop:  # (soup.descendants)
+        if isinstance(node, NavigableString) and node and begins(node):
+            break
+        node = node.next_element
+    else:
+        return None
+    found = lambda tag: _text_is(tag, _SD_MANUSCRIPT_LINK)  # noqa: E731
+    if bool(_sx.find_where_text(soup, _SD_MANUSCRIPT_LINK, False, found, found)):
         return 'open (author manuscript)'
 
     return None

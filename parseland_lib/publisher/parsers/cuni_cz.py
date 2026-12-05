@@ -11,6 +11,7 @@ as the mark ("an envelope or mail icon tied to them"); a mailto on every name is
 Not read here (oxjob #2339 RESULT.json): the page's abstract block (every work it stands for already has an abstract)
 and its reference list, which sits on a separate ".../references/" page.
 """
+from parseland_lib import soup_index as _sx
 from parseland_lib.publisher.parsers.generic import GenericPublisherParser
 from parseland_lib.publisher.parsers.parser import PublisherParser
 from parseland_lib.publisher.parsers.utils import same_person
@@ -19,7 +20,7 @@ _PUBLISHER = "charles university in prague, karolinum press"
 
 
 def _head(soup):
-    html = soup.find("html", recursive=False)
+    html = _sx.find(soup, "html", recursive=False)
     return (html or soup).find("head", recursive=False)
 
 
@@ -32,13 +33,13 @@ class CuniMedicalJournals(PublisherParser):
         # and the caller both ask.
         if not hasattr(self, "_claimed"):
             head = _head(self.soup)
-            meta = head.find("meta", attrs={"name": "citation_publisher"}) if head is not None else None
+            meta = _sx.find(head, "meta", attrs={"name": "citation_publisher"}) if head is not None else None
             self._claimed = bool(meta and " ".join((meta.get("content") or "").split()).lower() == _PUBLISHER
                                  and self._byline() is not None)
         return self._claimed
 
     def _byline(self):
-        return self.soup.find("div", id="authors", class_="abstract-authors")
+        return _sx.find(self.soup, "div", id="authors", class_="abstract-authors")
 
     def _generic(self):
         if not hasattr(self, "_generic_result"):

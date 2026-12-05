@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 import html
 import re
 
@@ -21,7 +22,7 @@ class MDPI(PublisherParser):
 
     def _old_template(self):
         if not hasattr(self, "_old"):
-            self._old = self.soup.find("div", class_="art-authors")
+            self._old = _sx.find(self.soup, "div", class_="art-authors")
         return self._old
 
     def authors_found(self):
@@ -93,22 +94,22 @@ class MDPI(PublisherParser):
 
     def _html_authors_affiliations(self):
         authors = []
-        for tag in self.soup.find_all(attrs=self.NEW_AUTHOR):
-            name = tag.select_one('[itemprop="name"]')
-            sup = tag.find("sup")
+        for tag in _sx.find_all(self.soup, attrs=self.NEW_AUTHOR):
+            name = _sx.select_one(tag, '[itemprop="name"]')
+            sup = _sx.find(tag, "sup")
             authors.append((name.get_text(" ", strip=True) if name else None,
                             sup.get_text("", strip=True) if sup else ""))
         affs = []
-        for tag in self.soup.select('[data-testid="article-affiliation"]'):
-            sup = tag.find("sup")
-            org = tag.select_one(".m-rich-text")
+        for tag in _sx.select(self.soup, '[data-testid="article-affiliation"]'):
+            sup = _sx.find(tag, "sup")
+            org = _sx.select_one(tag, ".m-rich-text")
             affs.append((sup.get_text("", strip=True) if sup else "", org.get_text(" ", strip=True) if org else None))
         return authors, affs
 
     def get_authors(self):
         authors = []
-        author_soup = self.soup.find("div", class_="art-authors")
-        author_soup = author_soup.findAll("span", class_="inlineblock")
+        author_soup = _sx.find(self.soup, "div", class_="art-authors")
+        author_soup = _sx.find_all(author_soup, "span", class_="inlineblock")
         for author in author_soup:
             if author.div:
                 name = author.div.text
@@ -127,18 +128,18 @@ class MDPI(PublisherParser):
         return authors
 
     def get_affiliations(self):
-        aff_soup = self.soup.find("div", class_="art-affiliations")
+        aff_soup = _sx.find(self.soup, "div", class_="art-affiliations")
 
         results = []
         if aff_soup:
-            affiliations = aff_soup.findAll("div", class_="affiliation")
+            affiliations = _sx.find_all(aff_soup, "div", class_="affiliation")
             for aff_raw in affiliations:
-                aff_id_raw = aff_raw.find("sup")
+                aff_id_raw = _sx.find(aff_raw, "sup")
                 if aff_id_raw:
                     aff_id = aff_id_raw.text
                 else:
                     aff_id = None
-                aff = aff_raw.find("div", class_="affiliation-name").text
+                aff = _sx.find(aff_raw, "div", class_="affiliation-name").text
                 if aff_id is None:
                     results.append(Affiliation(organization=aff, aff_id=aff_id))
                 elif aff_id not in self.chars_to_ignore and aff_id.isnumeric():

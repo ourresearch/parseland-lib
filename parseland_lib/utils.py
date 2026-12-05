@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 import re
 from dataclasses import asdict, is_dataclass
 
@@ -138,9 +139,9 @@ def sanitize_names(message):
 
 def check_bad_landing_page(soup):
     # s = soup.prettify()
-    if not soup.title:
+    if not _sx.child(soup, "title"):
         return True
-    elif canonical := soup.select_one('link[rel=canonical]'):
+    elif canonical := _sx.select_one(soup, 'link[rel=canonical]'):
         if 'cookieAbsent' in canonical['href']:
             return True
     return any(['Redirecting' in soup.title.text,

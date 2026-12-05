@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 import re
 
 from bs4 import NavigableString, Tag
@@ -7,6 +8,7 @@ from parseland_lib.publisher.parsers.parser import PublisherParser
 from parseland_lib.publisher.parsers.utils import squash
 
 # The old Bloomsbury Collections site (Magnolia CMS, theme "collections"): every asset is served from this path.
+_THEME_PATH = "/templating-kit/themes/collections/"
 THEME_ASSETS = re.compile(r"/templating-kit/themes/collections/")
 # "Jackie Keily and Julia Hoffbrand (eds)", "Hani A. Faris (ed)": the book's editors, not the chapter's authors
 EDITORS = re.compile(r"\((?:eds?|editors?)\.?\)", re.I)
@@ -29,9 +31,11 @@ class BloomsburyCollections(PublisherParser):
     def is_publisher_specific_parser(self):
         # Every parser's claim runs on every DOI page (#2239's 5% CPU rule): look for the theme's assets in the small
         # <head> only (the stylesheet link is there on every claimed page), and only once per instance.
+        if not hasattr(self, "_claim") and _sx.values_absent(self.soup, *[(key, _THEME_PATH) for key in ("href", "src")]):
+            self._claim = False  # (no address can hold the theme's path)
         if not hasattr(self, "_claim"):
-            scope = self.soup.head or self.soup  # a page with no <head>: the whole document, as before
-            self._claim = bool(scope.find("link", href=THEME_ASSETS) or scope.find("script", src=THEME_ASSETS))
+            scope = _sx.child(self.soup, "head") or self.soup  # a page with no <head>: the whole document, as before
+            self._claim = bool(_sx.find(scope, "link", href=THEME_ASSETS) or _sx.find(scope, "script", src=THEME_ASSETS))
         return self._claim
 
     def authors_found(self):
@@ -39,13 +43,13 @@ class BloomsburyCollections(PublisherParser):
 
     @staticmethod
     def _person(strong):
-        span = strong.select_one("span.personname")
+        span = _sx.select_one(strong, "span.personname")
         return squash(span.get_text(" ")) if span else None
 
     def _book_names(self):
         """The book byline's authors: each <br>-separated run that no role label leads and no "(eds)" follows."""
         names = []
-        for p in self.soup.select("div.book-details p.book-author"):
+        for p in _sx.select(self.soup, "div.book-details p.book-author"):
             runs = [[]]
             for child in p.children:
                 if isinstance(child, Tag) and child.name == "br":
@@ -65,9 +69,9 @@ class BloomsburyCollections(PublisherParser):
         return names
 
     def _names(self):
-        chapter = self.soup.select_one("div.book-section h3.book-author")
+        chapter = _sx.select_one(self.soup, "div.book-section h3.book-author")
         if chapter is not None:
-            found = [self._person(s) for s in chapter.find_all("strong")]
+            found = [self._person(s) for s in _sx.find_all(chapter, "strong")]
             if found := [n for n in found if n]:
                 return found
         # a chapter of an edited volume with no byline of its own credits no one (the editors edited the book)

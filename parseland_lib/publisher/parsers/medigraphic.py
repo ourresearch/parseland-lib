@@ -10,6 +10,7 @@ tags each sometimes drop accented letters ("Dez-Ulloa" / "Díez-Ulloa"), and the
 Left to other readers: affiliations (the "AFILIACIONES" list; too few works lack them to earn code by #2339's floor),
 the "REFERENCIAS" list (the works already have their references) and the "Financiamiento" lines (they say "no funding").
 """
+from parseland_lib import soup_index as _sx
 import re
 
 import unidecode
@@ -80,8 +81,8 @@ class Medigraphic(PublisherParser):
         # Every page is offered to this parser, so the claim looks at one meta tag in the small <head> only (#2239's
         # per-page CPU rule); the answer is kept, since authors_found() and the caller both ask.
         if not hasattr(self, "_claimed"):
-            head = self.soup.head
-            tag = head.find("meta", attrs={"name": "citation_publisher"}) if head is not None else None
+            head = _sx.child(self.soup, "head")
+            tag = _sx.find(head, "meta", attrs={"name": "citation_publisher"}) if head is not None else None
             self._claimed = bool(tag is not None and squash(tag.get("content") or "").lower() == "medigraphic")
         return self._claimed
 
@@ -96,7 +97,7 @@ class Medigraphic(PublisherParser):
 
     def correspondent(self):
         """The name the "CORRESPONDENCIA" section gives, without honorifics, or None."""
-        for strong in self.soup.find_all("strong"):
+        for strong in _sx.find_all(self.soup, "strong"):
             if squash(strong.get_text()).upper() != "CORRESPONDENCIA":
                 continue
             heading = strong.find_parent("p") or strong

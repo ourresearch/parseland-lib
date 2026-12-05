@@ -9,6 +9,7 @@ pages), each followed by its ``div.fultextNew`` (``div.fultext``); "References" 
 Its citation_author meta tag is broken (``content=">``) and its citation_author_institution tag empty, so before this
 parser Parseland read no byline on these pages.
 """
+from parseland_lib import soup_index as _sx
 import re
 
 from bs4 import Comment, NavigableString, Tag
@@ -71,8 +72,8 @@ class MedCrave(PublisherParser):
         # pages carry it there; a page-wide search would cost every other page a walk of its whole tree). Kept: the
         # caller, authors_found() and parse() all ask.
         if getattr(self, "_claimed", None) is None:
-            head = self.soup.head
-            meta = head.find("meta", attrs={"name": _PUBLISHER_TAG}) if head is not None else None
+            head = _sx.child(self.soup, "head")
+            meta = _sx.find(head, "meta", attrs={"name": _PUBLISHER_TAG}) if head is not None else None
             self._claimed = meta is not None and "medcrave" in (meta.get("content") or "").lower()
         return self._claimed
 
@@ -81,7 +82,7 @@ class MedCrave(PublisherParser):
 
     def _byline_tag(self):
         if not hasattr(self, "_h4"):
-            self._h4 = self.soup.select_one("h4.allauthornames")
+            self._h4 = _sx.select_one(self.soup, "h4.allauthornames")
         return self._h4
 
     # ---- byline
@@ -115,9 +116,9 @@ class MedCrave(PublisherParser):
                 close()
                 if not authors:
                     continue
-                if node.find("i", class_="fa-envelope") is not None:
+                if _sx.find(node, "i", class_="fa-envelope") is not None:
                     authors[-1]["envelope"] = True
-                elif node.find("a", href=re.compile("orcid")) is None:
+                elif _sx.find(node, "a", href=re.compile("orcid")) is None:
                     authors[-1]["keys"] += re.findall(r"\d+", node.get_text())
                 continue
             buf.append(node.get_text())
@@ -199,7 +200,7 @@ class MedCrave(PublisherParser):
     def _section(self, pattern):
         """The block after the first body heading the pattern names (a div; on older pages the reference list's <ol>
         follows its heading directly), or None."""
-        for heading in self.soup.select(_HEADINGS):
+        for heading in _sx.select(self.soup, _HEADINGS):
             if pattern.match(squash(heading.get_text()).rstrip(" :.")):
                 body = heading.find_next_sibling()
                 return body if body is not None and body.name in ("div", "ol") else None
@@ -209,7 +210,7 @@ class MedCrave(PublisherParser):
         body = self._section(pattern)
         if body is None:
             return None
-        paragraphs = [squash(p.get_text()) for p in body.find_all("p")] or [squash(body.get_text())]
+        paragraphs = [squash(p.get_text()) for p in _sx.find_all(body, "p")] or [squash(body.get_text())]
         text = "\n".join(p for p in paragraphs if p)
         return text if len(text) >= _MIN_STATEMENT else None
 
@@ -221,10 +222,10 @@ class MedCrave(PublisherParser):
         body = self._section(_REFERENCES_HEADING)
         if body is None:
             return None, False
-        lists = ([body] if body.name == "ol" else []) + body.find_all("ol")
+        lists = ([body] if body.name == "ol" else []) + _sx.find_all(body, "ol")
         if not lists:
             return None, False
-        items = body.find_all("li")
+        items = _sx.find_all(body, "li")
         refs = []
         for li in items:
             raw = squash(li.get_text())
@@ -233,7 +234,7 @@ class MedCrave(PublisherParser):
         if not refs:
             return None, False
         ids = [li.get("id") for li in items]
-        outside = squash("".join(s for s in body.find_all(string=True)
+        outside = squash("".join(s for s in _sx.find_all(body, string=True)
                                  if not isinstance(s, Comment) and s.find_parent("li") is None))
         complete = (len(lists) == 1 and (lists[0].get("start") or "1").strip() in ("", "1")
                     and (all(i is None for i in ids) or ids == [f"ref{n}" for n in range(1, len(ids) + 1)])

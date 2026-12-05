@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 from abc import ABC, abstractmethod
 
 from parseland_lib.elements import AuthorAffiliations
@@ -31,7 +32,7 @@ class RepositoryParser(ABC):
         pass
 
     def domain_in_canonical_link(self, domain):
-        canonical_link = self.soup.find("link", {"rel": "canonical"})
+        canonical_link = _sx.find(self.soup, "link", {"rel": "canonical"})
         if (
             canonical_link
             and canonical_link.get("href")
@@ -40,7 +41,7 @@ class RepositoryParser(ABC):
             return True
 
     def domain_in_meta_og_url(self, domain):
-        meta_og_url = self.soup.find("meta", property="og:url")
+        meta_og_url = _sx.find(self.soup, "meta", property="og:url")
         if (
             meta_og_url
             and meta_og_url.get("content")
@@ -50,7 +51,7 @@ class RepositoryParser(ABC):
 
     def parse_meta_tags(self):
         results = []
-        metas = self.soup.findAll("meta")
+        metas = _sx.find_all(self.soup, "meta")
 
         result = None
         for meta in metas:

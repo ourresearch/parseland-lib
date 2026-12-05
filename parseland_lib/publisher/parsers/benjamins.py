@@ -11,6 +11,7 @@ Every book item (chapter, preface, index ...) has its own page. Two kinds of byl
 
 Newer chapters show their reference list in a "References (N)" tab; the stated N is the evidence of a whole list.
 """
+from parseland_lib import soup_index as _sx
 import re
 import unicodedata
 from urllib.parse import unquote
@@ -40,7 +41,7 @@ def _text(tag):
 
 def _reference_text(item):
     # each entry ends in a Google Scholar link whose logo is an <svg> with a text <desc>
-    strings = (s for s in item.find_all(string=True)
+    strings = (s for s in _sx.find_all(item, string=True)
                if not isinstance(s, Comment) and not s.find_parent(["svg", "button"])
                and not s.find_parent("a", href=re.compile(r"scholar\.google\.")))
     return re.sub(r"\s+", " ", "".join(strings)).strip()
@@ -52,33 +53,33 @@ class Benjamins(PublisherParser):
     prefer_publisher_authors_over_generic = True
 
     def is_publisher_specific_parser(self):
-        og = self.soup.find("meta", property="og:url")
+        og = _sx.find(self.soup, "meta", property="og:url")
         return bool(og and CATALOG_URL.match(og.get("content") or ""))
 
     def authors_found(self):
         return self.is_publisher_specific_parser() and bool(
-            self._contributors() or self.soup.find("meta", attrs={"name": "citation_authors"}))
+            self._contributors() or _sx.find(self.soup, "meta", attrs={"name": "citation_authors"}))
 
     def _contributors(self):
         # direct child of the article info only: a table-of-contents page nests other chapters' contributors
         # inside its .toc-entry rows
-        return self.soup.select("div.articleinfo > div.contributors div.member")
+        return _sx.select(self.soup, "div.articleinfo > div.contributors div.member")
 
     def _contributor_authors(self):
         authors = []
         for member in self._contributors():
-            name_tag = member.select_one("span.name [itemprop=author]") or member.select_one("span.name")
+            name_tag = _sx.select_one(member, "span.name [itemprop=author]") or _sx.select_one(member, "span.name")
             if not name_tag or not (name := _text(name_tag)):
                 continue
-            affs = [a for a in (_text(t) for t in member.select("span.affiliation")) if a]
+            affs = [a for a in (_text(t) for t in _sx.select(member, "span.affiliation")) if a]
             authors.append({"name": name, "affiliations": affs, "is_corresponding": False})
         return authors
 
     def _byline(self):
         """The title box's line under the book title: the book's authors, or its "Edited by ..." line."""
-        box = self.soup.select_one("div.titlebox div.text")
-        book = box and box.select_one("a.catalog:not(.series-link)")
-        info = box and box.select_one("span.titleboxinfo")
+        box = _sx.select_one(self.soup, "div.titlebox div.text")
+        book = box and _sx.select_one(box, "a.catalog:not(.series-link)")
+        info = box and _sx.select_one(box, "span.titleboxinfo")
         if not book or not info:
             return None
         lines, line = [], []
@@ -95,7 +96,7 @@ class Benjamins(PublisherParser):
         return lines[-1] if lines else None
 
     def _meta_authors_shown_in_byline(self):
-        tag = self.soup.find("meta", attrs={"name": "citation_authors"})
+        tag = _sx.find(self.soup, "meta", attrs={"name": "citation_authors"})
         byline = self._byline()
         if not tag or not tag.get("content") or not byline or EDITORS_LINE.match(byline):
             return []
@@ -109,18 +110,18 @@ class Benjamins(PublisherParser):
         return authors
 
     def _references(self):
-        tabs = [d for d in self.soup.select("details")
-                if d.find("summary") and REFERENCES_TAB.match(d.find("summary").get_text(" ", strip=True))
-                and d.select("section.ref-list div.reference")]
+        tabs = [d for d in _sx.select(self.soup, "details")
+                if _sx.find(d, "summary") and REFERENCES_TAB.match(_sx.find(d, "summary").get_text(" ", strip=True))
+                and _sx.select(d, "section.ref-list div.reference")]
         if not tabs:
             return None, False
         tab = tabs[0]
         refs = []
-        for item in tab.select("section.ref-list div.reference"):
-            link = item.select_one("span.doi a.doilink")
+        for item in _sx.select(tab, "section.ref-list div.reference"):
+            link = _sx.select_one(item, "span.doi a.doilink")
             doi = DOI.search(unquote(link.get("href") or "")) if link else None
             refs.append({"position": len(refs) + 1, "raw": _reference_text(item), "doi": doi.group(0) if doi else None})
-        count = STATED_COUNT.match(tab.find("summary").get_text(" ", strip=True))
+        count = STATED_COUNT.match(_sx.find(tab, "summary").get_text(" ", strip=True))
         complete = (len(tabs) == 1 and bool(count) and int(count.group(1)) == len(refs)
                     and not MORE_MARKER.search(tab.get_text(" ")))
         return refs, complete

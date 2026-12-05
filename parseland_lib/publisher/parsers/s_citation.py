@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 from parseland_lib.publisher.parsers.parser import PublisherParser
 
 
@@ -8,11 +9,11 @@ class SCitation(PublisherParser):
         return self.domain_in_meta_og_url("scitation.org")
 
     def authors_found(self):
-        return bool(self.soup.select('span.contrib-author'))
+        return bool(_sx.select(self.soup, 'span.contrib-author'))
 
     def parse_authors(self):
-        author_tags = self.soup.select('span.contrib-author')
-        all_affs = [tag.text.strip() for tag in self.soup.select('li.author-affiliation')]
+        author_tags = _sx.select(self.soup, 'span.contrib-author')
+        all_affs = [tag.text.strip() for tag in _sx.select(self.soup, 'li.author-affiliation')]
         authors = []
         for author_tag in author_tags:
             name = author_tag.text.strip()

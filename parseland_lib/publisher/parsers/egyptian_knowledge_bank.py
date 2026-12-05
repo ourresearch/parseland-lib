@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 from parseland_lib.publisher.parsers.parser import PublisherParser
 from parseland_lib.publisher.parsers.utils import same_person
 
@@ -18,19 +19,19 @@ def ekb_corresponding_marks(soup):
     (oxjob #2216; #2149 EXPLORE § 1)
     """
     names, envelopes, stars = [], [], []
-    for li in soup.select("li.padding-3"):
-        link = li.select_one('a[href*="_au="]')
+    for li in _sx.select(soup, "li.padding-3"):
+        link = _sx.select_one(li, 'a[href*="_au="]')
         if link is None:
             continue
-        if li.select_one('sup a[href^="mailto:"]') is not None:
+        if _sx.select_one(li, 'sup a[href^="mailto:"]') is not None:
             envelopes.append(len(names))
-        elif li.select_one("sup i.fa-asterisk") is not None:
+        elif _sx.select_one(li, "sup i.fa-asterisk") is not None:
             stars.append(len(names))
         names.append(link.get_text(" ", strip=True))
     if not names:
-        for link in soup.select("a.citation_author"):
-            sup = link.find("sup")
-            if link.select_one('a[href^="mailto:"]') is not None:
+        for link in _sx.select(soup, "a.citation_author"):
+            sup = _sx.find(link, "sup")
+            if _sx.select_one(link, 'a[href^="mailto:"]') is not None:
                 envelopes.append(len(names))
             elif sup is not None and "*" in sup.get_text():
                 stars.append(len(names))
@@ -42,7 +43,7 @@ class EgyptianKnowledgeBank(PublisherParser):
     parser_name = "egyptian_knowledge_bank"
 
     def is_publisher_specific_parser(self):
-        for meta_citation_url in self.soup.find_all(
+        for meta_citation_url in _sx.find_all(self.soup, 
             "meta", {"name": "citation_abstract_html_url"}
         ):
             if "journals.ekb.eg" in meta_citation_url.get("content", ""):
@@ -51,7 +52,7 @@ class EgyptianKnowledgeBank(PublisherParser):
         return False
 
     def authors_found(self):
-        return self.soup.find("meta", {"name": "citation_author"})
+        return _sx.find(self.soup, "meta", {"name": "citation_author"})
 
     def parse(self):
         authors = self.parse_author_meta_tags()

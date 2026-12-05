@@ -13,6 +13,7 @@ abstract is left to parse_page's heading reader, and acknowledgments and funding
 both read these pages today.
 Not read: abstract-only pages (/abstract/...) and reference lists that are not one <ol> after their heading.
 """
+from parseland_lib import soup_index as _sx
 import re
 
 from bs4 import Comment, NavigableString, Tag
@@ -44,9 +45,9 @@ _MORE = re.compile(r"\b(?:show|load|view|see) (?:all|more)\b", re.I)
 def _publisher_tag(soup):
     """The citation_publisher tag in <head>. Every parser's claim runs on every page (#2239: under 0.5 ms a page it
     does not claim), so <head> is reached through direct children only and searched alone."""
-    html = soup.find("html", recursive=False)
+    html = _sx.find(soup, "html", recursive=False)
     head = (html or soup).find("head", recursive=False)
-    return head.find("meta", attrs={"name": "citation_publisher"}) if head is not None else None
+    return _sx.find(head, "meta", attrs={"name": "citation_publisher"}) if head is not None else None
 
 
 def _keys(marker):
@@ -120,11 +121,11 @@ class FortuneJournals(PublisherParser):
         self._front_cache = [], None
         if not self.is_publisher_specific_parser():
             return self._front_cache
-        article = self.soup.find("article", class_="fullTextBody")
+        article = _sx.find(self.soup, "article", class_="fullTextBody")
         front = article
         if article is None:  # the 2026 redesign prints the same front matter in the card's first div.ft-body
-            article = self.soup.find("article", class_="ft-card")
-            front = article.find("div", class_="ft-body") if article is not None else None
+            article = _sx.find(self.soup, "article", class_="ft-card")
+            front = _sx.find(article, "div", class_="ft-body") if article is not None else None
         if front is None:
             return self._front_cache
         byline, affs, corr = self._scan(front)
@@ -138,7 +139,7 @@ class FortuneJournals(PublisherParser):
     def _scan(container):
         """(byline <p>, affiliation <p>s, corresponding line) among the container's own blocks."""
         byline, affs, corr = None, [], None
-        for el in container.find_all(True, recursive=False):
+        for el in _sx.find_all(container, True, recursive=False):
             if "abstract-display" in (el.get("class") or []):
                 break
             if el.name != "p":
@@ -156,7 +157,7 @@ class FortuneJournals(PublisherParser):
                     break
                 continue
             if byline is None:
-                if el.find("strong") is not None:
+                if _sx.find(el, "strong") is not None:
                     byline = el
                 continue
             if corr is None:  # the affiliations stand between the byline and the corresponding line
@@ -223,13 +224,13 @@ class FortuneJournals(PublisherParser):
         # imported here: back_matter and parse import this package, so a module-level import is circular
         from parseland_lib.back_matter import _entry_doi
         from parseland_lib.parse import _entries_look_whole
-        for label in reversed(article.find_all(list(_HEADINGS) + ["strong", "p"], string=_REFERENCES)):
+        for label in reversed(_sx.find_all(article, list(_HEADINGS) + ["strong", "p"], string=_REFERENCES)):
             block = label if label.name in _HEADINGS or label.name == "p" else \
                 label.find_parent(list(_HEADINGS) + ["p"]) or label
             ol = block.find_next_sibling()
             if ol is None or ol.name != "ol":
                 continue
-            items = ol.find_all("li", recursive=False)
+            items = _sx.find_all(ol, "li", recursive=False)
             refs = []
             for li in items:
                 raw = squash(li.get_text(" "))
@@ -238,7 +239,7 @@ class FortuneJournals(PublisherParser):
                     refs.append({"position": len(refs) + 1, "raw": raw, "doi": _entry_doi(li, raw)})
             start = (ol.get("start") or "1").strip()
             complete = bool(refs) and len(refs) == len(items) and start in ("", "1") \
-                and not ol.find("ol") and not _MORE.search(ol.get_text(" ")) \
+                and not _sx.find(ol, "ol") and not _MORE.search(ol.get_text(" ")) \
                 and _entries_look_whole([r["raw"] for r in refs])
             return refs, complete
         return [], False

@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 import re
 
 from bs4 import NavigableString, Tag
@@ -20,8 +21,8 @@ class EMM(PublisherParser):
 
     def parse_affs(self):
         affs = {}
-        affs_tag = self.soup.select_one('h4 + p + p i')
-        if not affs_tag.find('sup'):
+        affs_tag = _sx.select_one(self.soup, 'h4 + p + p i')
+        if not _sx.find(affs_tag, 'sup'):
             return affs_tag.text.strip()
         current_num = None
         for elem in affs_tag.children:
@@ -40,7 +41,7 @@ class EMM(PublisherParser):
         return affs
 
     def parse_authors(self):
-        authors_tag = self.soup.select_one('h4 + p')
+        authors_tag = _sx.select_one(self.soup, 'h4 + p')
         affs = self.parse_affs()
         authors = []
         for elem in authors_tag.children:
@@ -54,8 +55,8 @@ class EMM(PublisherParser):
                                     'affiliations': [affs] if isinstance(affs, str) else [],
                                     'is_corresponding': None})
             elif isinstance(elem, Tag):
-                if elem.find('a') and 'corresponding' in \
-                    elem.find('a').attrs['alt'].lower():
+                if _sx.find(elem, 'a') and 'corresponding' in \
+                    _sx.find(elem, 'a').attrs['alt'].lower():
                     authors[-1]['is_corresponding'] = True
                 elif elem.name == 'sup' and isinstance(affs, dict):
                     for num in elem.text.strip().split(', '):
@@ -63,7 +64,7 @@ class EMM(PublisherParser):
         return authors
 
     def parse_abstract(self):
-        if abs_tag := self.soup.select_one('.artlist2 + br + p'):
+        if abs_tag := _sx.select_one(self.soup, '.artlist2 + br + p'):
             return abs_tag.text
         return None
 

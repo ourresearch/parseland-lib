@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 from parseland_lib.elements import AuthorAffiliations
 from parseland_lib.publisher.parsers.parser import PublisherParser
 
@@ -11,7 +12,7 @@ class RXIV(PublisherParser):
         )
 
     def authors_found(self):
-        return self.soup.find("div", class_="author-tooltip-0") or self.soup.find(
+        return _sx.find(self.soup, "div", class_="author-tooltip-0") or _sx.find(self.soup, 
             "meta", {"name": "citation_author"}
         )
 
@@ -27,9 +28,9 @@ class RXIV(PublisherParser):
         attempts = 0
         i = 0
         while True:
-            author = self.soup.find("div", class_=f"author-tooltip-{i}")
+            author = _sx.find(self.soup, "div", class_=f"author-tooltip-{i}")
             if author:
-                name_soup = author.find("div", class_="author-tooltip-name")
+                name_soup = _sx.find(author, "div", class_="author-tooltip-name")
                 if not name_soup:
                     i += 1
                     continue
@@ -41,12 +42,12 @@ class RXIV(PublisherParser):
 
                 # affiliations
                 affiliations = []
-                affiliations_soup = author.findAll("div", class_="author-affiliation")
+                affiliations_soup = _sx.find_all(author, "div", class_="author-affiliation")
                 for affiliation in affiliations_soup:
                     organization = affiliation.text.strip()
 
                     # replace sup text
-                    sup = affiliation.find("span", class_="nlm-sup")
+                    sup = _sx.find(affiliation, "span", class_="nlm-sup")
                     if sup:
                         organization = organization.replace(sup.text, "")
 
@@ -66,7 +67,7 @@ class RXIV(PublisherParser):
                 attempts += 1
             else:
                 break
-        abstract_tag = self.soup.select_one('div.section.abstract p')
+        abstract_tag = _sx.select_one(self.soup, 'div.section.abstract p')
         abstract = abstract_tag.text if abstract_tag else None
         return {"authors": results, "abstract": abstract}
 

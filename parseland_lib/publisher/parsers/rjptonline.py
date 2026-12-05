@@ -14,6 +14,7 @@ Claim: the abstract-page URL in ``citation_abstract_html_url`` and A&V's DOI pre
 read from <head>'s direct children only (every parser's claim runs on every DOI page: #2239, under 0.5 ms a page it
 does not claim).
 """
+from parseland_lib import soup_index as _sx
 import copy
 import re
 from urllib.parse import urlsplit
@@ -33,12 +34,12 @@ _MARKS = re.compile(r"[\d\s,*∗†‡#]*$")  # what follows a byline name: affi
 
 def _head_metas(soup):
     """citation_abstract_html_url and citation_doi from <head>'s direct children; nothing walks the whole tree."""
-    html = soup.find("html", recursive=False)
+    html = _sx.find(soup, "html", recursive=False)
     head = (html or soup).find("head", recursive=False)
     found = {}
     if head is None:
         return found
-    for tag in head.find_all("meta", recursive=False):
+    for tag in _sx.find_all(head, "meta", recursive=False):
         name = tag.get("name")
         if name in ("citation_abstract_html_url", "citation_doi") and name not in found:
             found[name] = (tag.get("content") or "").strip()
@@ -94,7 +95,7 @@ class RJPTOnline(PublisherParser):
         return self._claimed
 
     def _address(self):
-        return self.soup.find("span", id=ADDRESS_ID)
+        return _sx.find(self.soup, "span", id=ADDRESS_ID)
 
     def authors_found(self):
         return self.is_publisher_specific_parser() and self._address() is not None

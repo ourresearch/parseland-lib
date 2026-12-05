@@ -10,6 +10,7 @@ Left alone: the "Publications:" entries (unnumbered, no stated count, so never p
 automatically indexed" are works that cite the trial), and the new site's JavaScript pages (/study/NCT...), which the
 store holds as empty shells.
 """
+from parseland_lib import soup_index as _sx
 import copy
 
 from parseland_lib.publisher.parsers.parser import PublisherParser
@@ -22,20 +23,20 @@ _PARAGRAPH = " "  # a mark for <br> and block ends while the summary's text is
 def _og_url_in_head(soup):
     """The og:url meta tag among <head>'s direct children. Every parser's claim runs on every DOI page (#2239: under
     0.5 ms a page it does not claim), so nothing below <head>'s own children is searched."""
-    html = soup.find("html", recursive=False)
+    html = _sx.find(soup, "html", recursive=False)
     head = (html or soup).find("head", recursive=False)
     if head is None:
         return None
-    meta = head.find("meta", attrs={"property": "og:url"}, recursive=False)
+    meta = _sx.find(head, "meta", attrs={"property": "og:url"}, recursive=False)
     return meta.get("content") if meta is not None else None
 
 
 def _block_lines(block):
     """The summary's text, one line per paragraph (<p>, <li>, <div> or <br>), whitespace inside a line squashed."""
     block = copy.copy(block)  # the other parsers still read this soup
-    for br in block.find_all("br"):
+    for br in _sx.find_all(block, "br"):
         br.replace_with(_PARAGRAPH)
-    for tag in block.find_all(["p", "li", "div"]):
+    for tag in _sx.find_all(block, ["p", "li", "div"]):
         tag.append(_PARAGRAPH)
     lines = [squash(line) for line in block.get_text().split(_PARAGRAPH)]
     return "\n".join(line for line in lines if line) or None
@@ -54,7 +55,7 @@ class ClinicalTrialsGov(PublisherParser):
         """The div after the "Brief Summary:" label, found once."""
         if not hasattr(self, "_summary"):
             self._summary = None
-            for label in self.soup.find_all("div", class_="ct-body3"):
+            for label in _sx.find_all(self.soup, "div", class_="ct-body3"):
                 if squash(label.get_text()) == "Brief Summary:":
                     block = label.find_next_sibling("div")
                     if block is not None and "ct-body3" in (block.get("class") or []):

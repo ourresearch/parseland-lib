@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 import re
 
 from bs4 import Comment, NavigableString, Tag
@@ -106,6 +107,18 @@ class OpenEdition(PublisherParser):
         pass costs a fraction of one and stops once it has the section and the og:url tag."""
         if self._marks is None:
             section, og_tag, og_named = False, None, False
+            named = _sx.id_tags(self.soup, SECTION_IDS.__contains__) if _sx.lowercase_names(self.soup) else None
+            if named is not None:  # (the same marks, from the page's index: no tag name has an upper-case letter)
+                section = bool(named)
+                for el in _sx.find_all(self.soup, 'meta'):
+                    attrs = el.attrs
+                    if attrs.get('property') == 'og:url':
+                        og_tag = el
+                        break
+                    if any(isinstance(v, str) and 'og:url' in v for v in attrs.values()):
+                        og_named = True
+                self._marks = (section, og_tag, og_named)
+                return self._marks
             for el in self.soup.descendants:
                 if not isinstance(el, Tag):
                     continue
@@ -142,14 +155,14 @@ class OpenEdition(PublisherParser):
         if not self._page_marks()[0]:
             # no author section: the item's DC.creator tags, on OpenEdition only (oxjob #2268)
             return bool(self.is_publisher_specific_parser() and self.parse_authors())
-        if not (self.is_publisher_specific_parser() or self.soup.select_one('.section.authors')):
+        if not (self.is_publisher_specific_parser() or _sx.select_one(self.soup, '.section.authors')):
             return False
         return bool(self.parse_authors())
 
     def _creators(self):
         """The authors the page's DC.creator tags name, "Family, Given" turned round, for a page with no author section."""
         out = []
-        for meta in self.soup.find_all('meta', attrs={'name': 'DC.creator'}):
+        for meta in _sx.find_all(self.soup, 'meta', attrs={'name': 'DC.creator'}):
             family, comma, given = squash(meta.get('content')).partition(',')
             name = squash(f"{given} {family}" if comma else family)
             if re.search(r"\w", name) and name not in (a['name'] for a in out):
@@ -159,17 +172,17 @@ class OpenEdition(PublisherParser):
     def _notes(self):
         """[(name, [note elements])] for every author in the page's author section(s)."""
         out = []
-        for sec in self.soup.select('#authors'):
-            if _is_role(sec.find('h2')):
+        for sec in _sx.select(self.soup, '#authors'):
+            if _is_role(_sx.find(sec, 'h2')):
                 continue
-            divs = sec.select('div.author')
+            divs = _sx.select(sec, 'div.author')
             if divs:
                 for d in divs:
-                    nm = d.select_one('.name')
+                    nm = _sx.select_one(d, '.name')
                     if nm and not _is_role(nm):
-                        out.append((squash(nm.get_text(' ')), d.find_all('div', class_='description', recursive=False)))
+                        out.append((squash(nm.get_text(' ')), _sx.find_all(d, 'div', class_='description', recursive=False)))
                 continue
-            for h3 in sec.select('h3:not(.section)'):
+            for h3 in _sx.select(sec, 'h3:not(.section)'):
                 notes = []
                 for sib in h3.next_siblings:
                     if not isinstance(sib, Tag):
@@ -180,13 +193,13 @@ class OpenEdition(PublisherParser):
                     if any(c.startswith('description') for c in cls) or (sib.name == 'span' and 'directionltr' in cls):
                         notes.append(sib)
                 out.append((squash(h3.get_text(' ')), notes))
-        for ul in self.soup.select('#anchor-persons ul.persons'):
+        for ul in _sx.select(self.soup, '#anchor-persons ul.persons'):
             if _is_role(ul.find_previous_sibling('h1')):
                 continue
-            for li in ul.find_all('li', recursive=False):
-                nm = li.find('strong')
+            for li in _sx.find_all(ul, 'li', recursive=False):
+                nm = _sx.find(li, 'strong')
                 if nm:
-                    out.append((squash(nm.get_text(' ')), li.select('.tab__values__value__person__value')))
+                    out.append((squash(nm.get_text(' ')), _sx.select(li, '.tab__values__value__person__value')))
         return [(n, notes) for n, notes in out if n]
 
     def parse_authors(self):
@@ -216,7 +229,7 @@ class OpenEdition(PublisherParser):
         # imported here: back_matter imports this package's utils, whose package imports every parser
         from parseland_lib.back_matter import _printed_doi
         refs = []
-        for entry in self.soup.select('#bibliography p.bibliographie'):
+        for entry in _sx.select(self.soup, '#bibliography p.bibliographie'):
             raw = squash(entry.get_text())  # inline markup joins as printed: "<em>Norois</em>, n°181"
             if raw:
                 refs.append({'position': len(refs) + 1, 'raw': raw, 'doi': _printed_doi(raw)})

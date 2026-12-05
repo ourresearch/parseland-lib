@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 import re
 from functools import cached_property
 
@@ -43,17 +44,17 @@ class SilverchairBooks(PublisherParser):
 
     @cached_property
     def _chapter_top(self):
-        return self.soup.select_one("div.widget-ChapterTopInfo")
+        return _sx.select_one(self.soup, "div.widget-ChapterTopInfo")
 
     @cached_property
     def _claim(self):
         # one pass over the document for the template's widgets: this runs on every page Parseland parses
-        if self.soup.find("div", class_=["widget-ChapterTopInfo", "widget-BookToc"]) is None:
+        if _sx.find(self.soup, "div", class_=["widget-ChapterTopInfo", "widget-BookToc"]) is None:
             return False
-        if self.soup.select_one(".al-author-name") is None:
+        if _sx.select_one(self.soup, ".al-author-name") is None:
             return False
-        og = self.soup.find("meta", property="og:url") or self.soup.select_one('meta[name="og:url"]')
-        canonical = self.soup.find("link", {"rel": "canonical"})
+        og = _sx.find(self.soup, "meta", property="og:url") or _sx.select_one(self.soup, 'meta[name="og:url"]')
+        canonical = _sx.find(self.soup, "link", {"rel": "canonical"})
         urls = " ".join(filter(None, [og and og.get("content"), canonical and canonical.get("href")]))
         return not any(d in urls for d in Oxford.oxford_domains)
 
@@ -64,18 +65,18 @@ class SilverchairBooks(PublisherParser):
     def _byline(self):
         """The ``.al-authors-list`` that credits this work's authors, or None."""
         def credits(lst):
-            return lst is not None and lst.select_one(".al-author-name") is not None
+            return lst is not None and _sx.select_one(lst, ".al-author-name") is not None
 
         if self._chapter_top is not None:
-            own = [lst for lst in self._chapter_top.select(".al-authors-list:not(.editors)") if credits(lst)]
+            own = [lst for lst in _sx.select(self._chapter_top, ".al-authors-list:not(.editors)") if credits(lst)]
             if own:
                 return own[0]
-            book = self.soup.select_one(".book-info__authors")
+            book = _sx.select_one(self.soup, ".book-info__authors")
         else:
-            book = self.soup.select_one("div.widget-BookBasicInfo .book-info__authors")
+            book = _sx.select_one(self.soup, "div.widget-BookBasicInfo .book-info__authors")
         # the book's byline counts only when it credits authors: an editors-only list credits nobody for a chapter,
         # and a book page credited to editors is left to the other parsers
-        lst = book.select_one(".al-authors-list.authors") if book is not None else None
+        lst = _sx.select_one(book, ".al-authors-list.authors") if book is not None else None
         return lst if credits(lst) else None
 
     def authors_found(self):
@@ -101,9 +102,9 @@ class SilverchairBooks(PublisherParser):
         affs = []
         # GeoScienceWorld's chapters (AAPG, SEPM ...; #2338) print bare JATS <aff> elements, with <institution>,
         # <addr-line> and a <label> marker, and no div.aff: read those only when the card has no div.aff
-        nodes = card.select(".info-card-affilitation .aff") or card.select(".info-card-affilitation aff")
+        nodes = _sx.select(card, ".info-card-affilitation .aff") or _sx.select(card, ".info-card-affilitation aff")
         for aff in nodes:
-            for junk in aff.select("span.label, label, a[href*='email-protection'], a[href^='mailto:'], .__cf_email__"):
+            for junk in _sx.select(aff, "span.label, label, a[href*='email-protection'], a[href^='mailto:'], .__cf_email__"):
                 junk.decompose()
             text = re.sub(r"\s+,", ",", self._clean(aff.get_text(" ")))
             if text and text not in affs:
@@ -114,10 +115,10 @@ class SilverchairBooks(PublisherParser):
         if self._byline is None:
             return []
         authors = []
-        cards = self._byline.select(".al-author-name")
+        cards = _sx.select(self._byline, ".al-author-name")
         corresponding_cards = {id(card) for card in silverchair_corresponding_cards(cards)}
         for tag in cards:
-            name_tag = tag.select_one(".info-card-name") or tag.select_one("a.linked-name")
+            name_tag = _sx.select_one(tag, ".info-card-name") or _sx.select_one(tag, "a.linked-name")
             name = self._name(name_tag.get_text(" ", strip=True)) if name_tag is not None else ""
             if not name:
                 continue
@@ -131,10 +132,10 @@ class SilverchairBooks(PublisherParser):
     def _abstract(self):
         selector = ("div.widget-BookSectionsText section.abstract" if self._chapter_top is not None
                     else "div.widget-BookBasicInfo .book-info__abstract section.abstract")
-        section = self.soup.select_one(selector)
+        section = _sx.select_one(self.soup, selector)
         if section is None:
             return None
-        paras = [p for p in (self._clean(p.get_text(" ", strip=True)) for p in section.find_all("p")) if p]
+        paras = [p for p in (self._clean(p.get_text(" ", strip=True)) for p in _sx.find_all(section, "p")) if p]
         text = "\n".join(paras) if paras else self._clean(section.get_text(" ", strip=True))
         return re.sub(r"^abstract[:.]?\s*", "", text, flags=re.I) or None
 

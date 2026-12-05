@@ -18,6 +18,7 @@ beside every address, its own included, is a contact, not a mark).
 Constellation (UQAC's EPrints repository) and UQAC's Open Journal Systems journals share the 10.1522 prefix and keep
 their own parsers (eprints.py, the OJS readers).
 """
+from parseland_lib import soup_index as _sx
 import re
 
 from parseland_lib.publisher.parsers.parser import PublisherParser
@@ -140,18 +141,18 @@ class ClassiquesUQAC(PublisherParser):
         if not hasattr(self, "_claim"):
             # Every parser's claim runs on every DOI page (#2239): look only at the <head>'s own children, never the
             # whole document.
-            html = self.soup.find("html", recursive=False)
-            head = html.find("head", recursive=False) if html is not None else None
-            self._claim = head is not None and head.find(
+            html = _sx.find(self.soup, "html", recursive=False)
+            head = _sx.find(html, "head", recursive=False) if html is not None else None
+            self._claim = head is not None and _sx.find(head, 
                 "meta", attrs={"name": "author", "content": _MAINTAINER}, recursive=False) is not None
         return self._claim
 
     def _byline(self):
         if not hasattr(self, "_block"):
             self._block = None
-            title = self.soup.find("div", class_="titrecollection")
+            title = _sx.find(self.soup, "div", class_="titrecollection")
             block = title.find_next("center") if title is not None else None
-            if block is not None and block.find("font", attrs={"size": "5"}) is not None:
+            if block is not None and _sx.find(block, "font", attrs={"size": "5"}) is not None:
                 self._block = block
         return self._block
 

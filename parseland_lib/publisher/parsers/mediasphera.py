@@ -10,6 +10,7 @@ block; citation_abstract on pages that have one), so it stays as it was on every
 No page marks a corresponding author except one older page's note ("Автор, ответственный за переписку"), left alone.
 About half the stored DOI pages are an empty "Просмотр статьи" shell with no template mark: never claimed.
 """
+from parseland_lib import soup_index as _sx
 import re
 
 from bs4 import Comment, NavigableString
@@ -41,7 +42,7 @@ def _lines(block):
 
 
 def _doi(li):
-    for a in li.find_all("a", href=True):
+    for a in _sx.find_all(li, "a", href=True):
         if m := DOI_IN_LINK.search(a["href"]):
             return m.group(1).rstrip(".,;")
     if m := DOI_IN_TEXT.search(li.get_text(" ")):
@@ -59,8 +60,8 @@ class MediaSphera(PublisherParser):
         # then this on the same instance.
         claim = self.__dict__.get("_claim")
         if claim is None:
-            head = self.soup.head
-            icon = head.find("link", rel="icon", recursive=False) if head is not None else None
+            head = _sx.child(self.soup, "head")
+            icon = _sx.find(head, "link", rel="icon", recursive=False) if head is not None else None
             claim = self._claim = icon is not None and TEMPLATE_MARK in (icon.get("href") or "")
         return claim
 
@@ -68,7 +69,7 @@ class MediaSphera(PublisherParser):
         return self.is_publisher_specific_parser() and bool(self._items())
 
     def _items(self):
-        return self.soup.select("div.articlePage-main-block-author__list div.author__list-item")
+        return _sx.select(self.soup, "div.articlePage-main-block-author__list div.author__list-item")
 
     def parse(self):
         refs, complete = self._references()
@@ -80,14 +81,14 @@ class MediaSphera(PublisherParser):
     def _authors(self):
         authors = []
         for item in self._items():
-            name_tag = item.select_one(".author__list-item-name")
+            name_tag = _sx.select_one(item, ".author__list-item-name")
             name = _clean(name_tag.get_text(" ")) if name_tag else ""
             if not name:
                 continue
             affiliations = []
             # the first info block holds the affiliations; the one with a <ul> holds the author's ids (ORCID, SPIN)
-            for info in item.find_all("div", class_="author__list-item-info", recursive=False):
-                if info.find("ul"):
+            for info in _sx.find_all(item, "div", class_="author__list-item-info", recursive=False):
+                if _sx.find(info, "ul"):
                     continue
                 for part in _lines(info):
                     if (aff := _clean(part)) and aff not in affiliations:
@@ -96,22 +97,22 @@ class MediaSphera(PublisherParser):
         return authors
 
     def _references(self):
-        lists = [b for b in self.soup.select("div.bibliography") if b.select_one("ol > li")]
+        lists = [b for b in _sx.select(self.soup, "div.bibliography") if _sx.select_one(b, "ol > li")]
         if not lists:
             return None, False
         block = lists[0]
-        ol = block.find("ol")
+        ol = _sx.find(block, "ol")
         refs = []
-        for li in ol.find_all("li", recursive=False):
+        for li in _sx.find_all(ol, "li", recursive=False):
             if raw := _clean("".join(li.strings)):
                 refs.append({"position": len(refs) + 1, "raw": raw, "doi": _doi(li)})
         if not refs:
             return None, False
         # whole when the page shows one list, in one <ol> that starts at 1, every item with text, nothing printed in
         # the block outside the list and its title, and no "show more" marker
-        outside = "".join(_clean(el.get_text(" ")) for el in block.find_all(recursive=False)
+        outside = "".join(_clean(el.get_text(" ")) for el in _sx.find_all(block, recursive=False)
                           if el is not ol and "title" not in (el.get("class") or []))
-        complete = (len(lists) == 1 and len(block.find_all("ol")) == 1 and ol.get("start") in (None, "1")
-                    and len(refs) == len(ol.find_all("li", recursive=False)) and not outside
+        complete = (len(lists) == 1 and len(_sx.find_all(block, "ol")) == 1 and ol.get("start") in (None, "1")
+                    and len(refs) == len(_sx.find_all(ol, "li", recursive=False)) and not outside
                     and not MORE_MARKER.search(block.get_text(" ")))
         return refs, complete

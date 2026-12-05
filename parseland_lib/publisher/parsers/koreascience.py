@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 import re
 
 from bs4 import NavigableString
@@ -24,7 +25,7 @@ def _squash(text):
 
 def _texts(tag, skip=None):
     """The tag's text pieces (no comments), leaving out those inside `skip`."""
-    return [s for s in tag.find_all(string=True)
+    return [s for s in _sx.find_all(tag, string=True)
             if type(s) is NavigableString and not (skip is not None and s.find_parent(skip.name) is skip)]
 
 
@@ -51,9 +52,9 @@ class KoreaScience(PublisherParser):
         # (in its <head>, found at once) before any whole-page search.
         claim = self.__dict__.get("_ks_claim")
         if claim is None:
-            title = self.soup.title
+            title = _sx.child(self.soup, "title")
             claim = bool(title is not None and _squash(title.get_text()).endswith(_TITLE_MARK)
-                         and self.soup.find(id="article-view") is not None)
+                         and _sx.find(self.soup, id="article-view") is not None)
             self._ks_claim = claim
         return claim
 
@@ -72,21 +73,21 @@ class KoreaScience(PublisherParser):
     # ---- byline
     def _bylines(self):
         """The printed bylines in page order (English first, then Korean), each a list of (name, affiliation, person)."""
-        title = self.soup.select_one("#article-view h1.article-title")
+        title = _sx.select_one(self.soup, "#article-view h1.article-title")
         title_row = title.find_parent("div", class_="row") if title else None
         row = title_row.find_next_sibling("div", class_="row") if title_row else None
         if row is None:
             return []
         bylines = []
-        for ul in row.select("ul.list-inline.g-color-gray-dark-v2"):
-            entries = [e for li in ul.find_all("li", recursive=False) if (e := self._entry(li))[0]]
+        for ul in _sx.select(row, "ul.list-inline.g-color-gray-dark-v2"):
+            entries = [e for li in _sx.find_all(ul, "li", recursive=False) if (e := self._entry(li))[0]]
             if entries:
                 bylines.append(entries)
         return bylines
 
     @staticmethod
     def _entry(li):
-        link = li.find("a", href=_PERSON)
+        link = _sx.find(li, "a", href=_PERSON)
         rest = " ".join(_texts(li, skip=link))
         name, aff = _split_affiliation(rest)  # with a person link, the rest is only "(affiliation)"
         if link is None:
@@ -115,15 +116,15 @@ class KoreaScience(PublisherParser):
 
     # ---- references
     def _references(self):
-        box = next((h.parent for h in self.soup.select("div.article-box > h4")
+        box = next((h.parent for h in _sx.select(self.soup, "div.article-box > h4")
                     if _squash(h.get_text()) in _REF_HEADINGS), None)
         if box is None:
             return [], False
-        lists = box.find_all("ol")
+        lists = _sx.find_all(box, "ol")
         refs, numbers = [], []
-        for li in [li for ol in lists for li in ol.find_all("li", recursive=False)]:
-            link = li.select_one("a.doi-link")
-            text = li.select_one("span.ref-text") or li
+        for li in [li for ol in lists for li in _sx.find_all(ol, "li", recursive=False)]:
+            link = _sx.select_one(li, "a.doi-link")
+            text = _sx.select_one(li, "span.ref-text") or li
             raw = _squash("".join(_texts(text, skip=link)))
             if not raw:
                 continue

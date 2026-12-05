@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 import re
 
 from parseland_lib.elements import AuthorAffiliations
@@ -11,7 +12,7 @@ class SSRN(PublisherParser):
         return self.domain_in_canonical_link("papers.ssrn.com")
 
     def authors_found(self):
-        return self.soup.find("div", class_="authors")
+        return _sx.find(self.soup, "div", class_="authors")
 
     @staticmethod
     def _name_key(name):
@@ -23,7 +24,7 @@ class SSRN(PublisherParser):
 
     def _contact_author_keys(self):
         keys = set()
-        for author in self.soup.find_all("div", class_="author"):
+        for author in _sx.find_all(self.soup, "div", class_="author"):
             text = author.get_text(" ", strip=True)
             if "(contact author)" not in text.lower():
                 continue
@@ -75,8 +76,8 @@ class SSRN(PublisherParser):
     def _detail_affiliations_by_author(self):
         by_author = {}
         current_key = None
-        for author in self.soup.find_all("div", class_="author"):
-            heading = author.find("h3")
+        for author in _sx.find_all(self.soup, "div", class_="author"):
+            heading = _sx.find(author, "h3")
             if heading:
                 heading_text = re.split(
                     r"\s*\(contact author\)",
@@ -87,14 +88,14 @@ class SSRN(PublisherParser):
             if not current_key:
                 continue
 
-            block = author.find("div", class_="block-quote") or author
-            org_tag = block.find("h4")
+            block = _sx.find(author, "div", class_="block-quote") or author
+            org_tag = _sx.find(block, "h4")
             org = self._clean_detail_org(org_tag.get_text(" ", strip=True) if org_tag else "")
             if self._is_no_affiliation_placeholder(org):
                 continue
 
             address = []
-            address_tag = block.find("p")
+            address_tag = _sx.find(block, "p")
             if address_tag:
                 for part in address_tag.stripped_strings:
                     part = re.sub(r"\s+", " ", part).strip(" ,")
@@ -111,9 +112,9 @@ class SSRN(PublisherParser):
 
     def parse(self):
         results = []
-        authors = self.soup.find("div", class_="authors")
-        name_soup = authors.findAll("h2")
-        affiliation_soup = authors.findAll("p")
+        authors = _sx.find(self.soup, "div", class_="authors")
+        name_soup = _sx.find_all(authors, "h2")
+        affiliation_soup = _sx.find_all(authors, "p")
         contact_author_keys = self._contact_author_keys()
         detail_affiliations_by_author = self._detail_affiliations_by_author()
 
@@ -141,7 +142,7 @@ class SSRN(PublisherParser):
             )
         abstract_parts = [
             tag.text.strip()
-            for tag in self.soup.select("div.abstract-text p")
+            for tag in _sx.select(self.soup, "div.abstract-text p")
             if tag.text.strip()
         ]
         abstract = " ".join(abstract_parts) if abstract_parts else None

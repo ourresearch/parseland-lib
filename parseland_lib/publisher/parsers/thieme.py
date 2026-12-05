@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 import copy
 import re
 import unicodedata
@@ -20,9 +21,9 @@ def _has_thieme_mark(soup):
     a citation_publisher naming Thieme. Every parser's claim runs on every DOI page (#2239: under 0.5 ms a page it does
     not claim), so only <head>'s direct children are read; a page with no <head> has its <meta> and <link> tags
     scanned by name, never a CSS select over the whole tree."""
-    html = soup.find("html", recursive=False)
+    html = _sx.find(soup, "html", recursive=False)
     head = (html or soup).find("head", recursive=False)
-    tags = head.find_all(("meta", "link"), recursive=False) if head is not None else soup.find_all(("meta", "link"))
+    tags = _sx.find_all(head, ("meta", "link"), recursive=False) if head is not None else _sx.find_all(soup, ("meta", "link"))
     for tag in tags:
         if tag.name == "link":
             if "canonical" in (tag.get("rel") or []) and "thieme" in (tag.get("href") or ""):
@@ -39,7 +40,8 @@ def _has_thieme_mark(soup):
 def _has_byline_mark(soup):
     """An element of class "authors" or a citation_author meta tag anywhere in the page (the old CSS selects
     '.authors' and 'meta[name="citation_author"]'), in one walk that ends at the first one."""
-    for tag in soup.descendants:
+    classed = _sx.class_tags(soup, lambda name: "authors" in name)  # (the tags whose class names may hold it)
+    for tag in soup.descendants if classed is None else [*classed, *_sx.find_all(soup, "meta")]:
         attrs = getattr(tag, "attrs", None)
         if attrs and ("authors" in (attrs.get("class") or ()) or (
                 tag.name == "meta" and attrs.get("name") == "citation_author")):
@@ -67,18 +69,18 @@ class Thieme(PublisherParser):
         # 0.3 ms a page on 300 other templates' pages, was 2.2 ms).
         return bool(
             _has_byline_mark(self.soup)
-            or (self.is_publisher_specific_parser() and self.soup.find(id='abstract'))
+            or (self.is_publisher_specific_parser() and _sx.find(self.soup, id='abstract'))
         )
 
     def parse_affiliations(self):
-        aff_tags = self.soup.select('.authorsAffiliationsList li')
+        aff_tags = _sx.select(self.soup, '.authorsAffiliationsList li')
         if not aff_tags:
-            aff_tags = self.soup.select('.affiliation')
+            aff_tags = _sx.select(self.soup, '.affiliation')
         affs = []
         seen = set()
         for tag in aff_tags:
             text = tag.get_text(" ", strip=True)
-            sup_tag = tag.find('sup')
+            sup_tag = _sx.find(tag, 'sup')
             if sup_tag:
                 aff_id = sup_tag.get_text(" ", strip=True)
                 org = re.sub(rf"^{re.escape(aff_id)}\s*", "", text).strip()
@@ -100,7 +102,7 @@ class Thieme(PublisherParser):
         return affs
 
     def parse_authors(self):
-        authors_tag = self.soup.select_one('.authors')
+        authors_tag = _sx.select_one(self.soup, '.authors')
         authors = []
         if not authors_tag:
             embedded_authors = self._parse_embedded_author_spans()
@@ -126,9 +128,9 @@ class Thieme(PublisherParser):
 
     @classmethod
     def _has_visible_affiliation_refs(cls, tag):
-        if tag.select_one('a[href^="#"]'):
+        if _sx.select_one(tag, 'a[href^="#"]'):
             return True
-        return any(cls._clean_aff_id(sup.get_text(" ", strip=True)) for sup in tag.find_all("sup"))
+        return any(cls._clean_aff_id(sup.get_text(" ", strip=True)) for sup in _sx.find_all(tag, "sup"))
 
     @classmethod
     def _collect_following_aff_ids(cls, node):
@@ -163,17 +165,17 @@ class Thieme(PublisherParser):
 
     def _parse_embedded_author_spans(self):
         authors = []
-        for tag in self.soup.select("span.author"):
+        for tag in _sx.select(self.soup, "span.author"):
             affiliations = [
                 self._clean_embedded_affiliation(aff.get_text(" ", strip=True))
-                for aff in tag.select(".affiliation")
+                for aff in _sx.select(tag, ".affiliation")
             ]
             affiliations = [aff for aff in affiliations if aff]
             if not affiliations:
                 continue
 
             name_tag = copy.copy(tag)
-            for aff in name_tag.select(".affiliation"):
+            for aff in _sx.select(name_tag, ".affiliation"):
                 aff.decompose()
             name = self._clean_text(name_tag.get_text(" ", strip=True)).strip(" ,")
             name = re.sub(r"\s+\d+(?:\s+\d+)*$", "", name).strip(" ,")
@@ -261,7 +263,7 @@ class Thieme(PublisherParser):
     def _mark_corresponding_from_email_meta(self, authors):
         emails = [
             tag.get("content", "").strip()
-            for tag in self.soup.select('meta[name="citation_author_email"]')
+            for tag in _sx.select(self.soup, 'meta[name="citation_author_email"]')
             if tag.get("content", "").strip()
         ]
         if not emails:
@@ -282,7 +284,7 @@ class Thieme(PublisherParser):
     def _parse_citation_authors(self):
         names = [
             tag.get("content", "").strip()
-            for tag in self.soup.select('meta[name="citation_author"]')
+            for tag in _sx.select(self.soup, 'meta[name="citation_author"]')
             if tag.get("content", "").strip()
         ]
         if not names:
@@ -290,7 +292,7 @@ class Thieme(PublisherParser):
 
         affiliations = [
             tag.get("content", "").strip()
-            for tag in self.soup.select('meta[name="citation_author_institution"]')
+            for tag in _sx.select(self.soup, 'meta[name="citation_author_institution"]')
             if tag.get("content", "").strip()
         ]
         shared_affiliations = [aff.organization for aff in self.parse_affiliations() if aff.organization]
@@ -305,12 +307,12 @@ class Thieme(PublisherParser):
         return results
 
     def parse_abstract(self):
-        if citation_abstract := self.soup.select_one('meta[name="citation_abstract"]'):
+        if citation_abstract := _sx.select_one(self.soup, 'meta[name="citation_abstract"]'):
             text = self._clean_abstract_text(citation_abstract.get("content", ""))
             if len(text) > 50:
                 return text
 
-        if abstract := self.soup.select_one('#abstract'):
+        if abstract := _sx.select_one(self.soup, '#abstract'):
             text = abstract.get_text(" ", strip=True)
             text = self._clean_abstract_text(text)
             if len(text) > 50:
@@ -374,17 +376,17 @@ class Thieme(PublisherParser):
         # imported here: back_matter imports the parsers package, which imports this module
         from parseland_lib.back_matter import _clean_doi, _pick_doi, _printed_doi
 
-        section = self.soup.find("section", id="references")
-        lists = section.find_all("ul", class_="literaturliste") if section is not None else []
+        section = _sx.find(self.soup, "section", id="references")
+        lists = _sx.find_all(section, "ul", class_="literaturliste") if section is not None else []
         refs, numbers, placeholder = [], [], False
-        for item in (li for ul in lists for li in ul.find_all("li", recursive=False)):
-            if item.find("h3") is not None:
+        for item in (li for ul in lists for li in _sx.find_all(ul, "li", recursive=False)):
+            if _sx.find(item, "h3") is not None:
                 continue
             item = copy.copy(item)  # the other parsers still read this soup
-            links = item.find("div", class_="referenceLinks")  # the Crossref / PubMed / Google Scholar buttons
-            doi_link = links.find("a", href=_DOI_LINK) if links is not None else None
+            links = _sx.find(item, "div", class_="referenceLinks")  # the Crossref / PubMed / Google Scholar buttons
+            doi_link = _sx.find(links, "a", href=_DOI_LINK) if links is not None else None
             linked_doi = _clean_doi(unquote(doi_link["href"])) if doi_link is not None else None
-            for block in item.find_all("div", class_="referenceLinks"):
+            for block in _sx.find_all(item, "div", class_="referenceLinks"):
                 block.decompose()
             number = None
             first = next((c for c in item.children if not (isinstance(c, NavigableString) and not c.strip())

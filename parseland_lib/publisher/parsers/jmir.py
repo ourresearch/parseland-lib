@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 import re
 
 from parseland_lib.publisher.parsers.parser import PublisherParser
@@ -13,16 +14,16 @@ class JMIR(PublisherParser):
         return self.domain_in_meta_og_url('jmir.org')
 
     def authors_found(self):
-        return bool(self.soup.select('p.authors-list .authors'))
+        return bool(_sx.select(self.soup, 'p.authors-list .authors'))
 
     def corresponding_author_name(self):
-        if corr_tag := self.soup.select_one('.corresponding-author li'):
+        if corr_tag := _sx.select_one(self.soup, '.corresponding-author li'):
             return HumanName(corr_tag.text.strip())
         return None
 
     def affs_map(self):
         m = {}
-        for aff_tag in self.soup.select('.affiliation-item'):
+        for aff_tag in _sx.select(self.soup, '.affiliation-item'):
             org = aff_tag.next_sibling.text.strip()
             aff_id = aff_tag.text.strip()
             m[aff_id] = org
@@ -37,12 +38,12 @@ class JMIR(PublisherParser):
         authors = []
         corresponding_author_name = self.corresponding_author_name()
         affs = self.affs_map()
-        for author_tag in self.soup.select('p.authors-list .authors'):
-            name = author_tag.select_one('a').text.strip()
+        for author_tag in _sx.select(self.soup, 'p.authors-list .authors'):
+            name = _sx.select_one(author_tag, 'a').text.strip()
             name_parsed = HumanName(name)
             is_corresponding = names_match(name_parsed, corresponding_author_name)
             affiliations = []
-            if affs_tag := author_tag.select_one('.affiliation-link'):
+            if affs_tag := _sx.select_one(author_tag, '.affiliation-link'):
                 aff_ids = self.parse_aff_ids(affs_tag.text)
                 for aff_id in aff_ids:
                     affiliations.append(affs[aff_id])

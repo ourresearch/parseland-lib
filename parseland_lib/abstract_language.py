@@ -43,15 +43,41 @@ def _mark(word: str) -> int:
 
 def _shares(text: str):
     """(share of English function words, share of other languages' marks, word count)."""
-    marks = [_mark(w) for w in _WORD.findall(text.lower())]
-    if not marks:
+    # (_mark() counted at C level: the two word sets share no word, and every English function word is ASCII)
+    lowered = text.lower()
+    words = _WORD.findall(lowered)
+    if not words:
         return 0.0, 0.0, 0
-    return marks.count(1) / len(marks), marks.count(-1) / len(marks), len(marks)
+    english = sum(map(_EN.__contains__, words))
+    if lowered.isascii():
+        other = sum(map(_OTHER.__contains__, words))
+    else:
+        other = len([w for w in words if w in _OTHER or not w.isascii()])
+    return english / len(words), other / len(words), len(words)
+
+
+# the characters _foreign_script() is true of
+_FOREIGN_CHAR = re.compile("[\u0400-\u052f\u0590-\u0eff\u1100-\u11ff\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af"
+                           "\uf900-\ufaff\ufb50-\ufdff\ufe70-\ufeff]")
+# every letter (str.isalpha) matches, and so do a few numeric characters that are no letters ("²", "½"), none of
+# them ASCII
+_LETTERISH = re.compile(r"[^\W\d_]")
+_NON_ASCII = re.compile(r"[^\x00-\x7f]")
+_NOT_LETTERISH = re.compile(r"[\W\d_]")  # every character _LETTERISH doesn't match
 
 
 def foreign_share(text: str) -> float:
-    letters = [c for c in text if c.isalpha()]
-    return sum(map(_foreign_script, letters)) / len(letters) if letters else 0.0
+    if text.isascii():
+        return 0.0  # (no letter of those scripts; 0.0 also when it has no letter)
+    letterish = _NOT_LETTERISH.sub("", text)  # (the characters _LETTERISH matches, in one string)
+    letters = len(letterish)
+    if not letterish.isascii():
+        for c in _NON_ASCII.findall(letterish):
+            if not c.isalpha():
+                letters -= 1
+    if not letters:
+        return 0.0
+    return sum(1 for c in _FOREIGN_CHAR.findall(letterish) if c.isalpha()) / letters
 
 
 def is_english(text, min_words=20) -> bool:
@@ -115,6 +141,8 @@ def _script_split(text: str):
     """[other script][English] or [English][other script]: the English part, else None."""
     if text.isascii():
         return None
+    if len(_FOREIGN_CHAR.findall(text)) < 60:
+        return None  # (fewer than 60 tagged -1 below)
     tags = [(-1 if _foreign_script(c) else 1 if c.isascii() and c.isalpha() else 0) for c in text]
     if tags.count(-1) < 60:
         return None

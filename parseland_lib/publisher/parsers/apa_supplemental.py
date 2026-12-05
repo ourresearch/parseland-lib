@@ -4,6 +4,7 @@ The page has no meta tags: the byline is one <span class="author">, names joined
 followed by an ORCID icon link. ~22K supplementary-materials works had no authors because no parser read it. The page
 shows no abstract, affiliation, correspondence mark, acknowledgments, funding statement or reference list.
 """
+from parseland_lib import soup_index as _sx
 import re
 
 from parseland_lib.publisher.parsers.parser import PublisherParser
@@ -28,17 +29,17 @@ class APASupplementalMaterial(PublisherParser):
     def is_publisher_specific_parser(self):
         # APA's header logo plus the note every supp.apa.org page carries ("This content was submitted by the author
         # as supplemental material for an article published in APA's PsycARTICLES" / "APA PsycArticles")
-        if not self.soup.find("img", alt="APA's header logo"):
+        if not _sx.find(self.soup, "img", alt="APA's header logo"):
             return False
         return any("submitted by the author as supplemental" in " ".join(d.get_text().split())
-                   for d in self.soup.find_all(class_="disclaimer"))
+                   for d in _sx.find_all(self.soup, class_="disclaimer"))
 
     def authors_found(self):
         return self.is_publisher_specific_parser() and bool(self._byline())
 
     def _byline(self):
         # ORCID links hold only an icon <img>, so they add no text
-        span = self.soup.find("span", class_="author")
+        span = _sx.find(self.soup, "span", class_="author")
         return " ".join(span.get_text().split()) if span else ""
 
     def parse(self):

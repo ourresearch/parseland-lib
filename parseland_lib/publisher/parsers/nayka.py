@@ -14,6 +14,7 @@ asks for where a page shows several languages); the other only when there is no 
 "Відомості про авторів" panel) are left to a later round: in the 76-page sample only 3 works that lack them (about 700
 works in all) had such a page, under the swarm's floor of 1,000 works per field.
 """
+from parseland_lib import soup_index as _sx
 import copy
 import re
 from urllib.parse import urlsplit
@@ -35,7 +36,7 @@ _LINE_BREAK = " "
 def _entries(paragraph):
     """The paragraph's lines, one per <br>, whitespace squashed, empty lines dropped."""
     paragraph = copy.copy(paragraph)  # never edit the page: the other readers still read this soup
-    for br in paragraph.find_all("br"):
+    for br in _sx.find_all(paragraph, "br"):
         br.replace_with(_LINE_BREAK)
     return [line for line in (squash(part) for part in paragraph.get_text().split(_LINE_BREAK)) if line]
 
@@ -50,8 +51,8 @@ class Nayka(PublisherParser):
 
     def _claim(self):
         # One tag in the small <head>: other publishers' pages cost one head scan, never a whole-page walk.
-        head = self.soup.head
-        tag = head.find("meta", attrs={"name": "citation_abstract_html_url"}) if head is not None else None
+        head = _sx.child(self.soup, "head")
+        tag = _sx.find(head, "meta", attrs={"name": "citation_abstract_html_url"}) if head is not None else None
         address = (tag.get("content") or "").strip() if tag is not None else ""
         if not _OWN_ADDRESS.search(address):
             return False
@@ -82,9 +83,9 @@ class Nayka(PublisherParser):
     def _lists(self):
         """{heading: [entry lines]} for the article's reference lists: a "bold m_top10" heading paragraph followed by
         a "rezume" paragraph."""
-        scope = self.soup.find("article") or self.soup
+        scope = _sx.find(self.soup, "article") or self.soup
         lists = {}
-        for heading in scope.find_all("p", class_="m_top10"):
+        for heading in _sx.find_all(scope, "p", class_="m_top10"):
             title = squash(heading.get_text())
             if title != _ENGLISH_HEADING and title not in _OTHER_HEADINGS:
                 continue

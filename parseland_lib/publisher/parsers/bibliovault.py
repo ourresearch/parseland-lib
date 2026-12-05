@@ -12,6 +12,7 @@ are review quotes ("...—William Cronon, Yale Review", on older records) are le
 No authors are read: the byline is the book's, and every sampled book's work already has its authors. The record shows
 no affiliations (only the author biography), no corresponding author, acknowledgments, funding or reference list.
 """
+from parseland_lib import soup_index as _sx
 import copy
 import re
 
@@ -29,31 +30,31 @@ class BiblioVault(PublisherParser):
 
     def is_publisher_specific_parser(self):
         # cheap on other sites' pages: one look in <head> for BiblioVault's unAPI server link
-        head = self.soup.head
+        head = _sx.child(self.soup, "head")
         if head is None:
             return False
-        link = head.find("link", attrs={"rel": "unapi-server"})
+        link = _sx.find(head, "link", attrs={"rel": "unapi-server"})
         return bool(link and "bibliovault.org" in (link.get("href") or ""))
 
     def _lists_chapter_dois(self):
-        toc = self.soup.find("div", id="toc")
-        if toc is not None and (toc.find(class_="expand_more") or "DOI:" in toc.get_text()):
+        toc = _sx.find(self.soup, "div", id="toc")
+        if toc is not None and (_sx.find(toc, class_="expand_more") or "DOI:" in toc.get_text()):
             return True
         # any DOI line besides the book's own in the record block
-        return len(self.soup.find_all(string=re.compile(r"\bDOI:"))) > 1
+        return len(_sx.find_all(self.soup, string=re.compile(r"\bDOI:"))) > 1
 
     def _description(self):
-        box = self.soup.find("div", id="mkcopy")
+        box = _sx.find(self.soup, "div", id="mkcopy")
         if box is None:
             return None
-        heading = box.find("h3")
+        heading = _sx.find(box, "h3")
         if heading is None or _clean(heading.get_text()).upper() != "ABOUT THIS BOOK":
             return None
         box = copy.copy(box)  # never change the shared soup: other readers use it after this parser
-        box.find("h3").decompose()
-        for br in box.find_all("br"):
+        _sx.find(box, "h3").decompose()
+        for br in _sx.find_all(box, "br"):
             br.replace_with("\n")
-        for block in box.find_all(["p", "div"]):
+        for block in _sx.find_all(box, ["p", "div"]):
             block.insert_before("\n\n")
             block.insert_after("\n\n")
         paragraphs = [_clean(p) for p in re.split(r"\n\s*\n", box.get_text())]

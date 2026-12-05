@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 import json
 import re
 
@@ -35,7 +36,7 @@ class Qeios(PublisherParser):
         if head is None:
             return False
         return any(self._BASE_URL.match((meta.get("content") or "").strip())
-                   for meta in head.find_all("meta", attrs={"name": "app-base-url"}, recursive=False))
+                   for meta in _sx.find_all(head, "meta", attrs={"name": "app-base-url"}, recursive=False))
 
     def _head(self):
         for top in self.soup.contents:
@@ -62,9 +63,9 @@ class Qeios(PublisherParser):
         return result
 
     def _publication(self):
-        for script in self.soup.find_all("script"):
+        for script in _sx.find_all(self.soup, "script"):
             text = script.string or ""
-            at = text.find(self._PUBLICATION)
+            at = _sx.find(text, self._PUBLICATION)
             if at < 0:
                 continue
             try:

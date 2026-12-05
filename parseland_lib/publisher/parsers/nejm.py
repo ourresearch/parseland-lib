@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 import copy
 import re
 
@@ -17,15 +18,15 @@ class NewEnglandJournalOfMedicine(PublisherParser):
         return self.domain_in_meta_og_url('nejm.org')
 
     def authors_found(self):
-        return bool(self.soup.select('ul.m-article-header__authors'))
+        return bool(_sx.select(self.soup, 'ul.m-article-header__authors'))
 
     def parse_abstract(self):
         return '\n'.join(
-            [tag.text for tag in self.soup.select('section#article_body p')])
+            [tag.text for tag in _sx.select(self.soup, 'section#article_body p')])
 
     def parse_affs(self):
         affs = []
-        aff_tags = self.soup.select('#author_affiliations div[id*=A]')
+        aff_tags = _sx.select(self.soup, '#author_affiliations div[id*=A]')
         for tag in aff_tags:
             affs.append(
                 Affiliation(organization=strip_prefix(r'^(\W)',
@@ -34,15 +35,15 @@ class NewEnglandJournalOfMedicine(PublisherParser):
         return affs
 
     def parse_author_affiliations(self):
-        authors_tags = self.soup.select('ul.m-article-header__authors li')
+        authors_tags = _sx.select(self.soup, 'ul.m-article-header__authors li')
         authors = []
         for tag in authors_tags:
             _tag = copy.copy(tag)
-            if sups := _tag.find_all('sup'):
+            if sups := _sx.find_all(_tag, 'sup'):
                 for sup in sups:
                     sup.decompose()
             aff_ids = []
-            for sup in tag.find_all('sup'):
+            for sup in _sx.find_all(tag, 'sup'):
                 aff_ids.append(sup.a.get('href').strip('#'))
             author = Author(name=_tag.text.strip(),
                             aff_ids=aff_ids,
@@ -52,9 +53,9 @@ class NewEnglandJournalOfMedicine(PublisherParser):
         return self.merge_authors_affiliations(authors, affs)
 
     def _parse_unformatted_affs_text(self):
-        if affs_tag := self.soup.select_one('#author_affiliations p'):
+        if affs_tag := _sx.select_one(self.soup, '#author_affiliations p'):
             if re.search(r"The authors' affiliations [a-z ]+ the Appendix", affs_tag.text):
-                possible_affs_tags = self.soup.select(
+                possible_affs_tags = _sx.select(self.soup, 
                     'section[id*=article_appendix] p')
                 for tag in possible_affs_tags:
                     if tag.text.startswith(
@@ -68,7 +69,7 @@ class NewEnglandJournalOfMedicine(PublisherParser):
 
     def parse(self):
         affs_labeled = bool(
-            self.soup.select('ul.m-article-header__authors li sup a[href*=A]'))
+            _sx.select(self.soup, 'ul.m-article-header__authors li sup a[href*=A]'))
         if affs_labeled:
             authors = self.parse_author_affiliations()
         else:

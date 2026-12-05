@@ -8,6 +8,7 @@ each after its <a name="aff001"> anchor; the note is <p class="correspondingAuth
 107,000 works had no affiliations and 64,000 no corresponding author (17 Nov 2026 sample of 80 pages).
 The site's newer template (indianjournals.com/article/..., Next.js) is not this one and is left to the generic parser.
 """
+from parseland_lib import soup_index as _sx
 import re
 
 from bs4 import NavigableString, Tag
@@ -91,15 +92,15 @@ class IndianJournals(PublisherParser):
         # Every parser's claim runs on every DOI page (#2239: under 0.5 ms a page it does not claim): the template's
         # assets in <head>, reached through direct children only; nothing walks the whole tree until this passes.
         if getattr(self, "_claimed", None) is None:
-            html = self.soup.find("html", recursive=False)
+            html = _sx.find(self.soup, "html", recursive=False)
             head = (html or self.soup).find("head", recursive=False)
             self._claimed = head is not None and any(
-                _ASSET in (tag.get("href") or tag.get("src") or "") for tag in head.find_all(("link", "script")))
+                _ASSET in (tag.get("href") or tag.get("src") or "") for tag in _sx.find_all(head, ("link", "script")))
         return self._claimed
 
     def _byline(self):
         if getattr(self, "_names", False) is False:
-            self._names = self.soup.find("p", class_="authorNames") if self.is_publisher_specific_parser() else None
+            self._names = _sx.find(self.soup, "p", class_="authorNames") if self.is_publisher_specific_parser() else None
         return self._names
 
     def authors_found(self):

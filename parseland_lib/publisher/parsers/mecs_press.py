@@ -11,6 +11,7 @@ Affiliations are left out on purpose (#2339 sizing): every sampled work on this 
 fall under the swarm's 1,000-works floor. The site's older template (no citation_publisher_title, a comma-separated
 byline, no marks) is not claimed: the generic parser already reads all it shows but its reference list.
 """
+from parseland_lib import soup_index as _sx
 import copy
 import re
 
@@ -26,11 +27,11 @@ def _publisher_meta(soup):
     """The citation_publisher_title tag says MECS Press: the cheap first test of the claim. Every parser's claim runs on
     every page (#2239: under 0.5 ms a page it does not claim), so the tag is looked for among <head>'s direct children
     only and nothing walks the whole tree until this passes."""
-    html = soup.find("html", recursive=False)
+    html = _sx.find(soup, "html", recursive=False)
     head = (html or soup).find("head", recursive=False)
     if head is None:
         return False
-    tag = head.find("meta", attrs={"name": "citation_publisher_title"}, recursive=False)
+    tag = _sx.find(head, "meta", attrs={"name": "citation_publisher_title"}, recursive=False)
     return tag is not None and squash(tag.get("content")) == _PUBLISHER
 
 
@@ -43,7 +44,7 @@ class MECSPress(PublisherParser):
         return _publisher_meta(self.soup)
 
     def _article(self):
-        return self.soup.select_one("div.fe-paper-detail")
+        return _sx.select_one(self.soup, "div.fe-paper-detail")
 
     def authors_found(self):
         return self.is_publisher_specific_parser() and bool(self.parse_authors())
@@ -52,18 +53,18 @@ class MECSPress(PublisherParser):
         article = self._article()
         if article is None:
             return []
-        company = article.select_one("div.fe-paper-author__company")
+        company = _sx.select_one(article, "div.fe-paper-author__company")
         # a star is a corresponding-author mark only where the page explains it (label-v1)
         explained = company is not None and "corresponding author" in company.get_text().lower()
         authors = []
-        for item in article.select("p.fe-paper__item-author > span.fe-paper__item-author-item"):
-            sup = item.find("sup")
-            link = item.find("a")
+        for item in _sx.select(article, "p.fe-paper__item-author > span.fe-paper__item-author-item"):
+            sup = _sx.find(item, "sup")
+            link = _sx.find(item, "a")
             if link is not None:
                 name = squash(link.get_text())
             else:
                 item = copy.copy(item)
-                if (s := item.find("sup")) is not None:
+                if (s := _sx.find(item, "sup")) is not None:
                     s.decompose()
                 name = squash(item.get_text())
             name = cleanup_raw_name(name)
@@ -74,10 +75,10 @@ class MECSPress(PublisherParser):
         return authors
 
     def parse_abstract(self):
-        block = self.soup.select_one("div.fe-paper-detail__item-abstract")
+        block = _sx.select_one(self.soup, "div.fe-paper-detail__item-abstract")
         if block is None:
             return None
-        paragraphs = [squash(p.get_text()) for p in block.find_all("p") if p.find("p") is None]
+        paragraphs = [squash(p.get_text()) for p in _sx.find_all(block, "p") if _sx.find(p, "p") is None]
         return "\n".join(p for p in paragraphs if p) or None
 
     def parse_references(self):
@@ -85,15 +86,15 @@ class MECSPress(PublisherParser):
         number and the numbers run 1..n."""
         # imported here: back_matter imports the parsers package, which imports this module
         from parseland_lib.back_matter import _printed_doi
-        block = self.soup.select_one("div.fe-paper-detail__reference")
+        block = _sx.select_one(self.soup, "div.fe-paper-detail__reference")
         if block is None:
             return None, False
         block = copy.copy(block)
-        if (heading := block.find("h5")) is not None:
+        if (heading := _sx.find(block, "h5")) is not None:
             heading.decompose()
-        for br in block.find_all("br"):
+        for br in _sx.find_all(block, "br"):
             br.replace_with(_LINE_BREAK)
-        paragraphs = [p for p in block.find_all("p") if p.find("p") is None] or [block]
+        paragraphs = [p for p in _sx.find_all(block, "p") if _sx.find(p, "p") is None] or [block]
         lines = [squash(line) for p in paragraphs for line in p.get_text().split(_LINE_BREAK)]
         entries, numbers, whole = [], [], True
         for line in lines:

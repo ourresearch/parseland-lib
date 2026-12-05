@@ -5,6 +5,7 @@ contract: each key from the parser that won the page, else from here, else nothi
 Every reader takes the page's soup before the parsers run (some parsers change it) and returns only the keys it
 found: {"references": [...], "references_complete": bool, "acknowledgments": str, "funding_statement": str}.
 """
+from parseland_lib import soup_index as _sx
 import copy
 import html
 import re
@@ -12,9 +13,9 @@ import unicodedata
 from itertools import islice
 from urllib.parse import unquote
 
-from bs4 import Comment
+from bs4 import Comment, NavigableString
 
-from parseland_lib.publisher.parsers.utils import raw_has, squash
+from parseland_lib.publisher.parsers.utils import raw_has, raw_has_any, squash
 
 _DOI = re.compile(r"\b(10\.\d{4,9}/\S+)")
 # Where a DOI read from a text or a link stops (#2239): markup printed into the text ("...115117</li"), an encoded line
@@ -100,7 +101,7 @@ _UNCUT_REST = re.compile(r"-|\d$")
 
 def _paragraphs(block):
     """A section body's text, one line per paragraph (or the whole block when it has no <p>)."""
-    paragraphs = [squash(p.get_text()) for p in block.find_all("p")] or [squash(block.get_text())]
+    paragraphs = [squash(p.get_text()) for p in _sx.find_all(block, "p")] or [squash(block.get_text())]
     return "\n".join(p for p in paragraphs if p) or None
 
 
@@ -140,8 +141,8 @@ def _springer_entry_doi(item, text, raw):
     cited year's), the link is the authors'. Not when the link is the button's DOI with marks lost ("...28703:tobtem>"
     for "...28<703:TOBTEM>"), or one runs on from the other (a cut button, a link with "pmid" glued on): _pick_doi
     decides those."""
-    link = text.find("a", href=_DOI_LINK)
-    button = item.find("a", attrs={"data-doi": True})
+    link = _sx.find(text, "a", href=_DOI_LINK)
+    button = _sx.find(item, "a", attrs={"data-doi": True})
     on_button = _clean_doi(button["data-doi"]) if button is not None else None
     if button is None:  # older pages: the "Article" button is a doi.org link in the entry's link row ("10.1037%2Fh0070013")
         for row in item.select("p.c-article-references__links"):
@@ -164,11 +165,13 @@ _SUB_HEADINGS = ["h3", "h4", "h5"]
 _BOLD = ["b", "strong"]
 
 
-def _bold_label(tag):
+def _bold_label(tag, bold_holders=None):
     """The label a paragraph prints in bold and nothing else ("<p><b>Sources of support</b></p>"), else None: older
     BMC pages head the sub-sections of "Acknowledgments" this way (#2239). A bold sentence is text, and so is a
-    label with its text run in after it."""
-    if tag.name != "p" or (bold := tag.find(_BOLD)) is None:
+    label with its text run in after it. bold_holders: the ids of every tag that has a <b> or <strong> in it, when
+    the caller knows them."""
+    if tag.name != "p" or (bold_holders is not None and id(tag) not in bold_holders) or (
+            bold := _sx.find(tag, _BOLD)) is None:
         return None
     label = squash(tag.get_text())
     if not label or len(label) > 60 or label.count(" ") > 5 or label[-1] in ".!?":
@@ -180,15 +183,15 @@ def _section_parts(content):
     """(the section's own text, {key: text of a sub-section headed "Funding" or "Acknowledgements"}) (#2239). BMC and
     Adis pages print "Funding", "Author contributions", "Availability of data" ... as sub-headings inside the
     "Acknowledgements" section: the section's own text ends at the first of them."""
-    children = content.find_all(True, recursive=False)
+    children = _sx.find_all(content, True, recursive=False)
     labels = [_bold_label(child) for child in children]
-    if content.find(_SUB_HEADINGS) is None and not any(labels):
+    if _sx.find(content, _SUB_HEADINGS) is None and not any(labels):
         return _paragraphs(content), {}
     own, parts, key = [], {}, "own"
     for child, label in zip(children, labels):
         if child.name in _SUB_HEADINGS or label:
             key = _key_for(child.get_text())  # None: a sub-section that is neither (its text is dropped)
-        elif child.find(_SUB_HEADINGS) is not None:
+        elif _sx.find(child, _SUB_HEADINGS) is not None:
             key = None  # a sub-heading wrapped in a block: whatever it heads is not the text read so far
         elif key and (text := _paragraphs(child)):
             (own if key == "own" else parts.setdefault(key, [])).append(text)
@@ -244,9 +247,9 @@ def springer_nature_back_matter(soup, lp_content=None):
         if lp_content is not None and all(_LIST_NUMBER.match((c or "").strip()) for c in counters) \
                 and raw_has(lp_content, f"[{len(items) + 1}]"):
             found["references_complete"] = False
-    for section in soup.select("section[data-title]"):
+    for section in _sx.select(soup, "section[data-title]"):
         key = _key_for(section["data-title"])
-        content = section.select_one("div.c-article-section__content")
+        content = _sx.select_one(section, "div.c-article-section__content")
         if key is None or content is None:
             continue
         own, parts = _section_parts(content)
@@ -300,7 +303,7 @@ def _entry_doi(entry, text):
     if linked is None:
         return _pick_doi(_printed_doi(text), _labelled_crossref_doi(entry), _scholar_query_doi(entry))
     if linked and "?" in linked:  # a hyphen Wiley's hidden data-doi lost: the entry's doi.org link has it (#2239 round 8)
-        link = entry.find("a", href=_DOI_LINK)
+        link = _sx.find(entry, "a", href=_DOI_LINK)
         return _pick_doi(linked, _clean_doi(unquote(link["href"])) if link is not None else None, _printed_doi(text))
     return _pick_doi(linked, _printed_doi(text))
 
@@ -334,10 +337,10 @@ def _linked_doi(entry):
     """The cited work's DOI from the entry's own DOI data (data-doi, Wiley's hidden DOI span, T&F's getFTR target), a
     link parameter naming it (refDoi=, doiOfLink=, a Crossref linkout's key=) or a doi.org link.
     Never a link's bare doi= parameter: linkouts and Google Scholar wrappers put the CITING article's DOI there."""
-    for tag in entry.select("[data-doi], span.data-doi, ul.getFTR[data-target]"):
+    for tag in _sx.select(entry, "[data-doi], span.data-doi, ul.getFTR[data-target]"):
         if doi := _clean_doi(tag.get("data-doi") or tag.get("data-target") or tag.get_text()):
             return doi
-    for link in entry.find_all("a", href=True):
+    for link in _sx.find_all(entry, "a", href=True):
         href = unquote(link["href"])
         if match := _REF_DOI_PARAM.search(href):
             return match.group(1).rstrip(".,;")
@@ -377,6 +380,58 @@ def _linkout_key_doi(entry):
 
 
 def _entry_text(entry, extra=None, spaced=None):
+    """The entry's printed text without its link buttons and labels (and the `extra` ones), a space after each block
+    part (and after each `spaced` tag)."""
+    text = _entry_text_read(entry) if extra is None and spaced is None else None
+    if text is None:
+        text = _entry_text_of_copy(entry, extra, spaced)
+    return re.sub(r"([(\[]) ", r"\1", re.sub(r" ([,.;:)\]])", r"\1", squash(text)))
+
+
+_BLOCK_NAMES = frozenset(_BLOCKS)
+
+
+def _entry_text_read(entry):
+    """What get_text() reads from a copy of the entry once the _LITERATUM_NOT_TEXT tags are gone from it and each
+    _BLOCKS tag in it has a " " appended, read from the entry as it is (the tags matched in the copy are the copies of
+    those matched in it: one compound each, no relation to anything above the entry). None when a tag in it has a
+    prefix (its name matches otherwise), or it nests too deep for a plain walk."""
+    types = entry.interesting_string_types
+    if isinstance(types, type):
+        wanted = lambda string: type(string) is types
+    elif types is None:
+        wanted = lambda string: True
+    else:
+        wanted = lambda string: type(string) in types
+    space = wanted(NavigableString(" "))
+    gone = {id(tag) for tag in _sx.select(entry, _LITERATUM_NOT_TEXT)}
+    parts = []
+    append = parts.append
+    stack = [iter(entry.contents)]
+    blocks = [None]  # the block tag whose " " closes each open level (None: no block)
+    while stack:
+        for node in stack[-1]:
+            if isinstance(node, NavigableString):
+                if wanted(node):
+                    append(node)
+                continue
+            if node.prefix:
+                return None
+            if id(node) in gone:
+                continue
+            if len(stack) > 400:
+                return None
+            stack.append(iter(node.contents))
+            blocks.append(node.name in _BLOCK_NAMES)
+            break
+        else:
+            stack.pop()
+            if blocks.pop() and space:
+                append(" ")
+    return "".join(parts)
+
+
+def _entry_text_of_copy(entry, extra=None, spaced=None):
     entry = copy.copy(entry)  # the parsers still read this soup
     for tag in entry.select(_LITERATUM_NOT_TEXT + (", " + extra if extra else "")):
         tag.decompose()
@@ -384,8 +439,7 @@ def _entry_text(entry, extra=None, spaced=None):
         tag.append(" ")
     for block in entry.find_all(_BLOCKS):  # a space between block parts (the core template: author, title, journal
         block.append(" ")                 # in separate <div>s); inline markup joins as printed ("79-94", "(2016)")
-    text = squash(entry.get_text())
-    return re.sub(r"([(\[]) ", r"\1", re.sub(r" ([,.;:)\]])", r"\1", text))
+    return entry.get_text()
 
 
 _DOUBLED_DOI = re.compile(r"(10\.\d{4,9}/\S+)\.\1$")
@@ -394,7 +448,7 @@ _DOUBLED_DOI = re.compile(r"(10\.\d{4,9}/\S+)\.\1$")
 def plain_citation_tags(soup):
     """citation_reference tags that hold each reference's printed text (Elsevier-hosted Literatum journals), not
     Highwire's key=value form ("citation_title=...; citation_author=..."): one entry per tag, in page order."""
-    texts = [squash(m.get("content")) for m in soup.find_all("meta", attrs={"name": "citation_reference"})]
+    texts = [squash(m.get("content")) for m in _sx.find_all(soup, "meta", attrs={"name": "citation_reference"})]
     if not texts or any(not t or "citation_" in t for t in texts):
         return {}
     # PubFactory escapes the tag's text twice ("006&lt;0963:ADICVS&gt;2.0.CO;2") and appends the entry's DOI to it
@@ -411,7 +465,7 @@ def plain_citation_tags(soup):
 
 def _references_on_another_page(soup):
     """True when a link named "References" leads to another page, not to a section of this one."""
-    for a in soup.find_all("a", href=True):
+    for a in _sx.find_all(soup, "a", href=True):
         href = a["href"].strip().lower()
         if href and not href.startswith(("#", "javascript")) and (
                 squash(a.get_text()).lower() == "references" or squash(a.get("title")).lower() == "references"):
@@ -429,10 +483,10 @@ def _compound_entries(entry):
     ...; b) A. K. Jena ..."), each followed by its own link block with its DOI: one entry per reference, in order
     (#2239). None when the entry is one reference, or an unlettered run of citations ("O. Kratky, Naturwiss. 42, 237
     (1955); Angew. Chem. 72, 467 (1960)": the later ones name no author, and stay one entry)."""
-    if len(entry.select("div.extra-links")) < 2:
+    if len(_sx.select(entry, "div.extra-links")) < 2:
         return None
     entry, dois = copy.copy(entry), []  # a copy: the parsers still read this soup
-    for block in entry.select("div.extra-links"):
+    for block in _sx.select(entry, "div.extra-links"):
         dois.append(_linked_doi(block))
         block.replace_with(_PART_END)
     texts = [squash(t) for t in _entry_text(entry).split(_PART_END)]
@@ -446,13 +500,13 @@ def _compound_entries(entry):
 
 def literatum_back_matter(soup, lp_content):
     for marker, selector in _LITERATUM_ENTRIES:
-        if raw_has(lp_content, marker) and (entries := soup.select(selector)):
+        if raw_has(lp_content, marker) and (entries := _sx.select(soup, selector)):
             break
     else:
         return plain_citation_tags(soup) if raw_has(lp_content, "citation_reference") else {}
     refs, labels, whole = [], [], True
     for entry in entries:
-        label = entry.select_one(".label, .bullet")
+        label = _sx.select_one(entry, ".label, .bullet")
         labels.append(label.get_text(strip=True) if label else None)
         parts = _compound_entries(entry) if marker == "article-section__references" else None
         if marker in ("references__item", "ref__wrapper"):
@@ -532,11 +586,11 @@ def _has_broken_entry(texts):
 
 
 def _lines(value):
-    items = value.find_all("li") or value.find_all("p")
+    items = _sx.find_all(value, "li") or _sx.find_all(value, "p")
     if items:
         return [squash(item.get_text()) for item in items]
     value = copy.copy(value)
-    for br in value.find_all("br"):
+    for br in _sx.find_all(value, "br"):
         br.replace_with(_LINE_BREAK)
     return [squash(line) for line in value.get_text().split(_LINE_BREAK)]
 
@@ -800,6 +854,8 @@ def without_coi(text):
 # Any template: a section headed "Acknowledgments" or "Funding" (ScienceDirect's server-rendered body, Atypon's
 # div.ack, PLOS, MDPI ...). The heading's own section: the paragraphs after it, up to the next heading.
 _HEADINGS = {"h1", "h2", "h3", "h4", "h5", "h6"}
+_HEADING_LIST = ["h1", "h2", "h3", "h4", "h5", "h6"]
+_LABEL_TAGS = ["div", "p", "span", "li"]
 _HEADED_WORDS = ("cknowledg", "CKNOWLEDG", "unding", "UNDING", "inancial", "INANCIAL", "rant support", "RANT SUPPORT")
 _CHROME_TAGS = {"nav", "footer"}  # not <aside>: Springer Nature leaves an ad <aside> open around the whole body
 _CHROME_TOKENS = ("nav", "menu", "toc", "outline", "sidebar", "footer", "breadcrumb")
@@ -842,32 +898,32 @@ def funder_list(entries, listed=False):
 def _list_items(block):
     """The item texts of a block that is a list (<ul>/<ol>, or a block holding only one), else None."""
     lists = [block] if block.name in ("ul", "ol") else (
-        block.find_all(["ul", "ol"], recursive=False) if block.find("p") is None else [])
+        _sx.find_all(block, ["ul", "ol"], recursive=False) if _sx.find(block, "p") is None else [])
     if not lists or squash(block.get_text()) != squash(" ".join(squash(l.get_text()) for l in lists)):
         return None
-    return [squash(li.get_text(" ")) for l in lists for li in l.find_all("li", recursive=False)]
+    return [squash(li.get_text(" ")) for l in lists for li in _sx.find_all(l, "li", recursive=False)]
 
 
 def _block_text(block):
     """A block's paragraphs: its <p>s, or its own text when it has none (ScienceDirect, Atypon and MDPI print
     paragraphs as <div>s). Copy-link buttons and financial-disclosure notes are not acknowledgment text."""
-    if block.name in ("script", "style", "button", "form") or block.find("button") or block.get("data-type") == \
+    if block.name in ("script", "style", "button", "form") or _sx.find(block, "button") or block.get("data-type") == \
             "financial-disclosure" or any("copy" in c for c in block.get("class") or []):
         return []
     # A funder widget is metadata, not a statement (#2239): a table of funders and grant numbers after the text (Pure
     # portals), a label/value list of awards (Zenodo, ORA: "Funding agency for: ... Grant: ...").
-    if block.name in ("table", "dl") or (block.find(["dt", "dd"]) is not None and block.find("p") is None):
+    if block.name in ("table", "dl") or (_sx.find(block, ["dt", "dd"]) is not None and _sx.find(block, "p") is None):
         return []
     # Atypon's pop-up of a cited reference, hidden inside the text beside its "[24]" (Elsevier's society journals,
     # Cell Press): the reference is not part of the sentence that cites it (#2239).
-    if block.find(class_="dropBlock__holder") is not None:
+    if _sx.find(block, class_="dropBlock__holder") is not None:
         block = copy.copy(block)  # the parsers still read this soup
-        for pop_up in block.find_all(class_="dropBlock__holder"):
+        for pop_up in _sx.find_all(block, class_="dropBlock__holder"):
             pop_up.decompose()
-    paragraphs = [] if block.name == "p" else block.find_all("p")
+    paragraphs = [] if block.name == "p" else _sx.find_all(block, "p")
     texts = [squash(p.get_text()) for p in paragraphs] or [squash(block.get_text())]
     # a list of links (a funder widget: "+ Simons Foundation More from this funder") is not a statement
-    link_chars = sum(len(squash(a.get_text())) for a in block.find_all("a"))
+    link_chars = sum(len(squash(a.get_text())) for a in _sx.find_all(block, "a"))
     return [] if link_chars > 0.5 * sum(len(t) for t in texts) else texts
 
 
@@ -898,7 +954,7 @@ _OTHER_SECTION = re.compile(
 
 def _other_section_labels(block):
     """The texts of the block's paragraphs that are a bold label alone naming another section."""
-    paragraphs = [block] if block.name == "p" else block.find_all("p")
+    paragraphs = [block] if block.name == "p" else _sx.find_all(block, "p")
     return {label for p in paragraphs if (label := _bold_label(p)) and _OTHER_SECTION.match(label)}
 
 
@@ -1010,11 +1066,11 @@ _NONE_STATED = re.compile(r"^(?:nil|none)\.?$", re.I)
 
 
 def headed_back_matter(soup, lp_content):
-    if not any(raw_has(lp_content, word) for word in _HEADED_WORDS):
+    if not raw_has_any(lp_content, _HEADED_WORDS):
         return {}
     found = {}
     # a name-set scan of the tree: find_all() with a list of names is ~15x slower on large pages
-    for heading in [tag for tag in soup.descendants if tag.name in _HEADINGS]:
+    for heading in _sx.find_all(soup, _HEADING_LIST):  # (the tags named so, in document order)
         key = _key_for(heading.get_text())
         if key is None or key in found or _in_navigation(heading):
             continue
@@ -1045,8 +1101,8 @@ def _scielo_reference_list(soup):
     """(entries, sure): the article's reference list among the page's ref-list blocks (footnotes and table notes use
     the same markup): the one in a section named for references, else the longest, unsure when two real lists compete
     or when a reference is printed outside it."""
-    blocks = [items for block in soup.select("div.ref-list") if (items := block.select("ul.refList > li"))]
-    named = [block.select("ul.refList > li") for block in soup.select("div.articleSection[data-anchor] div.ref-list")
+    blocks = [items for block in _sx.select(soup, "div.ref-list") if (items := _sx.select(block, "ul.refList > li"))]
+    named = [_sx.select(block, "ul.refList > li") for block in _sx.select(soup, "div.articleSection[data-anchor] div.ref-list")
              if _REFERENCES_ANCHOR.search(block.find_parent("div", class_="articleSection")["data-anchor"])]
     if named and named[0]:
         return named[0], True
@@ -1116,11 +1172,11 @@ def _scielo_references(soup, lp_content):
         items, sure = found
         for item in items:
             item = copy.copy(item)  # the parsers still read this soup
-            number = item.find("sup", class_="xref")
+            number = _sx.find(item, "sup", class_="xref")
             labels.append(number.extract().get_text(strip=True) if number else None)
             texts.append(squash(item.get_text(" ")))
     elif raw_has(lp_content, "<!-- ref -->"):
-        for marker in soup.find_all(string=lambda s: isinstance(s, Comment) and s.strip() == "ref"):
+        for marker in _sx.find_all(soup, string=lambda s: isinstance(s, Comment) and s.strip() == "ref"):
             entry = marker.find_next_sibling()
             text = _LINKS_BUTTON.sub("", squash(entry.get_text(" "))) if entry is not None else ""
             number = _LEADING_NUMBER.match(text)
@@ -1286,15 +1342,26 @@ def _labelled_paragraphs(tags):
     return out
 
 
-def _label_headed(tags):
+def _bold_holders(soup):
+    """The ids of the tags of the document now that have a <b> or <strong> among their descendants."""
+    holders = set()
+    for bold in _sx.find_all(soup, _BOLD):
+        parent = bold.parent
+        while parent is not None and id(parent) not in holders:
+            holders.add(id(parent))
+            parent = parent.parent
+    return holders
+
+
+def _label_headed(tags, bold_holders=None):
     """A funding section headed by a label that is not a heading tag (Silverchair's <div class="title">Funding</div>,
     AHA's <p><strong>Sources of Funding</strong></p>): the blocks after it, up to the next heading or label, at most
     three."""
     out = []
     for label in tags:
         if label.name == "p":
-            text = _bold_label(label)
-        elif _title_label(label) and label.find(True) is None:
+            text = _bold_label(label, bold_holders)
+        elif _title_label(label) and _sx.find(label, True) is None:
             text = squash(label.get_text())
         else:
             continue
@@ -1302,7 +1369,7 @@ def _label_headed(tags):
             continue
         paragraphs = []
         for sibling in label.find_next_siblings(limit=3):
-            if sibling.name in _HEADINGS or _bold_label(sibling) or _title_label(sibling):
+            if sibling.name in _HEADINGS or _bold_label(sibling, bold_holders) or _title_label(sibling):
                 break
             paragraphs += _block_text(sibling)
         if (statement := "\n".join(t for t in paragraphs if t)) and not funder_list(paragraphs):
@@ -1318,15 +1385,14 @@ def funding_notes(soup, lp_content):
     uses each key only where no other reader found one, and a funding note only when the acknowledgments don't hold
     it."""
     texts, thanks, thanked_funding = [], [], []
-    if any(raw_has(lp_content, w) for w in _LABEL_WORDS):
+    if raw_has_any(lp_content, _LABEL_WORDS):
         # one name-set scan of the tree for both readers (find_all() with a list of names is ~15x slower)
-        tags = [t for t in soup.descendants if t.name in ("div", "p", "span", "li")]
-        texts = _label_headed(tags) or _labelled_paragraphs(tags)
-    if not texts and any(raw_has(lp_content, w) for w in _NOTE_WORDS) and any(
-            raw_has(lp_content, m) for m in _NOTE_MARKUP):
+        tags = list(_sx.find_all(soup, _LABEL_TAGS))  # (the tags named so, in document order)
+        texts = _label_headed(tags, _bold_holders(soup)) or _labelled_paragraphs(tags)
+    if not texts and raw_has_any(lp_content, _NOTE_WORDS) and raw_has_any(lp_content, _NOTE_MARKUP, ("note",)):
         seen = set()  # ids: a Tag hashes by its serialized markup, which re-serializes the page per ancestor
         # the selectors name article notes, so no navigation check: HighWire nests its footnotes in a "toc" pane
-        for block in soup.select(_NOTE_BLOCKS):
+        for block in _sx.select(soup, _NOTE_BLOCKS):
             if any(id(parent) in seen for parent in block.parents):
                 continue
             seen.add(id(block))

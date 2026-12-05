@@ -6,6 +6,7 @@ home page), so no tag reader finds the record's authors or full text. The record
 "Ficha" (`#panel_ficha_dc`, a <dl> of "Autor/Productor:", "Relación:", "Formato:" ... rows) and the harvested
 metadata as displayed XML (`#panel_xoai` and others), where a DSpace source lists its files.
 """
+from parseland_lib import soup_index as _sx
 import re
 
 _NO_NAME = re.compile(r"^(?:sem|sin|no)\s+informa", re.I)  # "sem informação": the source had no name
@@ -23,14 +24,14 @@ _OJS_GALLEY = re.compile(r"/index\.php/[^?#]+/article/view/[^/?#]+/\d+/?$")
 
 
 def is_digibib_record(soup):
-    return soup.select_one("#panel_ficha_dc dl") is not None
+    return _sx.select_one(soup, "#panel_ficha_dc dl") is not None
 
 
 def _ficha(soup):
     """The record panel's rows: label ("Autor/Productor") -> its <dd> tags, in page order."""
     rows, label = {}, None
-    dl = soup.select_one("#panel_ficha_dc dl")
-    for tag in dl.find_all(["dt", "dd"]) if dl is not None else []:
+    dl = _sx.select_one(soup, "#panel_ficha_dc dl")
+    for tag in _sx.find_all(dl, ["dt", "dd"]) if dl is not None else []:
         if tag.name == "dt":
             label = tag.get_text(" ", strip=True).rstrip(": ").strip()
             rows.setdefault(label, [])
@@ -63,7 +64,7 @@ def digibib_pdf(soup):
     """The record's PDF: the source repository's ORIGINAL bitstream whose format is application/pdf (DSpace sources,
     in the harvested xoai metadata), else the record's OJS galley link when the record gives its format as
     application/pdf. None otherwise."""
-    for element in soup.select("#panel_xoai li.xml_element"):
+    for element in _sx.select(soup, "#panel_xoai li.xml_element"):
         if _element_name(element) != "bitstream" or _bundle_name(element) != "ORIGINAL":
             continue
         fields = _fields(element)
@@ -71,7 +72,7 @@ def digibib_pdf(soup):
             return fields["url"]
     rows = _ficha(soup)
     if any(dd.get_text(strip=True).lower() == "application/pdf" for dd in rows.get("Formato", [])):
-        galleys = {link["href"] for dd in rows.get("Relación", []) for link in dd.find_all("a", href=True)
+        galleys = {link["href"] for dd in rows.get("Relación", []) for link in _sx.find_all(dd, "a", href=True)
                    if _OJS_GALLEY.search(link["href"])}
         if len(galleys) == 1:  # two galleys (a PDF and an HTML one) do not say which is the PDF
             return galleys.pop()
@@ -79,18 +80,18 @@ def digibib_pdf(soup):
 
 
 def _element_name(li):
-    head = li.find("p", recursive=False)
-    value = head.select_one(".attribute_value") if head is not None else None
+    head = _sx.find(li, "p", recursive=False)
+    value = _sx.select_one(head, ".attribute_value") if head is not None else None
     return value.get_text(strip=True) if value is not None else None
 
 
 def _fields(li):
     """The <field name="..."> values directly inside a displayed XML element."""
     out = {}
-    body = li.find("ol", recursive=False)
-    for child in body.find_all("li", recursive=False) if body is not None else []:
-        name, text = _element_name(child), child.select_one(".xml_text")
-        if name and text is not None and child.find("ol", recursive=False) is None:
+    body = _sx.find(li, "ol", recursive=False)
+    for child in _sx.find_all(body, "li", recursive=False) if body is not None else []:
+        name, text = _element_name(child), _sx.select_one(child, ".xml_text")
+        if name and text is not None and _sx.find(child, "ol", recursive=False) is None:
             out.setdefault(name, text.get_text(strip=True))
     return out
 

@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 import json
 import re
 import unicodedata
@@ -25,7 +26,78 @@ def cross_ref_footnotes(author):
 
 def raw_has(content, marker):
     """Cheap raw-bytes check before a whole-tree search (content may be bytes or str)."""
+    kind = type(content)
+    if (kind is bytes or kind is str) and type(marker) is str:
+        # (each answer kept for the page read last; a marker that holds a cover word is not in a page without it)
+        if _RAW_SEEN[0] is not content:
+            _RAW_SEEN[:] = [content, {}]
+        seen = _RAW_SEEN[1]
+        found = seen.get(marker)
+        if found is None:
+            cover = _RAW_COVER_OF.get(marker, False)
+            if cover is False:
+                cover = _RAW_COVER_OF[marker] = next((c for c in _RAW_COVERS if c in marker and c != marker), None)
+            if cover is not None and not raw_has(content, cover):
+                found = False
+            else:
+                found = (marker.encode() if kind is bytes else marker) in content
+            seen[marker] = found
+        return found
     return (marker.encode() if isinstance(content, (bytes, bytearray)) else marker) in content
+
+
+_RAW_SEEN = [None, {}]  # [content, {marker: whether it is in content}]: the page raw_has() read last
+_RAW_COVERS = ("c-article-", "scielo", "al-author-", "orrespond")  # words several markers hold
+_RAW_COVER_OF = {}  # marker -> the cover word it holds, or None
+
+
+_LOWERED = []  # [content, content.lower(), {cover: in it}]: the raw page raw_has_any() read last (bytes or str)
+_ANY_PLANS = {}  # (markers, covers) -> [(cover, markers)] in str and bytes forms, or None
+
+
+def _any_plan(markers, covers):
+    key = (markers, covers)
+    if key not in _ANY_PLANS:
+        groups = {}
+        plan = groups
+        for marker in markers:
+            lowered = marker.lower()
+            if not marker.isascii() or not lowered:
+                plan = None
+                break
+            cover = next((cover for cover in covers if cover in lowered), lowered)
+            groups.setdefault(cover, []).append(marker)
+        if plan is not None:
+            plan = ([(cover, tuple(group)) for cover, group in groups.items()],
+                    [(cover.encode(), tuple(m.encode() for m in group)) for cover, group in groups.items()])
+        _ANY_PLANS[key] = plan
+    return _ANY_PLANS[key]
+
+
+def raw_has_any(content, markers, covers=()):
+    """any(raw_has(content, marker) for marker in markers), for ASCII markers. A marker in the page is one lower-cased
+    in the page lower-cased (an ASCII letter lower-cases to one letter, whatever is around it), and so is any part
+    of it: each `covers` word (lower-case) stands for the markers that hold it, any other marker for itself, and only
+    the markers of a word in the lower-cased page are looked for."""
+    kind = type(content)
+    plan = _any_plan(markers, covers) if kind is bytes or kind is str else None
+    if plan is None:
+        return any(raw_has(content, marker) for marker in markers)
+    if _LOWERED and _LOWERED[0] is content:
+        lowered, covered = _LOWERED[1], _LOWERED[2]
+    else:
+        lowered = content.lower()
+        covered = {}  # cover -> whether the lower-cased page holds it
+        _LOWERED[:] = [content, lowered, covered]
+    for (cover, group), (cover_form, _) in zip(plan[0], plan[1] if kind is bytes else plan[0]):
+        held = covered.get(cover)
+        if held is None:
+            held = covered[cover] = cover_form in lowered
+        if held:
+            for marker in group:
+                if raw_has(content, marker):
+                    return True
+    return False
 
 
 def strip_prefix(prefix, string, flags=0):
@@ -66,6 +138,11 @@ def cleanup_raw_name(raw_name):
 
 def is_h_tag(tag):
     return re.match('^h[1-6]$', tag.name)
+
+
+def is_h_name(name):
+    """is_h_tag() of a tag of that name."""
+    return re.match('^h[1-6]$', name)
 
 
 def remove_parents(tags):
@@ -128,7 +205,7 @@ class NuxtPayload:
 
     @classmethod
     def from_soup(cls, soup):
-        tag = soup.find("script", id="__NUXT_DATA__")
+        tag = _sx.find(soup, "script", id="__NUXT_DATA__")
         if tag is None or not tag.string:
             return None
         try:
@@ -237,7 +314,7 @@ def name_position(name, text):
             ok = any(len(g) >= 3 and re.search(r"\b" + re.escape(g) + r"\b", window) for g in givens)
             pos = m.start()
             if ok:  # start at the given name when it comes first
-                first = folded.find(givens[0])
+                first = _sx.find(folded, givens[0])
                 if 0 <= first < pos:
                     pos = first
             elif givens:  # given names as initials, either side: "N R T damasceno", "levy carvalho gomes", "damasceno N"

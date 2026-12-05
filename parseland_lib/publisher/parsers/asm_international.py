@@ -1,7 +1,8 @@
+from parseland_lib import soup_index as _sx
 import re
 
 from parseland_lib.publisher.parsers.parser import PublisherParser
-from parseland_lib.publisher.parsers.utils import is_h_tag
+from parseland_lib.publisher.parsers.utils import is_h_name, is_h_tag
 
 # A standard reprinted in a symposium volume prints the standard's own preamble where a paper prints its abstract
 # ("This Standard of the American Society for Testing and Materials is issued under the fixed designation D 1159; ...").
@@ -20,11 +21,11 @@ class ASMInternational(PublisherParser):
         # claim is the og:url tag looked for in <head> alone, reached through direct children; nothing walks the
         # whole page before it passes. The answer is kept: authors_found(), parse() and the caller all ask (#2330).
         if self._claimed is None:
-            html = self.soup.find("html", recursive=False)
+            html = _sx.find(self.soup, "html", recursive=False)
             head = (html or self.soup).find("head", recursive=False)
             meta = None
             if head is not None:
-                meta = head.find("meta", property="og:url") or head.find("meta", attrs={"name": "og:url"})
+                meta = _sx.find(head, "meta", property="og:url") or _sx.find(head, "meta", attrs={"name": "og:url"})
             url = (meta.get("content") or "") if meta is not None else ""
             self._claimed = "astm.org" in url or "asme.org" in url
         return self._claimed
@@ -32,10 +33,10 @@ class ASMInternational(PublisherParser):
     def authors_found(self):
         # The claim first: the searches below read every tag of the page (oxjob #2330).
         return bool(self.is_publisher_specific_parser() and (
-            self._author_heading() or self.soup.select('.al-author-name')))
+            self._author_heading() or _sx.select(self.soup, '.al-author-name')))
 
     def _author_heading(self):
-        return self.soup.find(lambda tag: is_h_tag(tag) and 'Author Information' in tag.text)
+        return _sx.find_where(self.soup, is_h_name, lambda tag: 'Author Information' in tag.text, lambda tag: is_h_tag(tag) and 'Author Information' in tag.text)
 
     def parse_authors(self, author_heading=None):
         author_heading = author_heading or self._author_heading()
@@ -53,9 +54,9 @@ class ASMInternational(PublisherParser):
         return authors
 
     def parse_abstract(self):
-        if abs_heading := self.soup.find(lambda tag: is_h_tag(tag) and 'Abstract' in tag.text):
+        if abs_heading := _sx.find_where(self.soup, is_h_name, lambda tag: 'Abstract' in tag.text, lambda tag: is_h_tag(tag) and 'Abstract' in tag.text):
             abs_tag = abs_heading.find_next_sibling('div')
-            return abs_tag.find('p').text
+            return _sx.find(abs_tag, 'p').text
         return None
 
     @staticmethod
@@ -66,16 +67,16 @@ class ASMInternational(PublisherParser):
         classes = (block.get('class') or []) if block is not None else []
         if 'astm-type-body--lead' not in classes or 'border-top' not in classes:
             return None
-        paragraphs = [' '.join(p.get_text().split()) for p in block.find_all('p')] or [' '.join(block.get_text().split())]
+        paragraphs = [' '.join(p.get_text().split()) for p in _sx.find_all(block, 'p')] or [' '.join(block.get_text().split())]
         text = '\n'.join(p for p in paragraphs if p)
         if not text or _STANDARD_PREAMBLE.search(text):
             return None
         return text
 
     def get_asme_corresponding_author(self):
-        for author_tag in self.soup.select('.al-author-name'):
+        for author_tag in _sx.select(self.soup, '.al-author-name'):
             if 'Corresponding author' in author_tag.text:
-                return author_tag.find('a').text.strip()
+                return _sx.find(author_tag, 'a').text.strip()
         return None
 
     def parse(self):

@@ -12,6 +12,7 @@ the page's own markup says:
 - the funding statement: the text under the label "Projekat" (the work's funding projects), one line per project.
 - the reference list: the table's rows, in page order, each with the DOI its text prints.
 """
+from parseland_lib import soup_index as _sx
 import copy
 import re
 
@@ -31,31 +32,31 @@ class SCIndeks(PublisherParser):
 
     def is_publisher_specific_parser(self):
         # one meta tag in the head: cheap on the pages of every other site (#2239's claim-cost rule)
-        head = self.soup.head
+        head = _sx.child(self.soup, "head")
         if head is None:
             return False
-        tag = head.find("meta", attrs={"property": "og:image"})
+        tag = _sx.find(head, "meta", attrs={"property": "og:image"})
         return bool(tag and _OG_IMAGE.match(tag.get("content") or ""))
 
     def authors_found(self):
-        return self.is_publisher_specific_parser() and self.soup.find("div", class_="cl_aut") is not None
+        return self.is_publisher_specific_parser() and _sx.find(self.soup, "div", class_="cl_aut") is not None
 
     # ---- affiliations ----
 
     def _affiliation_lines(self):
         """[(letter or None, [affiliation, ...])] for each line of div.cl_afil, the e-mail line left out."""
-        block = self.soup.find("div", class_="cl_afil")
+        block = _sx.find(self.soup, "div", class_="cl_afil")
         if block is None:
             return []
         block = copy.copy(block)  # never edit the page
-        for tag in block.select("span.boldGrey, span.cl_indent, div.cl_other_cr, a[href^='mailto:'], "
+        for tag in _sx.select(block, "span.boldGrey, span.cl_indent, div.cl_other_cr, a[href^='mailto:'], "
                                 "a[href*='email-protection'], span.__cf_email__"):
             tag.decompose()
-        for br in block.find_all("br"):
+        for br in _sx.find_all(block, "br"):
             br.replace_with(_LINE)
-        for div in block.find_all("div", class_="cl_afil_mrg"):
+        for div in _sx.find_all(block, "div", class_="cl_afil_mrg"):
             div.insert_after(_LINE)
-        for sup in block.find_all("sup"):
+        for sup in _sx.find_all(block, "sup"):
             sup.replace_with(_MARK + sup.get_text(strip=True) + _MARK)
         lines = []
         for line in block.get_text().split(_LINE):
@@ -70,9 +71,9 @@ class SCIndeks(PublisherParser):
 
     def _byline_letters(self):
         """The superscript letters after each byline name, in byline order."""
-        byline = self.soup.find("div", class_="cl_aut")
+        byline = _sx.find(self.soup, "div", class_="cl_aut")
         letters = []
-        for tag in byline.find_all(["a", "sup"]):
+        for tag in _sx.find_all(byline, ["a", "sup"]):
             if tag.name == "a" and "artaun=" in (tag.get("href") or ""):
                 letters.append([])
             elif tag.name == "sup" and letters:
@@ -93,18 +94,18 @@ class SCIndeks(PublisherParser):
     # ---- funding and references ----
 
     def _funding_statement(self):
-        byline = self.soup.find("div", class_="cl_aut")
+        byline = _sx.find(self.soup, "div", class_="cl_aut")
         cell = byline.find_parent("td") if byline else None
-        for label in cell.select("span.boldGrey") if cell else []:
+        for label in _sx.select(cell, "span.boldGrey") if cell else []:
             if label.get_text(strip=True).lower() not in _FUNDING_LABELS:
                 continue
             value = label.parent.find_next_sibling("div") if label.parent.name == "div" else None
             if value is None:  # <span class="cl_indent"><span class="boldGrey">Projekat</span>: text</span>
                 value = copy.copy(label.parent)
-                value.find("span", class_="boldGrey").decompose()
+                _sx.find(value, "span", class_="boldGrey").decompose()
             else:
                 value = copy.copy(value)
-            for br in value.find_all("br"):
+            for br in _sx.find_all(value, "br"):
                 br.replace_with(_LINE)
             text = "\n".join(p for p in (squash(x) for x in value.get_text().split(_LINE)) if p)
             text = re.sub(r"^:\s*", "", text)
@@ -114,8 +115,8 @@ class SCIndeks(PublisherParser):
     def _references(self):
         # imported here: back_matter imports the parsers package, which imports this module
         from parseland_lib.back_matter import _printed_doi, _without_list_numbers
-        table = self.soup.find(id="ctl00_cph1_Details1_ReferencesCont")
-        cells = table.select("td.cl_ref1, td.cl_ref2") if table is not None else []
+        table = _sx.find(self.soup, id="ctl00_cph1_Details1_ReferencesCont")
+        cells = _sx.select(table, "td.cl_ref1, td.cl_ref2") if table is not None else []
         texts = [t for t in (squash(c.get_text(" ")) for c in cells) if t]
         if not texts:
             return None, False

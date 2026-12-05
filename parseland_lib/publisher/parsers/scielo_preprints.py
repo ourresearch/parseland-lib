@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 import re
 
 from parseland_lib.elements import AuthorAffiliations
@@ -8,7 +9,7 @@ class ScieloPreprints(PublisherParser):
     parser_name = "SciELO preprints"
 
     def is_publisher_specific_parser(self):
-        stylesheets = self.soup.find_all("link", {"rel": "stylesheet"})
+        stylesheets = _sx.find_all(self.soup, "link", {"rel": "stylesheet"})
 
         if any(
             "preprints.scielo.org/" in stylesheet.get("href")
@@ -19,13 +20,13 @@ class ScieloPreprints(PublisherParser):
         return False
 
     def authors_found(self):
-        return self.soup.find("ul", {"class": "authors"})
+        return _sx.find(self.soup, "ul", {"class": "authors"})
 
     def parse(self):
         authors = []
-        authors_list = self.soup.find("ul", {"class": "authors"})
-        for author_li in authors_list.find_all("li"):
-            name_span = author_li.find("span", {"class": "name"})
+        authors_list = _sx.find(self.soup, "ul", {"class": "authors"})
+        for author_li in _sx.find_all(authors_list, "li"):
+            name_span = _sx.find(author_li, "span", {"class": "name"})
             if name_span and name_span.text and name_span.text.strip():
                 affiliation_spans = name_span.find_next_siblings(
                     "span", {"class": "affiliation"}

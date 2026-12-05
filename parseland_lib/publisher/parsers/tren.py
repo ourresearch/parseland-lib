@@ -5,6 +5,7 @@ read School, Author ("FAMILY, Given", then degree and year links), Pages and TRE
 tags, so the generic parser reads nothing. The School row is the degree-granting school, which label-v1 takes as the
 sole author's affiliation. There is no abstract, correspondence mark or back matter on these pages.
 """
+from parseland_lib import soup_index as _sx
 import re
 from functools import cached_property
 
@@ -43,22 +44,22 @@ class TREN(PublisherParser):
     def _in_head(self):
         """Every record page's <head> says og:site_name "TREN.com". The <head> is taken as a direct child of <html>,
         so other sites' pages cost a look at <head>, never a walk of the whole tree."""
-        root = self.soup.html
-        head = root.find("head", recursive=False) if root is not None else None
-        return head is not None and head.find("meta", attrs={"property": "og:site_name", "content": _SITE_NAME}) is not None
+        root = _sx.child(self.soup, "html")
+        head = _sx.find(root, "head", recursive=False) if root is not None else None
+        return head is not None and _sx.find(head, "meta", attrs={"property": "og:site_name", "content": _SITE_NAME}) is not None
 
     @cached_property
     def _record(self):
         """{label: value cell} of the page's one record, or None when the page shows no record or several (a results
         list): exactly one 'TREN Id:' row and one 'Author:' row."""
         found = {}
-        for font in self.soup.find_all("font", attrs={"size": "1"}):
+        for font in _sx.find_all(self.soup, "font", attrs={"size": "1"}):
             label = _clean(font.get_text())
             if label not in ("School:", "Author:", "TREN Id:"):
                 continue
             cell = font.find_parent("td")
             row = cell.find_parent("tr") if cell else None
-            cells = row.find_all("td", recursive=False) if row else []
+            cells = _sx.find_all(row, "td", recursive=False) if row else []
             if len(cells) >= 2:
                 found.setdefault(label, []).append(cells[-1])
         one = len(found.get("TREN Id:", [])) == 1 and len(found.get("Author:", [])) == 1
@@ -74,7 +75,7 @@ class TREN(PublisherParser):
             return []
         school = _clean(rows["School:"].get_text()) if "School:" in rows else ""
         authors = []
-        for link in cell.find_all("a", href=_AUTHOR_HREF):
+        for link in _sx.find_all(cell, "a", href=_AUTHOR_HREF):
             name = _given_family(link.get_text())
             if name:
                 authors.append({"name": name, "affiliations": [school] if school else [], "is_corresponding": False})

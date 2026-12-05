@@ -7,6 +7,7 @@ value="n"). The Abstract tab (div#profile) holds the abstract on every page, inc
 no "Abstract :" paragraph in the Authors tab. Pages show no affiliations, corresponding-author marks,
 acknowledgments or funding statements.
 """
+from parseland_lib import soup_index as _sx
 import re
 from urllib.parse import unquote
 
@@ -32,11 +33,11 @@ class IJISRT(PublisherParser):
     prefer_publisher_authors_over_generic = True
 
     def _pane(self):
-        return self.soup.find("div", id="authors")
+        return _sx.find(self.soup, "div", id="authors")
 
     def is_publisher_specific_parser(self):
         pane = self._pane()
-        return bool(pane and pane.find("a", href=DOI_LINK))
+        return bool(pane and _sx.find(pane, "a", href=DOI_LINK))
 
     def authors_found(self):
         return self.is_publisher_specific_parser() and self._labelled("Authors") is not None
@@ -60,7 +61,7 @@ class IJISRT(PublisherParser):
         return authors
 
     def parse_abstract(self):
-        pane = self.soup.find("div", id="profile")
+        pane = _sx.find(self.soup, "div", id="profile")
         abstract = _text(pane, " ") if pane else ""
         return abstract or None
 
@@ -76,7 +77,7 @@ class IJISRT(PublisherParser):
         for ol in lists:
             start = ol.get("start", "")
             number = int(start) if start.isdecimal() else 1
-            for li in ol.find_all("li", recursive=False):
+            for li in _sx.find_all(ol, "li", recursive=False):
                 if li.get("value", "").isdecimal():
                     number = int(li["value"])
                 numbers_ok = numbers_ok and number == expected
@@ -94,7 +95,7 @@ class IJISRT(PublisherParser):
 
     @staticmethod
     def _doi(li, raw):
-        for text in [unquote(a["href"]) for a in li.find_all("a", href=True)] + [raw]:
+        for text in [unquote(a["href"]) for a in _sx.find_all(li, "a", href=True)] + [raw]:
             if m := DOI_IN_TEXT.search(text):
                 doi = m.group(1).rstrip(".,;:-")
                 while doi.endswith(")") and doi.count(")") > doi.count("("):

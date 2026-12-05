@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 import re
 
 from parseland_lib.publisher.parsers.parser import PublisherParser
@@ -13,7 +14,7 @@ class UniversityOfCalifornia(PublisherParser):
         return self.text_in_meta_og_site_name('University of California Press')
 
     def authors_found(self):
-        return bool(self.soup.select('.al-author-name'))
+        return bool(_sx.select(self.soup, '.al-author-name'))
 
     # This should be handled by changing AFF_REGEX but couldn't figure out how to do it properly
     @staticmethod
@@ -31,15 +32,15 @@ class UniversityOfCalifornia(PublisherParser):
         return final.strip('.')
 
     def parse_authors(self):
-        author_tags = self.soup.select('.al-author-name')
+        author_tags = _sx.select(self.soup, '.al-author-name')
         authors = []
         for author_tag in author_tags:
-            name = author_tag.find('a').text
+            name = _sx.find(author_tag, 'a').text
             author = {'name': name, 'affiliations': [],
                       'is_corresponding': None}
-            if info_tag := author_tag.select_one('.al-author-info-wrap'):
+            if info_tag := _sx.select_one(author_tag, '.al-author-info-wrap'):
                 author['is_corresponding'] = bool(
-                    info_tag.select('a[href*="mailto"]'))
+                    _sx.select(info_tag, 'a[href*="mailto"]'))
                 # affs = self.__class__.AFF_PATTERN.findall(
                 #     info_tag.text)
                 # affs = [self.format_aff(aff) for aff in affs]
@@ -48,7 +49,7 @@ class UniversityOfCalifornia(PublisherParser):
         return authors
 
     def parse_abstract(self):
-        if abs_tag := self.soup.select_one('section.abstract p'):
+        if abs_tag := _sx.select_one(self.soup, 'section.abstract p'):
             return abs_tag.text
         return None
 

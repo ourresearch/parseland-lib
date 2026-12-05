@@ -5,6 +5,7 @@ The site runs its own PHP template with no citation_* meta tags. An article page
 Word-pasted paragraphs numbered "[1].", "[2]" ... It shows no affiliations, corresponding author, acknowledgments or
 funding statement. Issue pages ("edition/...") list many articles under repeated headings and are not read.
 """
+from parseland_lib import soup_index as _sx
 import re
 from urllib.parse import urlparse
 
@@ -32,7 +33,7 @@ class TexilaJournal(PublisherParser):
 
     def is_publisher_specific_parser(self):
         """The site's own scripts (commonfiles/js/common.js and the rest) load from its host."""
-        for tag in self.soup.find_all("script", src=True):
+        for tag in _sx.find_all(self.soup, "script", src=True):
             src = tag["src"].strip()
             if src.startswith("//"):
                 src = "https:" + src
@@ -42,11 +43,11 @@ class TexilaJournal(PublisherParser):
 
     def _box(self, heading):
         """The block under the page's one h3 reading `heading`; None when it is missing or repeated (issue pages)."""
-        found = [h for h in self.soup.find_all("h3") if squash(h.get_text()) == heading]
+        found = [h for h in _sx.find_all(self.soup, "h3") if squash(h.get_text()) == heading]
         return (found[0], found[0].parent) if len(found) == 1 else (None, None)
 
     def _byline(self):
-        labels = [b for b in self.soup.find_all("b") if squash(b.get_text()) == "Authors"]
+        labels = [b for b in _sx.find_all(self.soup, "b") if squash(b.get_text()) == "Authors"]
         if len(labels) != 1:
             return None
         m = re.match(r"^Authors\s*:\s*(.+)$", squash(labels[0].parent.get_text()))
@@ -90,7 +91,7 @@ class TexilaJournal(PublisherParser):
         heading, box = self._box("References:")
         if box is None:
             return None, False
-        blocks = [t for t in box.find_all(["p", "li"]) if not t.find(["p", "li"])]
+        blocks = [t for t in _sx.find_all(box, ["p", "li"]) if not _sx.find(t, ["p", "li"])]
         refs, numbers = [], []
         for block in blocks:
             text = squash(block.get_text())
@@ -104,7 +105,7 @@ class TexilaJournal(PublisherParser):
         if not refs:
             return None, False
         # reference text outside the numbered paragraphs, or a "show more" marker, means we can't vouch for the list
-        outside = any(squash(s) for s in box.find_all(string=True)
+        outside = any(squash(s) for s in _sx.find_all(box, string=True)
                       if not isinstance(s, Comment) and not s.find_parent(["p", "li"]) and s.find_parent("h3") is None)
         complete = (numbers == list(range(1, len(refs) + 1)) and not outside
                     and not MORE_MARKERS.search(squash(box.get_text())))

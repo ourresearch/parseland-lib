@@ -1,7 +1,8 @@
+from parseland_lib import soup_index as _sx
 import re
 
 from parseland_lib.publisher.parsers.parser import PublisherParser
-from parseland_lib.publisher.parsers.utils import is_h_tag, remove_parents
+from parseland_lib.publisher.parsers.utils import is_h_name, is_h_tag, remove_parents
 
 
 class Sage(PublisherParser):
@@ -16,27 +17,27 @@ class Sage(PublisherParser):
         )
 
     def authors_found(self):
-        return any([self.soup.find("div", class_="authors"),
-                    self.soup.select('section.core-authors'),
-                    self.soup.select('div.author.name'),
+        return any([_sx.find(self.soup, "div", class_="authors"),
+                    _sx.select(self.soup, 'section.core-authors'),
+                    _sx.select(self.soup, 'div.author.name'),
                     self._parse_sage_knowledge_authors()])
 
     def parse_abstract(self):
-        if abs_header := self.soup.find(lambda tag: is_h_tag(tag) and tag.text.strip().lower() == 'abstract'):
+        if abs_header := _sx.find_where(self.soup, is_h_name, lambda tag: tag.text.strip().lower() == 'abstract', lambda tag: is_h_tag(tag) and tag.text.strip().lower() == 'abstract'):
             if abs_tags := abs_header.find_next_siblings(
                     lambda tag: len(tag.text) > 100):
                 return '\n'.join([abs_tag.text.strip() for abs_tag in abs_tags])
         selectors = ['section#abstract div', '.abstractInFull']
         for selector in selectors:
-            if abs_tag := self.soup.select_one(selector):
+            if abs_tag := _sx.select_one(self.soup, selector):
                 return abs_tag.text.strip()
 
-        if abs_tag := self.soup.select_one(
+        if abs_tag := _sx.select_one(self.soup, 
                 'section[property="abstract"], section[role="doc-abstract"], '
                 'div[property="abstract"], div[role="doc-abstract"]'):
             paragraphs = [
                 tag.get_text(" ", strip=True)
-                for tag in abs_tag.select('[role="paragraph"], p')
+                for tag in _sx.select(abs_tag, '[role="paragraph"], p')
                 if tag.get_text(" ", strip=True)
             ]
             if paragraphs:
@@ -50,7 +51,7 @@ class Sage(PublisherParser):
 
     def _make_affiliations_list(self):
         affs = []
-        aff_tags = self.soup.select('div.artice-info-affiliation')
+        aff_tags = _sx.select(self.soup, 'div.artice-info-affiliation')
         for i, aff_tag in enumerate(aff_tags):
             if aff_tag.sup:
                 aff_tag.sup.decompose()
@@ -61,7 +62,7 @@ class Sage(PublisherParser):
     def _parse_sup_affiliations(self, author_tag):
         affiliations = []
         affs = self._make_affiliations_list()
-        aff_sups = author_tag.find_all(
+        aff_sups = _sx.find_all(author_tag, 
             lambda
                 tag: tag.name == 'sup' and tag.text.strip().isnumeric())
         # if aff_sups:
@@ -74,12 +75,12 @@ class Sage(PublisherParser):
         return affiliations
 
     def parse_authors_1(self):
-        author_tags = self.soup.select('div.author.name .contribDegrees')
+        author_tags = _sx.select(self.soup, 'div.author.name .contribDegrees')
         authors = []
         for a_tag in author_tags:
             affiliations = []
             is_corresponding = None
-            name = a_tag.select_one('.entryAuthor').text.strip()
+            name = _sx.select_one(a_tag, '.entryAuthor').text.strip()
             if a_tag.sup:
                 affiliations.extend(self._parse_sup_affiliations(a_tag))
             else:
@@ -90,7 +91,7 @@ class Sage(PublisherParser):
                             break
                         aff_tags.append(tag)
                 else:
-                    aff_tags = a_tag.select('.artice-info-affiliation')
+                    aff_tags = _sx.select(a_tag, '.artice-info-affiliation')
 
                 for aff in aff_tags:
                     affiliations.append(aff.text)
@@ -101,8 +102,8 @@ class Sage(PublisherParser):
             authors.append({'name': name, 'affiliations': affiliations,
                             'is_corresponding': is_corresponding})
 
-        corresponding_tags = self.soup.find_all(
-            lambda tag: 'corresponding author' in tag.text.lower())
+        found = lambda tag: 'corresponding author' in tag.text.lower()  # noqa: E731
+        corresponding_tags = _sx.find_all_where_text(self.soup, 'corresponding author', True, found, found)
         corresponding_tags = remove_parents(corresponding_tags)
         corresponding_text = '\n'.join([tag.text for tag in corresponding_tags])
         if corresponding_text:
@@ -125,7 +126,7 @@ class Sage(PublisherParser):
         Returns dict mapping author names to affiliation strings.
         """
         affs_by_author = {}
-        notes_section = self.soup.select_one('section.core-authors-notes')
+        notes_section = _sx.select_one(self.soup, 'section.core-authors-notes')
         if not notes_section:
             return affs_by_author
 
@@ -161,8 +162,8 @@ class Sage(PublisherParser):
         XORed with it). The link's fragment holds the whole address; the span only the part that looked like one
         ("decc" + span "les@lsi.fsu.edu")."""
         found = set()
-        coded = [cf['data-cfemail'] for cf in tag.select('[data-cfemail]')]
-        coded += [a['href'].split('#', 1)[1] for a in tag.select('a[href*="email-protection#"]')]
+        coded = [cf['data-cfemail'] for cf in _sx.select(tag, '[data-cfemail]')]
+        coded += [a['href'].split('#', 1)[1] for a in _sx.select(tag, 'a[href*="email-protection#"]')]
         for value in coded:
             try:
                 data = bytes.fromhex(value)
@@ -182,11 +183,11 @@ class Sage(PublisherParser):
         such a note, an e-mail on some authors still marks them. A note on every author marks everyone only when it
         says so ("Corresponding author: ..."); otherwise no one is marked (#1791 label-v1).
         """
-        emailed = [bool(tag.select_one('a[property=email]')) for tag in author_tags]
+        emailed = [bool(_sx.select_one(tag, 'a[property=email]')) for tag in author_tags]
         if len(author_tags) < 2:
             return emailed
-        notes = [note for section in self.soup.select('section.core-authors-notes')
-                 for note in section.find_all(recursive=False)
+        notes = [note for section in _sx.select(self.soup, 'section.core-authors-notes')
+                 for note in _sx.find_all(section, recursive=False)
                  if note.name != 'h4' and (note.get('id', '').startswith('corresp')
                                            or 'correspond' in note.get_text().lower()
                                            or self._emails_in(note))]
@@ -196,7 +197,7 @@ class Sage(PublisherParser):
         named = [bool(name) and name in notes_text for name in names]
         note_emails = set().union(*(self._emails_in(note) for note in notes))
         by_email = [bool(note_emails & self._emails_in(tag)) for tag in author_tags]
-        core_email = [bool(tag.select_one('div.core-email')) for tag in author_tags]
+        core_email = [bool(_sx.select_one(tag, 'div.core-email')) for tag in author_tags]
         for flags in (named, by_email, core_email, emailed):
             if any(flags) and not all(flags):
                 return flags
@@ -205,22 +206,22 @@ class Sage(PublisherParser):
         return [False] * len(author_tags)
 
     def parse_authors_2(self):
-        author_tags = self.soup.select(
+        author_tags = _sx.select(self.soup, 
             'section.core-authors div[typeof=Person]')
         authors = []
         plain_names = []
         for author_tag in author_tags:
-            given_name = author_tag.select_one(
+            given_name = _sx.select_one(author_tag, 
                 'span[property=givenName]').text
-            family_name = author_tag.select_one(
+            family_name = _sx.select_one(author_tag, 
                 'span[property=familyName]').text
             name = f'{given_name} {family_name}'
             plain_names.append(name)
-            if hon_suffix_tag := author_tag.select_one(
+            if hon_suffix_tag := _sx.select_one(author_tag, 
                     'span[property=honorificSuffix]'):
                 hon_suffix = hon_suffix_tag.text
                 name += ', ' + hon_suffix
-            aff_tags = author_tag.select('[property=affiliation]')
+            aff_tags = _sx.select(author_tag, '[property=affiliation]')
             affs = [aff_tag.text for aff_tag in aff_tags]
             authors.append({'name': name, 'affiliations': affs,
                             'is_corresponding': None})
@@ -245,13 +246,13 @@ class Sage(PublisherParser):
 
     def parse_authors_3(self):
         results = []
-        if author_section := self.soup.select_one('.authors'):
-            author_soup = author_section.findAll("div", class_="authorLayer")
+        if author_section := _sx.select_one(self.soup, '.authors'):
+            author_soup = _sx.find_all(author_section, "div", class_="authorLayer")
         else:
             return results
         corresponding_text = self.get_corresponding_text()
         for author in author_soup:
-            name = author.find("a", class_="entryAuthor").text.strip()
+            name = _sx.find(author, "a", class_="entryAuthor").text.strip()
             if (
                     corresponding_text
                     and name.lower() in corresponding_text
@@ -266,13 +267,13 @@ class Sage(PublisherParser):
             affiliations = []
 
             # method 1
-            affiliation_breaks = author.findAll("div", class_="aff-newLine")
+            affiliation_breaks = _sx.find_all(author, "div", class_="aff-newLine")
             for aff_break in affiliation_breaks:
                 affiliations.append(aff_break.next_sibling)
 
             # method 2
             if not affiliations:
-                section_div = author.find("div", class_="author-section-div")
+                section_div = _sx.find(author, "div", class_="author-section-div")
                 if section_div:
                     affiliation = section_div.next_element
                     if isinstance(affiliation, str):
@@ -303,8 +304,8 @@ class Sage(PublisherParser):
         ``Edited by: Jane Doe`` rather than the journal byline structures.
         """
         rows_by_label = {}
-        for row in self.soup.select(".chapter-info .meta-list li"):
-            title = row.select_one("strong.title")
+        for row in _sx.select(self.soup, ".chapter-info .meta-list li"):
+            title = _sx.select_one(row, "strong.title")
             if not title:
                 continue
             label = title.get_text(" ", strip=True).lower().rstrip(":")
@@ -313,7 +314,7 @@ class Sage(PublisherParser):
 
             link_names = [
                 tag.get_text(" ", strip=True)
-                for tag in row.select(
+                for tag in _sx.select(row, 
                     ".book-metadata-author a, a.bioIDLink, [class*=author] a"
                 )
                 if tag.get_text(" ", strip=True)
@@ -361,7 +362,7 @@ class Sage(PublisherParser):
         return {"authors": authors, "abstract": self.parse_abstract()}
 
     def get_corresponding_text(self):
-        article_notes = self.soup.find("div", class_="artice-notes")
+        article_notes = _sx.find(self.soup, "div", class_="artice-notes")
         if article_notes:
             article_notes_text = article_notes.text.lower()
             return article_notes_text

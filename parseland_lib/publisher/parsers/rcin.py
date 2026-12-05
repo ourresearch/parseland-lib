@@ -13,6 +13,7 @@ The list is called whole only when every entry carries its number and they run 1
 some records split the list under sub-headings ("Bibliografia podmiotowa" / "przedmiotowa") that restart at 1.
 "Financing" and "Projects co-financed by" name the funding of the digitisation, not of the work: not read.
 """
+from parseland_lib import soup_index as _sx
 import re
 
 from bs4 import NavigableString, Tag
@@ -29,7 +30,7 @@ _DOI = re.compile(r"\b10\.\d{4,9}/[^\s\"<>]+")
 
 
 def _head(soup):
-    html = soup.find("html", recursive=False)
+    html = _sx.find(soup, "html", recursive=False)
     return (html or soup).find("head", recursive=False)
 
 
@@ -39,7 +40,7 @@ def _doi_in(text):
 
 
 def _is_doi_icon(tag):
-    return tag.name == "a" and "doi.org/" in (tag.get("href") or "") and tag.find("img") is not None
+    return tag.name == "a" and "doi.org/" in (tag.get("href") or "") and _sx.find(tag, "img") is not None
 
 
 class RCIN(PublisherParser):
@@ -52,7 +53,7 @@ class RCIN(PublisherParser):
         claim = self.__dict__.get("_rcin_claim")
         if claim is None:
             head = _head(self.soup)
-            tag = head.find("meta", attrs={"property": "og:url"}) if head is not None else None
+            tag = _sx.find(head, "meta", attrs={"property": "og:url"}) if head is not None else None
             claim = tag is not None and bool(_RCIN_URL.match((tag.get("content") or "").strip()))
             self._rcin_claim = claim
         return claim
@@ -67,7 +68,7 @@ class RCIN(PublisherParser):
         return self.is_publisher_specific_parser() and bool(self._generic().authors_found())
 
     def _references_block(self):
-        for header in self.soup.find_all(["h3", "span"], class_=["object__subheader", "details__header"]):
+        for header in _sx.find_all(self.soup, ["h3", "span"], class_=["object__subheader", "details__header"]):
             if squash(header.get_text(" ")).rstrip(":").strip().lower() in _REFERENCES_LABEL:
                 block = header.find_next_sibling()
                 if block is not None and block.name == "p":

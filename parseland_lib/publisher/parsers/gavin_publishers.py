@@ -13,6 +13,7 @@ block prints its "Corresponding author" note. One affiliation printed without nu
 "unlinked"). The body prints "Acknowledgements" and "Funding" as a bold label, alone in a paragraph or run in.
 The abstract stays the generic reader's (what Parseland read here before this parser).
 """
+from parseland_lib import soup_index as _sx
 import copy
 import re
 
@@ -49,9 +50,9 @@ def _squash(text):
 def _with_marks(el):
     """The element's text with each <sup> wrapped in marks ("A\x011*\x02, B\x012\x02") and <br> as a line break."""
     el = copy.copy(el)  # never change the page: the abstract reader and the fulltext step still read this soup
-    while (sup := el.find("sup")) is not None:  # outermost first: a nested <sup> goes with its parent
+    while (sup := _sx.find(el, "sup")) is not None:  # outermost first: a nested <sup> goes with its parent
         sup.replace_with(_mark(sup.get_text("")))
-    for br in el.find_all("br"):
+    for br in _sx.find_all(el, "br"):
         br.replace_with("\n")
     return el.get_text("").replace("\xa0", " ")
 
@@ -82,9 +83,9 @@ class GavinPublishers(PublisherParser):
     def is_publisher_specific_parser(self):
         if getattr(self, "_claimed", None) is None:
             # one tag in the <head>, reached through the top-level nodes: no whole-page walk on other sites' pages
-            root = self.soup.find("html", recursive=False)
-            head = root.find("head", recursive=False) if root is not None else None
-            tag = head.find("meta", attrs={"name": "citation_publisher"}) if head is not None else None
+            root = _sx.find(self.soup, "html", recursive=False)
+            head = _sx.find(root, "head", recursive=False) if root is not None else None
+            tag = _sx.find(head, "meta", attrs={"name": "citation_publisher"}) if head is not None else None
             self._claimed = bool(tag is not None and _squash(tag.get("content")).lower() == "gavin publishers")
         return self._claimed
 
@@ -95,12 +96,12 @@ class GavinPublishers(PublisherParser):
 
     def _block(self):
         """The byline element and the elements printed after it, up to the dates box; None when not found."""
-        content = self.soup.find("div", id="content")
+        content = _sx.find(self.soup, "div", id="content")
         if content is not None and (after := content.find_next_sibling()) is not None and after.get("id") == "border":
-            kids = content.find_all(recursive=False)
-        elif (border := self.soup.find("div", id="border")) is not None:
+            kids = _sx.find_all(content, recursive=False)
+        elif (border := _sx.find(self.soup, "div", id="border")) is not None:
             kids = list(reversed(border.find_previous_siblings()))
-        elif (title := self.soup.find(["h1", "h4"], class_=["citation_title", "avtitle"])) is not None and (
+        elif (title := _sx.find(self.soup, ["h1", "h4"], class_=["citation_title", "avtitle"])) is not None and (
                 byline := title.find_next(["h3", "h5"])) is not None:
             kids = [byline] + byline.find_next_siblings()
         else:
@@ -208,8 +209,8 @@ class GavinPublishers(PublisherParser):
 
     def _back_matter(self):
         found = {}
-        article = self.soup.find("article") or self.soup
-        for el in article.find_all(["p", "h3", "h4", "h5"]):
+        article = _sx.find(self.soup, "article") or self.soup
+        for el in _sx.find_all(article, ["p", "h3", "h4", "h5"]):
             if el.find_parent(["li", "nav", "footer", "header", "a"]) is not None:
                 continue
             text = el.get_text(" ")
@@ -218,8 +219,8 @@ class GavinPublishers(PublisherParser):
             key = "acknowledgments" if m.group("ack") else "funding_statement"
             if key in found:
                 continue
-            bold = el.name != "p" or _bold_label(el) or (el.find(["strong", "b"]) is not None and _squash(
-                el.find(["strong", "b"]).get_text()).lower().startswith(_squash(text)[:8].lower()))
+            bold = el.name != "p" or _bold_label(el) or (_sx.find(el, ["strong", "b"]) is not None and _squash(
+                _sx.find(el, ["strong", "b"]).get_text()).lower().startswith(_squash(text)[:8].lower()))
             if not bold:
                 continue
             if rest := _squash(m.group("rest") or ""):

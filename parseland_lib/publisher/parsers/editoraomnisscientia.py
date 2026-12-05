@@ -7,6 +7,7 @@ the English one, and the Portuguese one is the fallback when the English one is 
 corresponding-author marks, acknowledgments, funding statements or reference lists. A book's own catalogue page
 ("Autor" tab listing every chapter's authors, "Artigos" tab) is left to the other readers: its text is a blurb.
 """
+from parseland_lib import soup_index as _sx
 import re
 
 from parseland_lib.publisher.parsers.parser import PublisherParser
@@ -29,21 +30,21 @@ class EditoraOmnisScientia(PublisherParser):
 
     def is_publisher_specific_parser(self):
         # one meta tag in <head>: cheap on every other site's page
-        head = self.soup.head
-        tag = head.find("meta", attrs={"name": "citation_publisher"}) if head else None
+        head = _sx.child(self.soup, "head")
+        tag = _sx.find(head, "meta", attrs={"name": "citation_publisher"}) if head else None
         return bool(tag) and (tag.get("content") or "").strip() == PUBLISHER
 
     def _authors_pane(self):
-        for h3 in self.soup.select("div.tab__content > h3"):
+        for h3 in _sx.select(self.soup, "div.tab__content > h3"):
             if h3.get_text(strip=True) == "Autores":
                 return h3.parent
         return None
 
     def authors_found(self):
-        if not self.is_publisher_specific_parser() or self.soup.select_one("div.ebook_topo h2") is None:
+        if not self.is_publisher_specific_parser() or _sx.select_one(self.soup, "div.ebook_topo h2") is None:
             return False
         pane = self._authors_pane()
-        return bool(pane and pane.select_one("ul.ul-padrao li"))
+        return bool(pane and _sx.select_one(pane, "ul.ul-padrao li"))
 
     def parse_authors(self):
         authors = []
@@ -58,7 +59,7 @@ class EditoraOmnisScientia(PublisherParser):
         return None if text and BODY_START.match(text) else text
 
     def _abstract_text(self):
-        for strong in self.soup.select("div.tab__content p > strong"):
+        for strong in _sx.select(self.soup, "div.tab__content p > strong"):
             if ABSTRACT_LABEL.match(strong.get_text()):
                 para = strong.parent
                 label = _text(strong)
@@ -67,7 +68,7 @@ class EditoraOmnisScientia(PublisherParser):
                 if text:
                     return text
                 break
-        topo = self.soup.select_one("div.ebook_topo h2")
+        topo = _sx.select_one(self.soup, "div.ebook_topo h2")
         para = topo.find_next_sibling("p") if topo else None
         return (_text(para) or None) if para else None
 

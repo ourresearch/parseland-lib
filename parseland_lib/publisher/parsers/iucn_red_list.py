@@ -24,6 +24,7 @@ do (label-v1), and:
   dropped; a page whose only author is one keeps the generic reader's output.
 No author is marked corresponding (None, as the meta-tag reader leaves it): the page marks no one.
 """
+from parseland_lib import soup_index as _sx
 import re
 
 from parseland_lib.publisher.parsers.parser import PublisherParser
@@ -97,7 +98,7 @@ def _cited_list(value):
 def _head(soup):
     """<head>, reached through direct children only: every parser's claim runs on every page (#2239: under 0.5 ms a
     page it does not claim), so nothing walks the whole tree."""
-    html = soup.find("html", recursive=False)
+    html = _sx.find(soup, "html", recursive=False)
     return (html or soup).find("head", recursive=False)
 
 
@@ -134,10 +135,10 @@ class IUCNRedList(PublisherParser):
         head = _head(self.soup)
         if head is None:
             return False
-        journal = head.find("meta", attrs={"name": "citation_journal_title"}, recursive=False)
+        journal = _sx.find(head, "meta", attrs={"name": "citation_journal_title"}, recursive=False)
         if not journal or (journal.get("content") or "").strip() != _JOURNAL:
             return False
-        canonical = head.find("link", attrs={"rel": "canonical"}, recursive=False)
+        canonical = _sx.find(head, "link", attrs={"rel": "canonical"}, recursive=False)
         return bool(canonical and _SITE in (canonical.get("href") or ""))
 
     def _raw_authors(self):

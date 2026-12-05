@@ -13,6 +13,7 @@ Scope (#2289 sizing, 22 pages weighted by works): affiliations, and the correspo
 correspondence at all and are not claimed. Acknowledgments and the reference list live in the iframe, not on the
 stored page; the panel's "Supporting agencies" list is a funder list, not a funding statement, and not read.
 """
+from parseland_lib import soup_index as _sx
 from parseland_lib.publisher.parsers.generic import GenericPublisherParser
 from parseland_lib.publisher.parsers.parser import PublisherParser
 from parseland_lib.publisher.parsers.utils import _fold_name, same_person
@@ -44,15 +45,15 @@ class PensoftArpha(PublisherParser):
         # never the whole tree; cached, since the dispatcher asks authors_found() and then this.
         claim = self.__dict__.get("_claim")
         if claim is None:
-            head = self.soup.head
+            head = _sx.child(self.soup, "head")
             claim = self._claim = head is not None and any(
-                _JOURNAL_CSS in (link.get("href") or "") for link in head.find_all("link", recursive=False))
+                _JOURNAL_CSS in (link.get("href") or "") for link in _sx.find_all(head, "link", recursive=False))
         return claim
 
     def _cards(self):
         cards = self.__dict__.get("_card_tags")
         if cards is None:
-            cards = self._card_tags = [c for c in self.soup.select(".P-Authors-List > .AOF-Single-Author-Preview")
+            cards = self._card_tags = [c for c in _sx.select(self.soup, ".P-Authors-List > .AOF-Single-Author-Preview")
                                        if "AOF-Single-SE-Preview" not in c.get("class", [])]
         return cards
 
@@ -62,17 +63,17 @@ class PensoftArpha(PublisherParser):
     @staticmethod
     def _read_card(card):
         """(name, affiliations, is_corresponding) from one author card."""
-        name_box = card.select_one(".AOF-Author-Name")
-        name_tag = name_box and (name_box.select_one("a.AOF-Author-Email") or name_box)
-        corr = card.select_one(".AOF-Author-Corr")
+        name_box = _sx.select_one(card, ".AOF-Author-Name")
+        name_tag = name_box and (_sx.select_one(name_box, "a.AOF-Author-Email") or name_box)
+        corr = _sx.select_one(card, ".AOF-Author-Corr")
         if name_tag is name_box and corr is not None:
             name = name_box.get_text(" ", strip=True).replace(corr.get_text(" ", strip=True), "")
         else:
             name = name_tag.get_text(" ", strip=True) if name_tag else ""
-        aff_box = card.select_one(".AOF-Author-Affiliation")
+        aff_box = _sx.select_one(card, ".AOF-Author-Affiliation")
         affs = []
         if aff_box is not None:
-            affs = [t for d in aff_box.find_all("div", recursive=False) if (t := " ".join(d.get_text(" ").split()))]
+            affs = [t for d in _sx.find_all(aff_box, "div", recursive=False) if (t := " ".join(d.get_text(" ").split()))]
             if not affs and (t := " ".join(aff_box.get_text(" ").split())):
                 affs = [t]
         # The note is printed only on a corresponding author's card, in the journal's language ("- Corresponding

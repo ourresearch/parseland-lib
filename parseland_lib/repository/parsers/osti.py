@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 from parseland_lib.repository.parsers.parser import RepositoryParser
 
 
@@ -7,7 +8,7 @@ class OSTI(RepositoryParser):
     def is_correct_parser(self):
         return self.domain_in_canonical_link(
             "osti.gov/pages/biblio/"
-        ) or "osti.gov" in self.soup.find("body").get("data-baseurl", "")
+        ) or "osti.gov" in _sx.find(self.soup, "body").get("data-baseurl", "")
 
     def authors_found(self):
         return True
@@ -22,14 +23,14 @@ class OSTI(RepositoryParser):
 
         genre = None
 
-        if dts := self.soup.find_all("dt"):
+        if dts := _sx.find_all(self.soup, "dt"):
             for dt in dts:
                 if dt.text and "Resource Type:" in dt.text:
                     if resource_type := dt.find_next_sibling("dd"):
                         genre = resource_type.text
 
         published_date = None
-        if date_tag := self.soup.find("time", {"itemprop": "datePublished"}):
+        if date_tag := _sx.find(self.soup, "time", {"itemprop": "datePublished"}):
             published_date = date_tag.get("datetime")
 
         return {"authors": authors, "genre": genre, "published_date": published_date}

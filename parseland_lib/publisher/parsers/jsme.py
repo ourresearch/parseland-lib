@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 import re
 
 from parseland_lib.publisher.parsers.parser import PublisherParser
@@ -17,7 +18,7 @@ class JSME(PublisherParser):
         return self.domain_in_meta_og_url('www.jstage')
 
     def authors_found(self):
-        return bool(self.soup.select('.global-authors-name-tags a'))
+        return bool(_sx.select(self.soup, '.global-authors-name-tags a'))
 
     def parse_abstract(self):
         p_tags = self.soup.select('#article-overiew-abstract-wrap p')
@@ -40,8 +41,8 @@ class JSME(PublisherParser):
     def stated_reference_count(self):
         """The length J-STAGE states for the list: the article menu's 'References (9)' / '引用文献 (9)' link, or the
         (hidden) heading of the references section."""
-        for tag in (self.soup.select('a[href="#article-overiew-references-wrap"]')
-                    + self.soup.select('#article-overiew-references-wrap .section-title-18')):
+        for tag in (_sx.select(self.soup, 'a[href="#article-overiew-references-wrap"]')
+                    + _sx.select(self.soup, '#article-overiew-references-wrap .section-title-18')):
             m = _STATED_COUNT.search(tag.get_text(' ', strip=True))
             if m:
                 return int(m.group(1))
@@ -51,7 +52,7 @@ class JSME(PublisherParser):
         """(references, references_complete), oxjob #2223 under #2215's contract. J-STAGE prints the list only in
         citation_reference meta tags (the page's own list is filled in by script). Complete only when the count the
         page states equals the tags read."""
-        raws = [m.get('content', '').strip() for m in self.soup.select('meta[name="citation_reference"]')]
+        raws = [m.get('content', '').strip() for m in _sx.select(self.soup, 'meta[name="citation_reference"]')]
         raws = [r for r in raws if r]
         if not raws:
             return None, False
@@ -104,7 +105,7 @@ class JSME(PublisherParser):
 
     def parse(self):
         authors = self.parse_author_meta_tags()
-        author_tags = self.soup.select('.global-authors-name-tags a')
+        author_tags = _sx.select(self.soup, '.global-authors-name-tags a')
         for author_tag in author_tags:
             if '*' in author_tag.text:
                 for author in authors:

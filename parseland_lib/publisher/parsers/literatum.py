@@ -15,9 +15,10 @@ note that names the corresponding author. Literatum renders that note in two tem
 Only an explicit correspondence label counts (rubric label-v1): "Address reprint requests to Dr. X" alone, an e-mail
 alone, or "To whom correspondence may be addressed. Email: ..." with no name mark no one here.
 """
+from parseland_lib import soup_index as _sx
 import re
 
-from parseland_lib.publisher.parsers.utils import _fold_name, name_position, raw_has, same_person
+from parseland_lib.publisher.parsers.utils import _fold_name, name_position, raw_has, raw_has_any, same_person
 
 # Markers Literatum's page builder leaves in the page's assets and markup (as #2214's template census detects it)
 _LITERATUM_MARKERS = ("/pb-assets/", "data-pb-dropzone", "/action/showCitFormats", "/wro/", "/templates/jsp/")
@@ -41,7 +42,7 @@ _OWN_LABEL = re.compile(r"\bcorresponding\s+author\b", re.I)
 
 
 def is_literatum_page(content):
-    return any(raw_has(content, m) for m in _LITERATUM_MARKERS)
+    return raw_has_any(content, _LITERATUM_MARKERS, ("pb-",))
 
 
 def _text(tag):
@@ -53,16 +54,16 @@ def literatum_corresponding_marks(soup):
     author blocks label, "heads": the text that follows each correspondence note's label}. Read it before the parsers
     run (the fulltext step changes the soup)."""
     names = []
-    for block in soup.select("section.core-authors div[property=author]"):
-        given = block.select_one("[property=givenName]")
-        family = block.select_one("[property=familyName]")
+    for block in _sx.select(soup, "section.core-authors div[property=author]"):
+        given = _sx.select_one(block, "[property=givenName]")
+        family = _sx.select_one(block, "[property=familyName]")
         if not family or not _OWN_LABEL.search(_text(block)):
             continue
         name = " ".join(t for t in (_text(given) if given else "", _text(family)) if t)
         if name and name not in names:
             names.append(name)
     heads = []
-    for note in soup.select(".NLM_corresp, section.core-authors-notes [role=doc-footnote], ul.author-notes > li"):
+    for note in _sx.select(soup, ".NLM_corresp, section.core-authors-notes [role=doc-footnote], ul.author-notes > li"):
         text = _text(note)
         m = _NOTE_LABEL.match(text)
         if not m:

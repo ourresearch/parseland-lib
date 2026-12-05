@@ -14,6 +14,7 @@ PhD Student at University of Zurich ... For correspondence: ..."): not read here
 
 Claimed by the citation_publisher tag ("Lexxion Publisher", "Lexxion Verlag") together with the abstract tab.
 """
+from parseland_lib import soup_index as _sx
 import copy
 import re
 
@@ -46,14 +47,14 @@ class Lexxion(PublisherParser):
         # Lexxion page goes on to look for the tab strip.
         if self._claimed is None:
             self._claimed = bool(self._publisher_is_lexxion()
-                                 and self.soup.select_one('section.data div.tab-pane[id^="abstract"]'))
+                                 and _sx.select_one(self.soup, 'section.data div.tab-pane[id^="abstract"]'))
         return self._claimed
 
     def _publisher_is_lexxion(self):
-        head = self.soup.head
+        head = _sx.child(self.soup, "head")
         if head is None:
             return False
-        tag = head.find("meta", attrs={"name": "citation_publisher"}, recursive=False)
+        tag = _sx.find(head, "meta", attrs={"name": "citation_publisher"}, recursive=False)
         return bool(tag) and "lexxion" in (tag.get("content") or "").lower()
 
     def authors_found(self):
@@ -71,15 +72,15 @@ class Lexxion(PublisherParser):
         return self._parsed
 
     def parse_abstract(self):
-        pane = self.soup.select_one('section.data div.tab-pane[id^="abstract"]')
+        pane = _sx.select_one(self.soup, 'section.data div.tab-pane[id^="abstract"]')
         if pane is None:
             return None
         pane = copy.copy(pane)  # never edit the page
-        for tag in pane.find_all(["xref", "img", "script", "style"]):
+        for tag in _sx.find_all(pane, ["xref", "img", "script", "style"]):
             tag.decompose()  # footnote markers, the preview image
-        for br in pane.find_all("br"):
+        for br in _sx.find_all(pane, "br"):
             br.replace_with(_BREAK)
-        for p in pane.find_all("p"):
+        for p in _sx.find_all(pane, "p"):
             p.append(_BREAK)
         lines = []
         for line in pane.get_text().split(_BREAK):

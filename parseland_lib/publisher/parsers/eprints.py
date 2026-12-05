@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 import re
 
 from parseland_lib.publisher.parsers.generic import GenericPublisherParser
@@ -14,9 +15,9 @@ def is_eprints_page(soup):
 
     Every parser's claim runs on every DOI page (oxjob #2239's per-page CPU budget), so the generator tag is looked for
     in the small <head> only, where EPrints prints it; a page with no <head> is searched whole, as before."""
-    scope = soup.head or soup
+    scope = _sx.child(soup, "head") or soup
     return any(_EPRINTS_GENERATOR.match(meta.get("content") or "")
-               for meta in scope.find_all("meta", attrs={"name": _GENERATOR_NAME}))
+               for meta in _sx.find_all(scope, "meta", attrs={"name": _GENERATOR_NAME}))
 
 
 class EPrints(PublisherParser):
@@ -38,7 +39,7 @@ class EPrints(PublisherParser):
         return self._claim
 
     def _citation_authors(self):
-        return [meta for meta in self.soup.find_all("meta", attrs={"name": "citation_author"})
+        return [meta for meta in _sx.find_all(self.soup, "meta", attrs={"name": "citation_author"})
                 if (meta.get("content") or "").strip()]
 
     def _creators(self):

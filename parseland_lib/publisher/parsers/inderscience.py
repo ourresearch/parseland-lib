@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 from parseland_lib.publisher.parsers.parser import PublisherParser
 
 
@@ -8,15 +9,15 @@ class InderScience(PublisherParser):
         return self.domain_in_meta_og_url('inderscienceonline.com')
 
     def authors_found(self):
-        return bool(self.soup.select('div[class*=tab-mobile]'))
+        return bool(_sx.select(self.soup, 'div[class*=tab-mobile]'))
 
     def parse_authors(self):
         authors = []
-        for author_tag in self.soup.select('div[class*=tab-mobile]'):
-            name = author_tag.find('a').text
+        for author_tag in _sx.select(self.soup, 'div[class*=tab-mobile]'):
+            name = _sx.find(author_tag, 'a').text
             is_corresponding = None
-            info_tag = author_tag.select_one('.author-info')
-            info_tag.select_one('.bottom-info').decompose()
+            info_tag = _sx.select_one(author_tag, '.author-info')
+            _sx.select_one(info_tag, '.bottom-info').decompose()
             authors.append({
                 'name': name,
                 'affiliations': [info_tag.text.strip()],
@@ -25,7 +26,7 @@ class InderScience(PublisherParser):
         return authors
 
     def parse_abstract(self):
-        if abs_tag := self.soup.select_one('.abstractInFull p'):
+        if abs_tag := _sx.select_one(self.soup, '.abstractInFull p'):
             return abs_tag.text
         return None
 

@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 from parseland_lib.elements import AuthorAffiliations
 from parseland_lib.publisher.parsers.parser import PublisherParser
 
@@ -9,19 +10,19 @@ class AOM(PublisherParser):
         return self.domain_in_meta_og_url("aom.org")
 
     def authors_found(self):
-        return self.soup.find("div", class_="loa-wrapper")
+        return _sx.find(self.soup, "div", class_="loa-wrapper")
 
     def parse(self):
         result_authors = []
-        author_soup = self.soup.find("div", class_="loa-wrapper")
-        authors = author_soup.findAll("div", class_="accordion-tabbed__tab-mobile")
+        author_soup = _sx.find(self.soup, "div", class_="loa-wrapper")
+        authors = _sx.find_all(author_soup, "div", class_="accordion-tabbed__tab-mobile")
         for author in authors:
             name = author.a.text.strip()
 
             affiliations = []
-            affiliation_soup = author.find("div", class_="author-info")
+            affiliation_soup = _sx.find(author, "div", class_="author-info")
             if affiliation_soup:
-                bottom_info = author.find("div", class_="bottom-info")
+                bottom_info = _sx.find(author, "div", class_="bottom-info")
                 bottom_info.clear()
                 affiliations.append(affiliation_soup.text.strip())
 

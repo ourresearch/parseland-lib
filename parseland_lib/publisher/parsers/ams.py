@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 import re
 
 from parseland_lib.publisher.parsers.parser import PublisherParser
@@ -21,7 +22,7 @@ class AmericanMathematicalSociety(PublisherParser):
     def is_publisher_specific_parser(self):
         # remembered: parse() asks too (below), and production asks again right after parse() on the same instance
         if not hasattr(self, "_claimed"):
-            if og_title := self.soup.select_one('meta[property="og:title"]'):
+            if og_title := _sx.select_one(self.soup, 'meta[property="og:title"]'):
                 self._claimed = 'American Mathematical Society' in og_title['content']
             else:
                 self._claimed = False
@@ -31,10 +32,10 @@ class AmericanMathematicalSociety(PublisherParser):
         return bool(self.parse_author_meta_tags())
 
     def parse_abstract(self):
-        if abs_tag := self.soup.select_one('a[name=Abstract]'):
+        if abs_tag := _sx.select_one(self.soup, 'a[name=Abstract]'):
             return abs_tag.next_sibling.text.strip()
-        elif abs_tag := self.soup.select_one('section#Abstract'):
-            if heading := abs_tag.find('h2'):
+        elif abs_tag := _sx.select_one(self.soup, 'section#Abstract'):
+            if heading := _sx.find(abs_tag, 'h2'):
                 heading.decompose()
             return abs_tag.text.strip()
         return None
@@ -43,12 +44,12 @@ class AmericanMathematicalSociety(PublisherParser):
         """The Additional Notes entry's lines: an <li> in the current template, the text after its label link up to
         the next label link in the older one (lines split at <br />)."""
         entry = None
-        for item in self.soup.select('section#additionalinformation li'):
+        for item in _sx.select(self.soup, 'section#additionalinformation li'):
             if item.get_text().lstrip().startswith(_NOTES_LABEL):
                 entry = list(item.children)
                 break
         else:
-            for label in self.soup.select('a[href$="abstracthelp.html#addinfo"]'):
+            for label in _sx.select(self.soup, 'a[href$="abstracthelp.html#addinfo"]'):
                 if label.get_text(strip=True) == _NOTES_LABEL:
                     entry = []
                     for node in label.next_siblings:

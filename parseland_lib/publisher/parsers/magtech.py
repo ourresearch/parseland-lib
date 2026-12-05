@@ -24,6 +24,7 @@ one on a page in English, as in the gold, and the English abstract is the abstra
 old pre-Bootstrap layout (magtech.com.cn and a few
 others, no divPanel byline), and acknowledgments (in the full text only).
 """
+from parseland_lib import soup_index as _sx
 import re
 
 from bs4 import NavigableString, Tag
@@ -72,12 +73,16 @@ def _template_head(soup):
     """The claim's cheap first test: does <head> carry the platform's generator tag or one of its scripts? Every
     parser's claim runs on every page (#2239: under 0.5 ms a page it does not claim), so <head> is reached through
     direct children only and searched alone."""
-    html = soup.find("html", recursive=False)
+    # (it finds the platform only by a generator value that names it, A-Z and a-z alike, or by its script's address;
+    # no other letter matches those of "magtech" case-blind)
+    if _sx.values_absent(soup, ("content", "magtech"), ("content", "玛格泰克"), ("src", _ASSET), ("href", _ASSET)):
+        return False
+    html = _sx.find(soup, "html", recursive=False)
     head = (html or soup).find("head", recursive=False)
     if head is None:
         return False
     found = False
-    for tag in head.find_all(("meta", "script", "link")):
+    for tag in _sx.find_all(head, ("meta", "script", "link")):
         if tag.name == "meta":
             name = (tag.get("name") or "").lower()
             if name == "citation_state":
@@ -120,8 +125,8 @@ class Magtech(PublisherParser):
         if hasattr(self, "_bylines_cache"):
             return self._bylines_cache
         out = []
-        for p in self.soup.find_all("p", attrs={"data-target": _PANELS}):
-            span = p.find("span")
+        for p in _sx.find_all(self.soup, "p", attrs={"data-target": _PANELS}):
+            span = _sx.find(p, "span")
             authors = self._read_byline(span) if span is not None else None
             if authors:
                 out.append((p["data-target"][1:], authors))
@@ -131,7 +136,7 @@ class Magtech(PublisherParser):
         return out
 
     def _english_page(self):
-        for tag in self.soup.find_all("meta"):
+        for tag in _sx.find_all(self.soup, "meta"):
             name = (tag.get("name") or tag.get("http-equiv") or "").lower()
             if name in ("citation_language", "dc.language", "content-language"):
                 return (tag.get("content") or "").strip().lower().startswith("en")
@@ -208,13 +213,13 @@ class Magtech(PublisherParser):
     # ---- the panel under a byline: affiliations, contact line, funding
 
     def _panel(self, panel_id):
-        return self.soup.find(id=panel_id)
+        return _sx.find(self.soup, id=panel_id)
 
     def _info_lines(self, panel):
         lines = []
         if panel is None:
             return lines
-        for li in panel.select("ul.code-style > li"):
+        for li in _sx.select(panel, "ul.code-style > li"):
             text = _text(li)
             if text:
                 lines.append((li, text))
@@ -276,7 +281,7 @@ class Magtech(PublisherParser):
         items = []
         if panel is None:
             return items
-        for li in panel.select("address li"):
+        for li in _sx.select(panel, "address li"):
             for label, text in self._segments(li):
                 if label:
                     items.append((label, text))
@@ -364,21 +369,21 @@ class Magtech(PublisherParser):
         return out
 
     def parse_abstract(self):
-        box = self.soup.find(id="collapseOne")
+        box = _sx.find(self.soup, id="collapseOne")
         if box is None:  # the tabbed layout: <div id="zhaiyao" class="tab-pane"><div class="zhaiyao">TEXT</div> ...
-            tab = self.soup.find("div", id="zhaiyao")
-            versions = [t for b in (tab.find_all("div", class_="zhaiyao") if tab is not None else [])
+            tab = _sx.find(self.soup, "div", id="zhaiyao")
+            versions = [t for b in (_sx.find_all(tab, "div", class_="zhaiyao") if tab is not None else [])
                         if len(t := _text(b)) > 20]
             return next((t for t in versions if is_english(t)), versions[0] if versions else None)
-        labels = [s for s in box.find_all(["strong", "b"]) if _ABSTRACT_LABEL.match(s.get_text())]
+        labels = [s for s in _sx.find_all(box, ["strong", "b"]) if _ABSTRACT_LABEL.match(s.get_text())]
         english = [s for s in labels if "abstract" in s.get_text().lower()]
         for label in english + [s for s in labels if s not in english]:
             if text := self._text_after_label(label):
                 return text
-        form = box.find("form", attrs={"name": "refForm"})  # an unlabelled abstract: its own paragraph in the form
+        form = _sx.find(box, "form", attrs={"name": "refForm"})  # an unlabelled abstract: its own paragraph in the form
         if form is not None:
-            for p in form.find_all("p"):
-                if p.find(["strong", "b"]) is None and len(text := _text(p)) > 100:
+            for p in _sx.find_all(form, "p"):
+                if _sx.find(p, ["strong", "b"]) is None and len(text := _text(p)) > 100:
                     return text
         return None
 
@@ -397,7 +402,7 @@ class Magtech(PublisherParser):
                 continue
             if not isinstance(sib, Tag):
                 continue
-            stop = sib.find(["strong", "b"])
+            stop = _sx.find(sib, ["strong", "b"])
             if stop is not None and _ABSTRACT_STOP.match(stop.get_text()) or sib.name in ("form", "table", "script"):
                 break
             if sib.name in ("p", "div", "span", "ol", "ul") and (t := _text(sib)):
@@ -417,12 +422,12 @@ class Magtech(PublisherParser):
         return None
 
     def parse_references(self):
-        box = self.soup.find(id="collapseThree")
+        box = _sx.find(self.soup, id="collapseThree")
         if box is None:
             return [], False
         refs, numbers = [], []
-        for tr in box.find_all("tr"):
-            tds = tr.find_all("td", recursive=False)
+        for tr in _sx.find_all(box, "tr"):
+            tds = _sx.find_all(tr, "td", recursive=False)
             if len(tds) < 2:
                 continue
             body = tds[1].select_one(".magtech_ref_source, .mag_xml_publish_ref")

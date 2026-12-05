@@ -8,6 +8,7 @@ explains), the abstract in lblAbstract_0 and the DOI link in lblDOI_0. Pages sho
 corresponding-author marks, acknowledgments, funding statements or reference lists. Before this parser only the
 generic one read these pages: the abstract under its "Abstract:" label, no authors.
 """
+from parseland_lib import soup_index as _sx
 import re
 
 from parseland_lib.publisher.parsers.parser import PublisherParser
@@ -29,9 +30,9 @@ def _has_article_title(soup):
     """The page's <title> is the article view's: the cheap first test of the claim. Every parser's claim runs on every
     page (#2239: under 0.5 ms a page it does not claim), so <title> is reached through direct children only and
     nothing walks the whole tree until this passes."""
-    html = soup.find("html", recursive=False)
+    html = _sx.find(soup, "html", recursive=False)
     head = (html or soup).find("head", recursive=False)
-    title = head.find("title", recursive=False) if head is not None else None
+    title = _sx.find(head, "title", recursive=False) if head is not None else None
     return title is not None and title.get_text().strip() in _TITLES
 
 
@@ -42,7 +43,7 @@ class IJPROnline(PublisherParser):
 
     def _span(self, field):
         for grid in _GRIDS:
-            if span := self.soup.find("span", id=_FIELD_ID.format(grid=grid, field=field)):
+            if span := _sx.find(self.soup, "span", id=_FIELD_ID.format(grid=grid, field=field)):
                 return span
         return None
 
@@ -50,8 +51,8 @@ class IJPROnline(PublisherParser):
         if not _has_article_title(self.soup) or self._span("Author") is None:
             return False
         doi = self._span("DOI")
-        return bool((doi is not None and doi.find("a", href=_SITE_MARKS))
-                    or self.soup.find("img", src=_SITE_MARKS))
+        return bool((doi is not None and _sx.find(doi, "a", href=_SITE_MARKS))
+                    or _sx.find(self.soup, "img", src=_SITE_MARKS))
 
     def authors_found(self):
         return self.is_publisher_specific_parser() and bool(self.parse_authors())

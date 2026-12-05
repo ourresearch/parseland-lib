@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 import copy
 import re
 from urllib.parse import urlparse
@@ -31,9 +32,9 @@ def is_scielo_br_page(soup, resolved_url):
     """A www.scielo.br article page, by the URL it was fetched from, its own og:url or its canonical link."""
     def lookups():
         yield resolved_url
-        og = soup.find("meta", attrs={"property": "og:url"})
+        og = _sx.find(soup, "meta", attrs={"property": "og:url"})
         yield og.get("content") if og is not None else None
-        canonical = soup.find("link", attrs={"rel": "canonical"})
+        canonical = _sx.find(soup, "link", attrs={"rel": "canonical"})
         yield canonical.get("href") if canonical is not None else None
 
     for url in lookups():
@@ -76,11 +77,11 @@ def scielo_corresponding_marks(soup):
       "Endereço para correspondência X", "Address for correspondence: X"), or a div.correspondence that starts with it.
     """
     names = []
-    for dropdown in soup.select("div.contribGroup span.dropdown"):
-        link, box = dropdown.select_one("a"), dropdown.select_one("ul")
+    for dropdown in _sx.select(soup, "div.contribGroup span.dropdown"):
+        link, box = _sx.select_one(dropdown, "a"), _sx.select_one(dropdown, "ul")
         if link is None or box is None:
             continue
-        if box.select_one(".corresp") is not None or SCIELO_CORR_RE.search(_squash(box.get_text(" "))):
+        if _sx.select_one(box, ".corresp") is not None or SCIELO_CORR_RE.search(_squash(box.get_text(" "))):
             name = _squash(link.get_text(" "))
             if name and name not in names:
                 names.append(name)
@@ -88,14 +89,14 @@ def scielo_corresponding_marks(soup):
         return {"names": names}
 
     corr_bylines, mail_bylines = [], []
-    for footnote in soup.select("span.ref.footnote"):
-        text = _squash(" ".join([footnote.get_text(" ")] + [a.get("data-ref") or "" for a in footnote.select("[data-ref]")]))
+    for footnote in _sx.select(soup, "span.ref.footnote"):
+        text = _squash(" ".join([footnote.get_text(" ")] + [a.get("data-ref") or "" for a in _sx.select(footnote, "[data-ref]")]))
         if SCIELO_CORR_RE.search(text):
             corr_bylines.append(_byline_text_before(footnote))
         elif EMAIL_RE.search(text) and len(text) < 200:
             mail_bylines.append(_byline_text_before(footnote))
     # the note texts are taken now (parsers edit the soup) and searched for labels only if the footnotes don't decide
-    boxes = [(box, _squash(box.get_text(" "))) for box in soup.select("div.corresp, div.correspondence")]
+    boxes = [(box, _squash(box.get_text(" "))) for box in _sx.select(soup, "div.corresp, div.correspondence")]
     lead_heads = [text[:110] for box, text in boxes if "correspondence" in box.get("class", [])]
     texts = [text for _, text in boxes] + [_squash(soup.get_text(" "))]
     return {"bylines": corr_bylines, "mail_bylines": mail_bylines, "lead_heads": lead_heads, "texts": texts}
@@ -142,10 +143,10 @@ class SciELO(PublisherParser):
         return self.domain_in_meta_og_url('www.scielo.br')
 
     def authors_found(self):
-        return bool(self.soup.select('div.contribGroup span.dropdown'))
+        return bool(_sx.select(self.soup, 'div.contribGroup span.dropdown'))
 
     def parse_authors(self):
-        authors_tags = self.soup.select('div.contribGroup span.dropdown')
+        authors_tags = _sx.select(self.soup, 'div.contribGroup span.dropdown')
         authors = []
         for tag in authors_tags:
             author = {
@@ -153,11 +154,11 @@ class SciELO(PublisherParser):
                 'is_corresponding': None,
                 'affiliations': []
             }
-            if name_tag := tag.select_one('a'):
+            if name_tag := _sx.select_one(tag, 'a'):
                 author['name'] = name_tag.text.strip()
             else:
                 continue
-            for aff_tag in tag.select_one('ul').children:
+            for aff_tag in _sx.select_one(tag, 'ul').children:
                 if isinstance(aff_tag, NavigableString) and len(
                         aff_tag.text.strip()) > 5:
                     aff = unidecode.unidecode(aff_tag.text.strip('\n ,'))
@@ -187,12 +188,12 @@ def classic_scielo_urls(soup):
     """The page's own addresses on SciELO's classic platform (".../scielo.php?script=sci_arttext&pid=..."), from the
     head's canonical link and citation_*_html_url tags. Reads only the head's own children: production asks every
     parser on every page, so this must stay cheap (#2239)."""
-    root = soup.html
-    head = root.find("head", recursive=False) if root is not None else None
+    root = _sx.child(soup, "html")
+    head = _sx.find(root, "head", recursive=False) if root is not None else None
     if head is None:
         return []
     urls = []
-    for tag in head.find_all(("link", "meta"), recursive=False):
+    for tag in _sx.find_all(head, ("link", "meta"), recursive=False):
         if tag.name == "link":
             url = tag.get("href") if "canonical" in (tag.get("rel") or []) else None
         else:
@@ -236,12 +237,12 @@ def _byline_aff_texts(soup):
     """The XML-built page's affiliations by anchor: <p class="aff"><a name="aff1"></a><sup>1</sup> text</p> -> {"aff1":
     text}, with the leading label and a trailing contact (e-mail) left off."""
     out = {}
-    for para in soup.select("p.aff"):
-        anchor = para.find("a", attrs={"name": True})
+    for para in _sx.select(soup, "p.aff"):
+        anchor = _sx.find(para, "a", attrs={"name": True})
         if anchor is None or anchor["name"] in out:
             continue
         para = copy.copy(para)
-        for tag in para.select('a.__cf_email__, a[href^="mailto:"]'):
+        for tag in _sx.select(para, 'a.__cf_email__, a[href^="mailto:"]'):
             tag.decompose()
         for child in list(para.children):  # the label: the anchor and the "1" / "*" superscript before any text
             if isinstance(child, NavigableString):
@@ -261,17 +262,17 @@ def _byline_aff_texts(soup):
 def _byline_names(soup):
     """The XML-built page's byline as [(name, ["aff1", ...])]: one <p class="author"> per author, or (older pages) the
     names inline in <div class="autores">, separated by commas, each followed by its <sup><a href="#aff1">."""
-    box = next((div for div in soup.select("div.autores") if div.get_text(strip=True)), None)
+    box = next((div for div in _sx.select(soup, "div.autores") if div.get_text(strip=True)), None)
     if box is None:
         return []
-    paras = box.select("p.author")
+    paras = _sx.select(box, "p.author")
     if paras:
-        return [((para.select_one("span.author-name") or para).get_text(" "),
-                 [a["href"][1:] for a in para.select('a[href^="#aff"]')]) for para in paras]
+        return [((_sx.select_one(para, "span.author-name") or para).get_text(" "),
+                 [a["href"][1:] for a in _sx.select(para, 'a[href^="#aff"]')]) for para in paras]
     out, name, ids, closed = [], "", [], False
     for child in box.children:
         if isinstance(child, Tag) and child.name == "sup":
-            ids += [a["href"][1:] for a in child.select('a[href^="#aff"]')]
+            ids += [a["href"][1:] for a in _sx.select(child, 'a[href^="#aff"]')]
             closed = True
             continue
         for i, part in enumerate((child.get_text(" ") if isinstance(child, Tag) else str(child)).split(",")):

@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 import re
 
 from bs4 import NavigableString, Tag
@@ -31,11 +32,11 @@ class KCIPortal(PublisherParser):
         # as before.
         claim = self.__dict__.get("_kci_claim")
         if claim is None:
-            head = self.soup.head
+            head = _sx.child(self.soup, "head")
             if head is None:
-                claim = bool(self.soup.select_one(_LANDING_ASSETS))
+                claim = bool(_sx.select_one(self.soup, _LANDING_ASSETS))
             else:
-                claim = head.find("link", href=_is_landing_asset) is not None
+                claim = _sx.find(head, "link", href=_is_landing_asset) is not None
             self._kci_claim = claim
         return claim
 
@@ -43,18 +44,18 @@ class KCIPortal(PublisherParser):
         return self.is_publisher_specific_parser() and bool(self._byline())
 
     def _byline(self):
-        tag = self.soup.select_one("div.articleInfo div.author")
+        tag = _sx.select_one(self.soup, "div.articleInfo div.author")
         return tag if tag and tag.get_text(strip=True) else None
 
     def _affiliations(self):
         """{"1": "서울대학교", ...}: each div.attach line is "<sup>n</sup>institution"."""
         affs = {}
-        for p in self.soup.select("div.articleInfo div.attach p"):
-            sup = p.find("sup")
+        for p in _sx.select(self.soup, "div.articleInfo div.attach p"):
+            sup = _sx.find(p, "sup")
             if not sup:
                 continue
             key = sup.get_text(strip=True)
-            text = " ".join("".join(str(s) for s in p.find_all(string=True) if s.parent is not sup).split())
+            text = " ".join("".join(str(s) for s in _sx.find_all(p, string=True) if s.parent is not sup).split())
             if key and text:
                 affs[key] = text
         return affs
@@ -66,7 +67,7 @@ class KCIPortal(PublisherParser):
         byline = self._byline()
         # each name is closed by its mark, so a comma inside one ("Kim, Pil-dong<sup>1</sup>") stays; a byline with
         # no marks at all is a plain comma list
-        marked = bool(byline.find("sup") or byline.select_one("span.num"))
+        marked = bool(_sx.find(byline, "sup") or _sx.select_one(byline, "span.num"))
         authors, name = [], []
 
         def close(keys=()):
@@ -95,16 +96,16 @@ class KCIPortal(PublisherParser):
     def _references(self):
         """The list under "참고문헌(N)": whole when it has N entries. Items of the Full Text XML variant (li.ref, with
         JATS markup leaking into the text) are left alone."""
-        for heading in self.soup.select("div.articleBody div.box > h1"):
+        for heading in _sx.select(self.soup, "div.articleBody div.box > h1"):
             m = _REF_HEADING.match(heading.get_text(" ", strip=True))
             if not m:
                 continue
-            items = heading.parent.select("ol.innerBox > li")
+            items = _sx.select(heading.parent, "ol.innerBox > li")
             if not items or any("ref" in (li.get("class") or []) for li in items):
                 return None, False
             refs = []
             for li in items:
-                link = li.select_one('a[href*="doi.org/10."]')
+                link = _sx.select_one(li, 'a[href*="doi.org/10."]')
                 doi = _DOI.search(link["href"].strip()) if link else None
                 refs.append({"position": len(refs) + 1, "raw": _text(li), "doi": doi.group(1) if doi else None})
             whole = int(m.group(1)) == len(refs) and all(r["raw"] for r in refs)

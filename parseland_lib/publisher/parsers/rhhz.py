@@ -23,6 +23,7 @@ Not read: the hidden "author-box" pop-up (a template sample with a fixed name), 
 (zoores.ac.cn, ati.ac.cn: its byline carries no authorTag and no affiliations), and acknowledgments (a few
 full-text pages, each marked up differently).
 """
+from parseland_lib import soup_index as _sx
 import copy
 import re
 
@@ -60,11 +61,14 @@ def _template_head(soup):
     script from its assets? Each is on all 170 claimed pages of 1,892 stored ones (46 sites). Every parser's claim runs
     on every page (#2239: under 0.5 ms a page it does not claim), so <head> is reached through direct children only
     and searched alone. None when there is no <head>: such a page is searched whole, as before."""
-    html = soup.find("html", recursive=False)
+    html = _sx.find(soup, "html", recursive=False)
     head = (html or soup).find("head", recursive=False)
     if head is None:
         return None
-    for tag in head.find_all(("meta", "link", "script")):
+    if _sx.values_absent(soup, ("name", "citation_state"), ("href", _ASSETS), ("src", _ASSETS)):
+        return False  # (no value it looks for is on the page; only "İ" lower-cases to a letter of the name, and
+        # into two characters)
+    for tag in _sx.find_all(head, ("meta", "link", "script")):
         if tag.name == "meta":
             if (tag.get("name") or "").lower() == "citation_state":
                 return True
@@ -97,11 +101,11 @@ class Rhhz(PublisherParser):
         """The page's first byline: a ul.article-author whose items carry a name and the template's authorTag."""
         if not hasattr(self, "_byline_found"):  # authors_found, parse and the claim each ask: look once per page
             self._byline_found = (None, [])
-            for block in self.soup.select("ul.article-author"):
+            for block in _sx.select(self.soup, "ul.article-author"):
                 if block.find_parent(class_="author-box"):
                     continue
-                items = [li for li in block.find_all("li", recursive=False) if li.select_one("a.mainColor")]
-                if items and block.select_one("li > sup.authorTag"):
+                items = [li for li in _sx.find_all(block, "li", recursive=False) if _sx.select_one(li, "a.mainColor")]
+                if items and _sx.select_one(block, "li > sup.authorTag"):
                     self._byline_found = (block, items)
                     break
         return self._byline_found
@@ -125,9 +129,9 @@ class Rhhz(PublisherParser):
                 break
             if el.name != "li" or "article-author-address" not in classes or el.find_parent(class_="author-box"):
                 continue
-            span = el.find("span")
+            span = _sx.find(el, "span")
             label = re.sub(r"[\s.:：、)）]", "", span.get_text()) if span else ""
-            body = el.select_one(".lostOf")
+            body = _sx.select_one(el, ".lostOf")
             if body is not None:
                 text = _text(body)
             else:
@@ -158,7 +162,7 @@ class Rhhz(PublisherParser):
     @staticmethod
     def _tags(li):
         tokens = []
-        for tag in li.select(".com-num"):
+        for tag in _sx.select(li, ".com-num"):
             value = tag.get("data-tagval") or tag.get("data-tagVal") or tag.get_text()
             tokens += [t for t in re.split(r"[\s,，;；]+", value) if t]
         return tokens
@@ -166,8 +170,8 @@ class Rhhz(PublisherParser):
     @staticmethod
     def _emails(li):
         found = []
-        name = li.select_one("a.mainColor")
-        for value in [name.get("data-relate", "") if name else ""] + [t.get("title", "") for t in li.select(
+        name = _sx.select_one(li, "a.mainColor")
+        for value in [name.get("data-relate", "") if name else ""] + [t.get("title", "") for t in _sx.select(li, 
                 ".com-user, .com-mail")]:
             found += [e.lower() for e in _EMAIL.findall(value)]
         return found
@@ -181,7 +185,7 @@ class Rhhz(PublisherParser):
         tags = [self._tags(li) for li in items]
         authors = []
         for li, tokens in zip(items, tags):
-            name = " ".join(li.select_one("a.mainColor").get_text(" ", strip=True).split())
+            name = " ".join(_sx.select_one(li, "a.mainColor").get_text(" ", strip=True).split())
             if not name or _ET_AL.match(name):
                 continue
             if len(addresses) == 1:
@@ -200,7 +204,7 @@ class Rhhz(PublisherParser):
     def _corresponding_lines(self):
         """The text after each "通讯作者:" / "Corresponding author:" label in the author-info blocks."""
         lines = []
-        for box in self.soup.select("ul.about-author, ul.about-article, .com-author-info"):
+        for box in _sx.select(self.soup, "ul.about-author, ul.about-article, .com-author-info"):
             if box.find_parent(class_="author-box"):
                 continue
             text = _text(box)
@@ -251,7 +255,7 @@ class Rhhz(PublisherParser):
 
     def parse_funding_statement(self):
         texts = []
-        for tag in self.soup.select(".article-fundPrjs, li.fundwrap"):
+        for tag in _sx.select(self.soup, ".article-fundPrjs, li.fundwrap"):
             if tag.find_parent(class_="author-box") or tag.find_parent(class_="article-fundPrjs"):
                 continue
             text = _FUND_LABEL.sub("", _text(tag)).strip()
@@ -265,27 +269,27 @@ class Rhhz(PublisherParser):
 
     def parse_references(self):
         """(references, references_complete) from the first reference table on the page."""
-        wrap = next((w for w in self.soup.select("div.References-wrap") if w.select("tr.document-box")), None)
+        wrap = next((w for w in _sx.select(self.soup, "div.References-wrap") if _sx.select(w, "tr.document-box")), None)
         if wrap is None:
             return None, False
         refs, numbers = [], []
-        for row in wrap.select("tr.document-box"):
-            cell = row.select_one("td.td2")
+        for row in _sx.select(wrap, "tr.document-box"):
+            cell = _sx.select_one(row, "td.td2")
             if cell is None:
                 continue
             shown = copy.copy(cell)  # never edit the page
-            for link in shown.find_all("a"):
+            for link in _sx.find_all(shown, "a"):
                 if _REF_BUTTON.match(link.get_text()) or "crossref-img" in (link.get("class") or []):
                     link.decompose()
             raw = re.sub(r"\s+([,.;:])", r"\1", _text(shown))  # "<i>Title</i>, 2019": no space before the comma
             if not raw:
                 continue
-            num = row.select_one("td.td1")
+            num = _sx.select_one(row, "td.td1")
             digits = re.sub(r"\D", "", num.get_text()) if num else ""
             if digits:
                 numbers.append(int(digits))
             doi = None
-            for link in cell.find_all("a", href=True):
+            for link in _sx.find_all(cell, "a", href=True):
                 m = _DOI.search(link["href"].replace("%2F", "/"))
                 if m and "doi.org/" in link["href"]:
                     doi = m.group(1).rstrip(".,;")
@@ -293,7 +297,7 @@ class Rhhz(PublisherParser):
             refs.append({"position": len(refs) + 1, "raw": raw, "doi": doi})
         if not refs:
             return None, False
-        stated = [int(n) for n in _STATED_COUNT.findall(_text(self.soup.body) if self.soup.body else "")]
+        stated = [int(n) for n in _STATED_COUNT.findall(_text(_sx.child(self.soup, "body")) if _sx.child(self.soup, "body") else "")]
         if numbers:
             complete = len(numbers) == len(refs) and numbers == list(range(1, len(refs) + 1))
             complete = complete and all(n == len(refs) for n in stated)

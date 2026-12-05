@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 import json
 import re
 
@@ -45,22 +46,22 @@ class ResearchSquare(PublisherParser):
         return self.domain_in_meta_og_url("researchsquare.com")
 
     def authors_found(self):
-        return bool(self.soup.select('div.authors-expanded div.author'))
+        return bool(_sx.select(self.soup, 'div.authors-expanded div.author'))
 
     def parse(self):
         results = []
         authors = []
-        if author_section := self.soup.find("div", class_="authors-expanded"):
-            authors = author_section.findAll("div", class_="author")
+        if author_section := _sx.find(self.soup, "div", class_="authors-expanded"):
+            authors = _sx.find_all(author_section, "div", class_="author")
         for author in authors:
-            name = author.find("h5").text.strip()
+            name = _sx.find(author, "h5").text.strip()
 
             is_corresponding = (
                 True if "corresponding author" in author.text.lower() else False
             )
 
             affiliations = []
-            affiliations_soup = author.findAll("h6")
+            affiliations_soup = _sx.find_all(author, "h6")
             for aff in affiliations_soup:
                 if "corresponding" in aff.text.lower():
                     break

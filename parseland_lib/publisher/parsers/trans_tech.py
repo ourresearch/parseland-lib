@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 import copy
 import re
 from urllib.parse import unquote
@@ -23,22 +24,22 @@ class TransTechPub(PublisherParser):
         # of the page only when the head has none (lxml moves a broken head's tags into the body: 1 page in 300 from
         # other templates). The answer is kept: authors_found(), parse() and the caller all ask (oxjob #2268).
         if getattr(self, '_claimed', None) is None:
-            head = self.soup.head
-            meta = head.find('meta', attrs={'name': _PUBLISHER_TAG}) if head is not None else None
+            head = _sx.child(self.soup, "head")
+            meta = _sx.find(head, 'meta', attrs={'name': _PUBLISHER_TAG}) if head is not None else None
             if meta is None:
-                meta = self.soup.find('meta', attrs={'name': _PUBLISHER_TAG})
+                meta = _sx.find(self.soup, 'meta', attrs={'name': _PUBLISHER_TAG})
             self._claimed = meta is not None and 'Trans Tech' in meta['content']
         return self._claimed
 
     def authors_found(self):
         # The claim first: on a page with no "Authors" this search reads .text on every tag (2.8 ms a page). A page
         # this parser does not claim never takes its byline, which has no affiliations (oxjob #2268).
-        return self.is_publisher_specific_parser() and bool(self.soup.find(
+        return self.is_publisher_specific_parser() and bool(_sx.find(self.soup, 
             lambda tag: 'Authors' in tag.text))
 
     def parse_authors(self):
         authors = []
-        if authors_headings := remove_parents(self.soup.find_all(
+        if authors_headings := remove_parents(_sx.find_all(self.soup, 
             lambda tag: 'Authors' in tag.text)):
             authors_heading = authors_headings[0]
             authors_tags = authors_heading.parent.parent.find_next_sibling().find_all('a')
@@ -51,7 +52,7 @@ class TransTechPub(PublisherParser):
         return authors
 
     def parse_abstract(self):
-        return self.soup.select_one('.abstract-block-description p').text
+        return _sx.select_one(self.soup, '.abstract-block-description p').text
 
     def parse_references(self):
         """The page's reference list (div.references-block, one div.reference-text per entry): (references, complete).
@@ -60,13 +61,13 @@ class TransTechPub(PublisherParser):
         # imported here: back_matter imports this package's utils, which imports every parser
         from parseland_lib.back_matter import _clean_doi, _pick_doi, _printed_doi
         refs, numbers = [], []
-        for position, entry in enumerate(self.soup.select('.references-block .reference-text'), start=1):
-            first = entry.find('p')
+        for position, entry in enumerate(_sx.select(self.soup, '.references-block .reference-text'), start=1):
+            first = _sx.find(entry, 'p')
             if first is None:
                 numbers.append(None)
                 continue
             first = copy.copy(first)  # the other parsers still read this soup
-            label = first.find('span')
+            label = _sx.find(first, 'span')
             number = _LABEL.match(label.get_text(strip=True)) if label else None
             numbers.append(int(number.group(1)) if number else None)
             if number:
@@ -74,13 +75,13 @@ class TransTechPub(PublisherParser):
             raw = squash(first.get_text())
             if not raw:
                 continue
-            link = next((a for a in entry.find_all('a', href=True)
+            link = next((a for a in _sx.find_all(entry, 'a', href=True)
                          if 'doi.org/10.' in a['href'] and 'scholar' not in a['href']), None)
             linked = _clean_doi(unquote(link['href'])) if link is not None else None
             refs.append({'position': position, 'raw': raw, 'doi': _pick_doi(linked, _printed_doi(raw))})
         if not refs:
             return None, False
-        tags = len(self.soup.find_all('meta', attrs={'name': 'citation_reference'}))
+        tags = len(_sx.find_all(self.soup, 'meta', attrs={'name': 'citation_reference'}))
         complete = (len(refs) == len(numbers) and numbers == list(range(1, len(numbers) + 1))
                     and tags in (0, len(numbers)))
         return refs, complete

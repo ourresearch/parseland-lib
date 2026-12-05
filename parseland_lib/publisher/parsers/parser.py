@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 import bisect
 import copy
 import re
@@ -118,6 +119,10 @@ def _ident(node):
     return " ".join([node.get("id") or ""] + (node.get("class") or []))
 
 
+def _names_abstract(value):
+    return "abstract" in value.lower()
+
+
 def _in_page_chrome(el):
     node = el
     while node is not None and node.name not in ("body", "html", "[document]"):
@@ -182,7 +187,7 @@ def _is_author_bio_block(block, text):
         return False  # both tests below need the text to open with such a wording: no search for a heading
     if _AUTHOR_BIO_HEADING.match(text):
         return True  # the block is that heading alone ("<p><strong>Author Biography</strong></p>")
-    head = block.find(_HEADING_TAG)
+    head = _sx.find(block, _HEADING_TAG)
     label = head.get_text(" ", strip=True) if head is not None else ""
     return len(label) <= 60 and text.startswith(label) and bool(_AUTHOR_BIO_HEADING.match(label))
 
@@ -232,10 +237,10 @@ def _text_without_keywords(block):
     of its text."""
     # shortcut: direct children that are blocks only (a <span class="keyword"> inside a sentence is a highlighted
     # word, and stays); a keyword list nested deeper in the block, or in a <span>, is still read.
-    if not any(_is_keyword_list(el) for el in block.find_all(True, recursive=False)):
+    if not any(_is_keyword_list(el) for el in _sx.find_all(block, True, recursive=False)):
         return block.get_text(" ", strip=True)
     block = copy.copy(block)  # never edit the page other readers use
-    for el in block.find_all(True, recursive=False):
+    for el in _sx.find_all(block, True, recursive=False):
         if _is_keyword_list(el):
             el.decompose()
     return block.get_text(" ", strip=True)
@@ -265,17 +270,17 @@ def _text_after(anchor):
             break
         # the block the text starts in may print the keyword list too: never abstract text (#2239 round 4)
         t = _text_without_keywords(sib) if first is None else sib.get_text(" ", strip=True)
-        if name == "tr" and sib.find("th") is not None and sib.find("td") is not None:
+        if name == "tr" and _sx.find(sib, "th") is not None and _sx.find(sib, "td") is not None:
             # a label / value row (WEKO repositories: <th>Description</th><td>the abstract</td> in the row after
             # the one that types it "Abstract"): the value cells are the text, not the row's own label (#2239)
-            t = " ".join(td.get_text(" ", strip=True) for td in sib.find_all("td")).strip()
+            t = " ".join(td.get_text(" ", strip=True) for td in _sx.find_all(sib, "td")).strip()
             if not t and first is None:
                 return ""  # the labelled value is empty
         if name == "section" and structured and t:
             # a part of the abstract's container with its own heading: a lay summary is not the abstract (the
             # rubric leaves plain-language summaries out; PMC prints MDPI's "Simple Summary" first), and the
             # part headed "Abstract" is, without that label (#2239)
-            part_heading = sib.find(_HEADING_TAG)
+            part_heading = _sx.find(sib, _HEADING_TAG)
             label = part_heading.get_text(" ", strip=True) if part_heading is not None else ""
             if _LAY_SUMMARY_HEADING.match(label):
                 skipped = True
@@ -287,7 +292,7 @@ def _text_after(anchor):
                 if name in ("td", "dd") or "value" in " ".join(sib.get("class") or []):
                     return ""  # the labelled value is empty
                 # an empty paragraph is where the text would be; an empty <div> may be a rule under the heading
-                empty_block = empty_block or (name == "p" and sib.find(True) is None)
+                empty_block = empty_block or (name == "p" and _sx.find(sib, True) is None)
                 continue
             if _ABSTRACT_HEADING.match(t):
                 break
@@ -298,7 +303,7 @@ def _text_after(anchor):
                 return ""
             # a list of links (tabs, downloads, related items) is not an abstract; a short link line between the
             # heading and the text ("Read online" on DOAJ records) is skipped
-            if sum(len(a.get_text(strip=True)) for a in sib.find_all("a")) > 0.5 * len(t):
+            if sum(len(a.get_text(strip=True)) for a in _sx.find_all(sib, "a")) > 0.5 * len(t):
                 if "abstract" in _ident(sib).lower():
                     return ""  # the abstract's own block holds a link and nothing else (RSNA: "Supplemental material
                     # is available for this article."): it is empty, and the text after its wrapper is the body
@@ -311,7 +316,7 @@ def _text_after(anchor):
             parts.append(t)
             # a structured abstract, one <div> per part (pjph.eu: "<div><strong>Introduction.</strong> ...</div>
             # <div><strong>Aim.</strong> ...</div>"): the blocks marked up like the first one are its other parts
-            div_parts = name == "div" and bool(_PART_LABEL.match(t)) and sib.find(_HEADING_TAG) is None
+            div_parts = name == "div" and bool(_PART_LABEL.match(t)) and _sx.find(sib, _HEADING_TAG) is None
             first_attrs = sib.attrs
         elif inline_run and (name in _INLINE_RUN or name == "br"):
             if t:
@@ -322,7 +327,7 @@ def _text_after(anchor):
             if _KEYWORD_LINE.match(t) or _AUTHOR_BIO_HEADING.match(t):
                 break  # the keyword line ("<p><strong>Palavras-chave</strong>: ...</p>") or the next section's heading
             parts.append(t)  # a multi-paragraph abstract
-        elif div_parts and name == "div" and t and sib.attrs == first_attrs and sib.find(_HEADING_TAG) is None:
+        elif div_parts and name == "div" and t and sib.attrs == first_attrs and _sx.find(sib, _HEADING_TAG) is None:
             parts.append(t)
         elif name == "section" and first == "section" and t and structured:
             # a structured abstract, one <section> per part (PMC: Introduction / Case Report / Conclusion); its
@@ -341,9 +346,32 @@ def _text_after(anchor):
     return re.sub(r"\s+", " ", " ".join(parts)).strip()
 
 
+_MARKUP_RUN = re.compile(r"<[^<>]*>")
+_NOT_ALNUM = re.compile(r"[\W_]+")
+
+
 def _alnum(text):
     """Letters and digits only, lower case: a key that ignores markup, spacing, punctuation and entities."""
-    return re.sub(r"[\W_]+", "", re.sub(r"<[^<>]*>", " ", text or "")).lower()
+    text = text or ""
+    if "<" in text:  # (else no markup to replace)
+        text = _MARKUP_RUN.sub(" ", text)
+    return _NOT_ALNUM.sub("", text).lower()
+
+
+# a letter with no case that no character lower-cases to, and no case-ignorable one: between two texts it keeps each
+# one's lower-casing its own (a final sigma's included), and _NOT_ALNUM keeps it
+_ALNUM_JOINT = "\ua66e"
+
+
+def _alnum_each(texts):
+    """[_alnum(text) for text in texts], in one pass over all of them when the joint is in none."""
+    if len(texts) < 8:
+        return [_alnum(text) for text in texts]
+    pieces = [_MARKUP_RUN.sub(" ", text) if "<" in text else text for text in texts]
+    joined = _ALNUM_JOINT.join(pieces)
+    if joined.count(_ALNUM_JOINT) != len(pieces) - 1:
+        return [_alnum(text) for text in texts]
+    return _NOT_ALNUM.sub("", joined).lower().split(_ALNUM_JOINT)
 
 
 _PROSE_WORD = re.compile(r"(?<![^\W\d_])[a-zà-ÿ][^\W\d_]{3,}")  # a lower-case word of four letters or more
@@ -418,19 +446,19 @@ def frontmatter_abstract(soup):
     meeting abstracts and research letters, bare paragraphs with no heading. Their meta tags cut it to the first
     200 characters or first section (oxjob #1794 for Elsevier, #1800 for the rest).
     """
-    block = soup.select_one('#abstracts[data-extent="frontmatter"]')
+    block = _sx.select_one(soup, '#abstracts[data-extent="frontmatter"]')
     if block is None:
         return None
     block = copy.copy(block)  # never edit the page other parsers read
-    for figure in block.select(_FRONTMATTER_FIGURES):  # also CABI chapters whose "Abstract" is a figure caption
+    for figure in _sx.select(block, _FRONTMATTER_FIGURES):  # also CABI chapters whose "Abstract" is a figure caption
         figure.decompose()
-    sections = block.find_all("section")
+    sections = _sx.find_all(block, "section")
     if sections:
         chosen = next((s for s in sections if s.get("id") in ("author-abstract", "abstract")), None)
         if chosen is None:
             return None
         text = chosen.get_text(" ", strip=True)
-        heading = chosen.find(re.compile("^h[1-6]$"))
+        heading = _sx.find(chosen, re.compile("^h[1-6]$"))
         heading_text = heading.get_text(" ", strip=True) if heading is not None else ""
         if heading_text and text.startswith(heading_text):
             text = text[len(heading_text):]
@@ -464,10 +492,10 @@ def silverchair_abstract(soup):
     publisher parser claims (the new pubs.aip.org) came out with no abstract (oxjob #1800). Paragraph text is
     joined as Oxford's parser does it (tag.text keeps CO<sub>2</sub> as CO2).
     """
-    section = soup.select_one("div.widget-ArticleFulltext section.abstract")
+    section = _sx.select_one(soup, "div.widget-ArticleFulltext section.abstract")
     if section is None:
         return None
-    paras = [p.text.strip() for p in section.find_all("p") if p.text and p.text.strip()]
+    paras = [p.text.strip() for p in _sx.find_all(section, "p") if p.text and p.text.strip()]
     text = "\n".join(paras) if paras else " ".join(section.text.split())
     text = re.sub(r"^abstract[:.]?\s*", "", text.strip(), flags=re.I)
     return text or None
@@ -507,13 +535,13 @@ def world_scientific_abstract(soup):
     "…" or mid-sentence, World Scientific's preview of a chapter that has no abstract (24 of 32 texts ending in "…"
     read as the chapter's opening, not a summary).
     """
-    context = soup.select_one('meta[name="pbContext"]')
+    context = _sx.select_one(soup, 'meta[name="pbContext"]')
     if context is None or "wspc-site" not in (context.get("content") or ""):
         return None
-    block = soup.select_one("div.NLM_abstract") or soup.select_one("div.abstractSection.abstractInFull")
+    block = _sx.select_one(soup, "div.NLM_abstract") or _sx.select_one(soup, "div.abstractSection.abstractInFull")
     if block is None:
         return None
-    paras = [p.get_text(" ", strip=True) for p in block.find_all("p")]
+    paras = [p.get_text(" ", strip=True) for p in _sx.find_all(block, "p")]
     paras = [p for p in paras if p]
     text = "\n".join(paras) if paras else block.get_text(" ", strip=True)
     text = re.sub(r"^abstract\s*[:.]?\s*", "", re.sub(r"[ \t\r\f\v]+", " ", text).strip(), flags=re.I)
@@ -537,19 +565,19 @@ def world_scientific_corresponding_names(soup):
     "Correspondence to: Dr. ..." in the same card (9 of 48 marked pages). Only a paragraph that opens with such a
     label counts: an e-mail alone is not a mark here (many cards carry one).
     """
-    context = soup.select_one('meta[name="pbContext"]')
+    context = _sx.select_one(soup, 'meta[name="pbContext"]')
     if context is None or "wspc-site" not in (context.get("content") or ""):
         return []
-    wrapper = soup.select_one("div.loa-wrapper")
+    wrapper = _sx.select_one(soup, "div.loa-wrapper")
     if wrapper is None:
         return []
     names = []
-    for tab in wrapper.select("div.accordion-tabbed__tab-mobile"):
-        info = tab.select_one("div.author-info")
-        name_tag = tab.select_one("a.author-name")
+    for tab in _sx.select(wrapper, "div.accordion-tabbed__tab-mobile"):
+        info = _sx.select_one(tab, "div.author-info")
+        name_tag = _sx.select_one(tab, "a.author-name")
         if info is None or name_tag is None:
             continue
-        if not any(_WS_CORRESPONDING.match(p.get_text(" ", strip=True)) for p in info.find_all("p")):
+        if not any(_WS_CORRESPONDING.match(p.get_text(" ", strip=True)) for p in _sx.find_all(info, "p")):
             continue
         name = name_tag.get("title") or name_tag.get_text(" ", strip=True)
         name = re.sub(r"\s+", " ", name).strip(" *†‡§,;")
@@ -578,10 +606,10 @@ def silverchair_corresponding_cards(cards):
     kinds = []
     for card in cards:
         notes = [re.sub(r"\s+", " ", block.get_text(" ", strip=True))
-                 for block in card.select(".info-author-correspondence")]
+                 for block in _sx.select(card, ".info-author-correspondence")]
         notes = [n for n in notes if not (_SILVERCHAIR_ADDRESS_NOTE.match(n) and "@" not in n
                                           and not re.search(r"correspond|email\s*protected", n, re.I))]
-        if card.select_one("a.xref-corresp"):
+        if _sx.select_one(card, "a.xref-corresp"):
             kinds.append("link")
         elif not notes:
             kinds.append(None)
@@ -600,11 +628,11 @@ def silverchair_corresponding_names(soup):
     winning parser reads meta tags and marked no one (oxjob #1805).
     """
     names = []
-    for tag in silverchair_corresponding_cards(soup.select(".al-author-name")):
-        name_tag = tag.select_one(".info-card-name") or tag.select_one("a.linked-name")
+    for tag in silverchair_corresponding_cards(_sx.select(soup, ".al-author-name")):
+        name_tag = _sx.select_one(tag, ".info-card-name") or _sx.select_one(tag, "a.linked-name")
         if name_tag is not None:
             # the card name may carry a footnote label ("Nien-Hui Ge a)" on AIP) or a trailing '*'
-            text = " ".join(s for s in name_tag.find_all(string=True)
+            text = " ".join(s for s in _sx.find_all(name_tag, string=True)
                             if s.find_parent(class_="info-card-footnote") is None and s.find_parent("sup") is None)
             names.append(re.sub(r"\s+", " ", text).strip(" *†‡§,;"))
     return names
@@ -633,7 +661,7 @@ class PublisherParser(Parser, ABC):
                 "genre": None}
 
     def domain_in_canonical_link(self, domain):
-        canonical_link = self.soup.find("link", {"rel": "canonical"})
+        canonical_link = _sx.remembered(self.soup, "canonical link", self._canonical_link)
         return (
                 canonical_link
                 and canonical_link.get("href")
@@ -641,31 +669,44 @@ class PublisherParser(Parser, ABC):
         )
 
 
+    # (the tags the claim tests read, each looked up once per page: see soup_index.remembered)
+    def _canonical_link(self):
+        return _sx.find(self.soup, "link", {"rel": "canonical"})
+
+    def _meta_og_url(self):
+        return _sx.find(self.soup, "meta", property="og:url") or _sx.select_one(self.soup, 'meta[name="og:url"]')
+
+    def _meta_journal_title(self):
+        return _sx.select_one(self.soup, 'meta[name="citation_journal_title"]')
+
+    def _meta_publisher(self):
+        return _sx.select_one(self.soup, 'meta[name="citation_publisher"]')
+
+    def _meta_og_site_name(self):
+        return _sx.find(self.soup, 'meta', property='og:site_name') or _sx.select_one(self.soup,
+                                                                                       'meta[name="og:site_name"]')
+
     def domain_in_meta_og_url(self, domain):
-        meta_og_url = self.soup.find("meta",
-                                     property="og:url") or self.soup.select_one(
-            'meta[name="og:url"]')
+        meta_og_url = _sx.remembered(self.soup, "og:url meta", self._meta_og_url)
         return (meta_og_url
                 and meta_og_url.get("content")
                 and domain in meta_og_url.get("content")
                 )
 
     def substr_in_citation_journal_title(self, substr):
-        if tag := self.soup.select_one('meta[name="citation_journal_title"]'):
+        if tag := _sx.remembered(self.soup, "journal title meta", self._meta_journal_title):
             content = tag.get('content')
             return substr.lower() in content.lower()
         return False
 
     def substr_in_citation_publisher(self, substr):
-        if tag := self.soup.select_one('meta[name="citation_publisher"]'):
+        if tag := _sx.remembered(self.soup, "publisher meta", self._meta_publisher):
             content = tag.get('content')
             return substr.lower() in content.lower()
         return False
 
     def text_in_meta_og_site_name(self, txt):
-        meta_og_site_name = self.soup.find('meta',
-                                           property='og:site_name') or self.soup.select_one(
-            'meta[name="og:site_name"]')
+        meta_og_site_name = _sx.remembered(self.soup, "og:site_name meta", self._meta_og_site_name)
         return (meta_og_site_name
                 and meta_og_site_name.get("content")
                 and txt in meta_og_site_name.get("content")
@@ -674,7 +715,7 @@ class PublisherParser(Parser, ABC):
     def parse_author_meta_tags(self, corresponding_tag=None,
                                corresponding_class=None):
         results = []
-        metas = self.soup.findAll("meta")
+        metas = _sx.find_all(self.soup, "meta")
 
         corresponding_text = None
         if corresponding_tag and corresponding_class:
@@ -747,13 +788,20 @@ class PublisherParser(Parser, ABC):
         # hands over to the next tag of the same name (oxjob #1800). And when the first is in another language,
         # an English version in a later tag wins (#2239: the rubric gives the English version; see _english_tag).
         first = None  # (the first abstract found, its tag, its tag name)
+        # (the page's <meta> tags read once: what find_all("meta", {attribute: pattern}) gives for each pair is those
+        # whose value the pattern finds, in order; nothing in the loop changes the page)
+        metas = _sx.find_all(self.soup, "meta")
+        plain = all(isinstance(tag.get(key), (str, type(None))) for tag in metas for key in meta_property_names)
         for meta_tag_name in meta_tag_names:
             for meta_property_name in meta_property_names:
-                for meta_tag in self.soup.find_all(
-                        "meta", {
-                            meta_property_name: re.compile(f"^{meta_tag_name}$",
-                                                           re.I)}
-                ):
+                pattern = re.compile(f"^{meta_tag_name}$", re.I)
+                search = pattern.search
+                # (each character of the name matches one character, so a match is that many, or one more for a
+                # final newline before which "$" matches)
+                sizes = (len(meta_tag_name), len(meta_tag_name) + 1)
+                for meta_tag in [tag for tag in metas if (value := tag.get(meta_property_name)) is not None
+                                 and len(value) in sizes and search(value)] if plain else _sx.find_all(self.soup, "meta", {
+                                     meta_property_name: pattern}):
                     description = meta_tag.get("content", '').strip()
                     if not (
                             len(description) > 200
@@ -826,7 +874,7 @@ class PublisherParser(Parser, ABC):
         """
         for name in ("og:description", "description", "twitter:description"):
             for attr in ("property", "name"):
-                for tag in self.soup.find_all("meta", {attr: re.compile(f"^{name}$", re.I)}):
+                for tag in _sx.find_all(self.soup, "meta", {attr: re.compile(f"^{name}$", re.I)}):
                     text = (tag.get("content") or "").strip()
                     # over 10,000 characters it is the work's text, not its abstract (a short story's whole text)
                     if (len(text) <= 200 or len(text) > 10_000 or text.endswith(("...", "…"))
@@ -847,14 +895,14 @@ class PublisherParser(Parser, ABC):
         least two content words with the item's title, and is not a citation line (one that carries the whole title:
         "Walbank, Greek Inscriptions from the Athenian Agora, Hesperia ...", PANGAEA's "(2010): <title> [dataset]").
         """
-        if self.soup.find("link", href=re.compile("bloomsbury_assets/")):
+        if _sx.find(self.soup, "link", href=re.compile("bloomsbury_assets/")):
             return None  # Bloomsbury's encyclopedias and books describe an entry with its opening (the gold: none)
         title = self._item_title()
         # the site's and journal's own names say nothing about the item ("Kalliope-Verbund", a journal in og:title)
         site_words, site_words_source = set(), []
         for name in ("og:site_name", "citation_journal_title", "dc.publisher", "citation_publisher"):
             for attr in ("property", "name"):
-                for tag in self.soup.find_all("meta", {attr: re.compile(f"^{re.escape(name)}$", re.I)}):
+                for tag in _sx.find_all(self.soup, "meta", {attr: re.compile(f"^{re.escape(name)}$", re.I)}):
                     site_words |= _content_words(tag.get("content"))
                     site_words_source.append((tag.get("content") or "").strip())
         title_words = _content_words(title) - site_words
@@ -867,7 +915,7 @@ class PublisherParser(Parser, ABC):
         title_start = _alnum(title)[:40]
         for name in ("og:description", "description"):
             for attr in ("property", "name"):
-                for tag in self.soup.find_all("meta", {attr: re.compile(f"^{name}$", re.I)}):
+                for tag in _sx.find_all(self.soup, "meta", {attr: re.compile(f"^{name}$", re.I)}):
                     text = (tag.get("content") or "").strip()
                     if (len(text) <= 200 or len(text) > 10_000 or text.endswith(("...", "…"))
                             or text.startswith("http") or is_not_abstract(text)):
@@ -880,7 +928,7 @@ class PublisherParser(Parser, ABC):
                     # a citation line names the authors, then the title ("Walbank, Greek Inscriptions ..., Hesperia",
                     # "Galgani, Luisa; ... (2019): <title> [dataset]"); an abstract may use the title's words later
                     head = _alnum(text)[:150 + len(title_start)]
-                    cited = len(title_start) >= 20 and (at := head.find(title_start)) >= 0 and not (
+                    cited = len(title_start) >= 20 and (at := _sx.find(head, title_start)) >= 0 and not (
                         _prose_before(text, at) and _goes_on_after(_alnum(text), at, _alnum(title)))
                     if cited or re.search(r"doi[:.]\s?(?:org/)?10\.", text[:400], re.I):
                         continue  # ... or a bibliographic line ("Review Article | doi:10.5530/...")
@@ -893,7 +941,7 @@ class PublisherParser(Parser, ABC):
         if len(probe) < 60:
             return None
         body, starts, nodes = self._body_text()
-        at = body.find(probe)
+        at = _sx.find(body, probe)
         return nodes[max(bisect.bisect_right(starts, at) - 1, 0)].parent if at >= 0 else None
 
     def whole_printed_abstract(self, chosen):
@@ -911,9 +959,11 @@ class PublisherParser(Parser, ABC):
         """
         key = _alnum(chosen)
         if len(key) < 80 or not any(
-                _alnum(m.get("content")).endswith(key) for m in self.soup.find_all("meta")
+                _alnum(m.get("content")).endswith(key) for m in _sx.find_all(self.soup, "meta")
                 if _PART_SOURCE_TAGS.match(m.get("name") or m.get("property") or "")):
             return None
+        if not self._may_hold_abstract_block():
+            return None  # (the block below is an element whose id or class names says "abstract")
         para = self._printed_at(chosen)
         while para is not None and para.name in _INLINE_RUN:
             para = para.parent
@@ -927,7 +977,7 @@ class PublisherParser(Parser, ABC):
                     getattr(c, "name", None) is None and not isinstance(c, Comment) and str(c).strip()
                     for c in block.children):
                 return None
-            children = block.find_all(recursive=False)
+            children = _sx.find_all(block, recursive=False)
         if _in_page_chrome(block) or _in_other_works_block(block):
             return None
         parts = []
@@ -938,7 +988,7 @@ class PublisherParser(Parser, ABC):
             # a paragraph like the one that prints the text (<p>, MDPI's <div class="html-p">), prose only: a
             # label, a heading, a list or a box inside it says it holds something else
             if child.name != para.name or child.get("class") != para.get("class") or any(
-                    c.name not in _INLINE_RUN and c.name != "br" for c in child.find_all(True)):
+                    c.name not in _INLINE_RUN and c.name != "br" for c in _sx.find_all(child, True)):
                 return None
             parts.append(text)
         whole = _LEADING_LABEL.sub("", " ".join(parts))
@@ -955,6 +1005,17 @@ class PublisherParser(Parser, ABC):
         if is_english(chosen) and not is_english(whole):
             return None
         return _trim_article_tail(whole)
+
+    def _may_hold_abstract_block(self):
+        """False only when no element of the page has "abstract" in its id or in one of its class names, in any
+        case: "abstract" in _ident(el).lower() is then False for every element (_ident joins them with spaces, and
+        no character but the ASCII letters lower-cases to one of the word's)."""
+        has_word = _names_abstract
+        classes = _sx.class_tags(self.soup, has_word)
+        if classes is None or classes:
+            return True
+        ids = _sx.id_tags(self.soup, has_word)
+        return ids is None or bool(ids)
 
     def english_sibling_version(self, chosen):
         """The English version printed beside `chosen` as another value of the same field; else None (#2239 phase
@@ -991,10 +1052,10 @@ class PublisherParser(Parser, ABC):
             block = block.parent if block.parent is not None and block.parent.name not in (
                 "body", "html", "[document]") else None
         if block is not None:
-            twins += [t for t in self.soup.find_all(block.name, class_=block["class"][0])
+            twins += [t for t in _sx.find_all(self.soup, block.name, class_=block["class"][0])
                       if t is not block and t.get("class") == block["class"] and not _in_other_works_block(t)]
         for twin in twins:
-            label = twin.find(_HEADING_TAG)  # the block's own heading ("Abstract", DergiPark's "Öz") is not its text
+            label = _sx.find(twin, _HEADING_TAG)  # the block's own heading ("Abstract", DergiPark's "Öz") is not its text
             text = " ".join(twin.get_text(" ", strip=True).split())
             if label is not None and text.startswith(heading := label.get_text(" ", strip=True)):
                 text = text[len(heading):].strip()
@@ -1007,7 +1068,7 @@ class PublisherParser(Parser, ABC):
         (so the tags list this abstract's versions) and another passes _english_tag; else None. The other tag must
         read as English: at this length its language attribute alone would also pass a citation note stamped "en"."""
         key = _alnum(chosen)
-        versions = [(tag, name, text) for tag in self.soup.find_all("meta")
+        versions = [(tag, name, text) for tag in _sx.find_all(self.soup, "meta")
                     if (name := (tag.get("name") or tag.get("property") or "").lower()) in _ABSTRACT_VERSION_TAGS
                     and (text := (tag.get("content") or "").strip())]
         first = next(((tag, name) for tag, name, text in versions if _alnum(text) == key), None)
@@ -1022,20 +1083,20 @@ class PublisherParser(Parser, ABC):
     def _item_title(self):
         for name in ("citation_title", "dc.title", "DC.title", "og:title"):
             for attr in ("name", "property"):
-                tag = self.soup.find("meta", {attr: name})
+                tag = _sx.find(self.soup, "meta", {attr: name})
                 if tag and (tag.get("content") or "").strip():
                     return tag["content"].strip()
-        return self.soup.title.get_text(" ", strip=True) if self.soup.title else ""
+        return self.soup.title.get_text(" ", strip=True) if _sx.child(self.soup, "title") else ""
 
     def _body_text(self):
         """(the body's visible text as one letters-and-digits key, where each text node starts in it, the nodes)."""
         if getattr(self, "_body_text_cache", None) is None:
-            body = self.soup.body or self.soup
+            body = _sx.child(self.soup, "body") or self.soup
             starts, nodes, parts, n = [], [], [], 0
-            for s in body.find_all(string=True):
-                if s.parent is None or s.parent.name in ("script", "style", "noscript", "template"):
-                    continue
-                if k := _alnum(s):
+            shown = [s for s in _sx.find_all(body, string=True)
+                     if s.parent is not None and s.parent.name not in ("script", "style", "noscript", "template")]
+            for s, k in zip(shown, _alnum_each(shown)):
+                if k:
                     starts.append(n)
                     nodes.append(s)
                     parts.append(k)
@@ -1071,7 +1132,7 @@ class PublisherParser(Parser, ABC):
         """
         # under an English "Abstract" heading / under another language's heading / under "Abstract", in another language
         found = other = foreign = None
-        for node in self.soup.find_all(string=_ABSTRACT_HEADING):
+        for node in _sx.find_all(self.soup, string=_ABSTRACT_HEADING):
             text = self._text_under_heading(node, main_article)
             if text is None:
                 continue
@@ -1100,7 +1161,7 @@ class PublisherParser(Parser, ABC):
             found = text
         if found is None and foreign is None and other and is_other_language(other):
             # ... and the English version may stand under "Summary" (see _SUMMARY_HEADING)
-            for node in self.soup.find_all(string=_SUMMARY_HEADING):
+            for node in _sx.find_all(self.soup, string=_SUMMARY_HEADING):
                 text = self._text_under_heading(node, main_article)
                 if text and _translation_length(text, other) and is_english(text):
                     return text
@@ -1186,17 +1247,17 @@ class PublisherParser(Parser, ABC):
         def func(tag):
             for attr, value in tag.attrs.items():
                 if ('author' in str(value).lower() and
-                        tag.select_one('a[href*=mailto]')):
+                        _sx.select_one(tag, 'a[href*=mailto]')):
                     return True
             return False
 
-        tags = self.soup.find_all(func)
+        tags = _sx.find_all(self.soup, func)
 
         # Return only smallest tags, we don't want any tags with class*= authors that may contain multiple author names
         final_tags = remove_parents(tags)
 
         for tag in final_tags:
-            tag_str = str(tag)
+            tag_str = _sx.markup(tag)
             for author in authors:
                 if author['name'] in tag_str:
                     author['is_corresponding'] = True
@@ -1211,7 +1272,7 @@ class PublisherParser(Parser, ABC):
                              'copyright clearance center', 'procite',
                              'food funct', 'rsc publication'}
         startswith_blacklist = {'download'}
-        for tag in self.soup.find_all():
+        for tag in _sx.find_all(self.soup, ):
             for attr, value in tag.attrs.items():
                 if 'abstract' in str(value).lower() or (
                         tag.text.lower() == 'abstract' and is_h_tag(tag)):

@@ -7,6 +7,7 @@ citation_issue, citation_firstpage, citation_lastpage); PRISM tags are the fallb
 can store them beside the parsed page and fill an empty volume/issue (walden decides what to trust; this only reports
 what the page says).
 """
+from parseland_lib import soup_index as _sx
 
 # key -> meta names in order of preference (compared lower-case; "prism:" is read as "prism.")
 _TAGS = {
@@ -15,6 +16,7 @@ _TAGS = {
     "first_page": ("citation_firstpage", "prism.startingpage"),
     "last_page": ("citation_lastpage", "prism.endingpage"),
 }
+_NAMES = frozenset(name for names in _TAGS.values() for name in names)
 _MAX_LEN = 50  # longer is a sentence or a whole citation, not a volume, issue or page
 
 
@@ -34,11 +36,13 @@ def meta_biblio(soup):
     not changed.
     """
     seen = {}
-    for meta in soup.find_all("meta"):
+    for meta in _sx.find_all(soup, "meta"):
         name = meta.get("name") or meta.get("property")
         if not isinstance(name, str):
             continue
         name = name.strip().lower().replace("prism:", "prism.")
+        if name not in _NAMES or name in seen:
+            continue  # (no key reads it, or an earlier tag gave it)
         content = meta.get("content")
         if not isinstance(content, str):
             continue

@@ -12,6 +12,7 @@ The byline comes in two styles, surnames always in capitals ("SURNAME, Given"):
 One author's several affiliations are separated by semicolons; an e-mail address may end the byline. The bold name is
 the presenting author, not a corresponding author, and nothing else on the page marks one.
 """
+from parseland_lib import soup_index as _sx
 import copy
 import re
 
@@ -47,11 +48,11 @@ _NOT_GIVEN = {"university", "universidad", "universidade", "universite", "univer
 def _has_webprogram_stylesheet(soup):
     """The claim's cheap first test: every parser is asked about every DOI page (#2239: under 0.5 ms a page it does
     not claim), so only <head>'s own <link> children are looked at, reached through direct children."""
-    html = soup.find("html", recursive=False)
+    html = _sx.find(soup, "html", recursive=False)
     head = (html or soup).find("head", recursive=False)
     if head is None:
         return False
-    return any(_STYLESHEET in (link.get("href") or "") for link in head.find_all("link", recursive=False))
+    return any(_STYLESHEET in (link.get("href") or "") for link in _sx.find_all(head, "link", recursive=False))
 
 
 def _is_surname(text):
@@ -177,9 +178,9 @@ def _unnumbered(text):
 def _block_lines(block):
     """The abstract's text, one line per paragraph (<p>, <div> or <br>), whitespace inside a line squashed."""
     block = copy.copy(block)  # the other parsers still read this soup
-    for br in block.find_all("br"):
+    for br in _sx.find_all(block, "br"):
         br.replace_with(_PARAGRAPH)
-    for p in block.find_all(["p", "div", "li"]):  # both ends: the page puts text before its first <p>
+    for p in _sx.find_all(block, ["p", "div", "li"]):  # both ends: the page puts text before its first <p>
         p.insert(0, _PARAGRAPH)
         p.append(_PARAGRAPH)
     lines = [squash(line) for line in block.get_text().split(_PARAGRAPH)]
@@ -198,7 +199,7 @@ class Confex(PublisherParser):
 
     def is_publisher_specific_parser(self):
         if self._claimed is None:
-            self._byline = self.soup.find("div", class_="paperauthors") if _has_webprogram_stylesheet(self.soup) \
+            self._byline = _sx.find(self.soup, "div", class_="paperauthors") if _has_webprogram_stylesheet(self.soup) \
                 else None
             self._claimed = self._byline is not None
         return self._claimed
@@ -211,7 +212,7 @@ class Confex(PublisherParser):
 
     def parse_byline(self):
         div = copy.copy(self._byline)
-        for sup in div.find_all("sup"):
+        for sup in _sx.find_all(div, "sup"):
             sup.replace_with(f"\x01{sup.get_text()}\x02")
         text = squash(div.get_text())
         authors = _numbered(text) if "\x01" in text else _unnumbered(text)
@@ -219,7 +220,7 @@ class Confex(PublisherParser):
         return authors or self.parse_author_meta_tags()
 
     def parse_abstract(self):
-        block = self.soup.find("div", class_="abstract")
+        block = _sx.find(self.soup, "div", class_="abstract")
         return _block_lines(block) if block is not None else None
 
     def parse(self):

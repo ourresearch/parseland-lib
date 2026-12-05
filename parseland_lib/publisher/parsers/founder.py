@@ -9,6 +9,7 @@ the page states: a "基金信息" (fund information) row in the article's info b
 The pages also carry HighWire's HW.* meta tags (so does SciEngine, another platform). The claim never uses them: a page
 is Founder's when it links the platform's article download path and preloads the platform's article state.
 """
+from parseland_lib import soup_index as _sx
 import json
 import re
 
@@ -38,10 +39,10 @@ def _js_string(value):
 def _preloads_nuxt_state(soup):
     """Cheap test (no tree walk) that a page may preload a Nuxt state: Nuxt 2's server render marks <html
     data-n-head-ssr> (every Founder page seen) and writes the window.__NUXT__ script straight into <body>."""
-    html = soup.html
+    html = _sx.child(soup, "html")
     if html is not None and html.has_attr("data-n-head-ssr"):
         return True
-    body = soup.body
+    body = _sx.child(soup, "body")
     return body is not None and any(child.name == "script" and (child.string or "").lstrip().startswith("window.__NUXT__")
                                     for child in body.children)
 
@@ -57,8 +58,8 @@ class Founder(PublisherParser):
             # before anything walks the tree.
             if not _preloads_nuxt_state(self.soup):
                 return None
-            if self.soup.select_one('a[href*="/rc-pub/front/front-article/"]'):
-                for script in self.soup.find_all("script"):
+            if _sx.select_one(self.soup, 'a[href*="/rc-pub/front/front-article/"]'):
+                for script in _sx.find_all(self.soup, "script"):
                     text = script.string or ""
                     if text.lstrip().startswith("window.__NUXT__") and "thesisData:" in text:
                         self._nuxt = text
@@ -78,8 +79,8 @@ class Founder(PublisherParser):
         return parsed
 
     def funding_statement(self):
-        for row in self.soup.select("li.authors-company"):
-            label, text = row.select_one("div.fl"), row.select_one(".authors-company__text")
+        for row in _sx.select(self.soup, "li.authors-company"):
+            label, text = _sx.select_one(row, "div.fl"), _sx.select_one(row, ".authors-company__text")
             if label and text and _FUND_LABEL.match(squash(label.get_text(" ", strip=True))):
                 if value := squash(text.get_text(" ", strip=True)):
                     return value
@@ -88,6 +89,6 @@ class Founder(PublisherParser):
         if not found:
             return None
         chinese, english = _js_string(found.group(1)), _js_string(found.group(2))
-        if (self.soup.html.get("lang") or "").lower().startswith("en") if self.soup.html else False:
+        if (self.soup.html.get("lang") or "").lower().startswith("en") if _sx.child(self.soup, "html") else False:
             return english or chinese
         return chinese or english

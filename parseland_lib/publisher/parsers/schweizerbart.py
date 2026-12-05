@@ -12,6 +12,7 @@ reader that handles it today. It returns no authors: the byline (``<h2><b>Last, 
 ``citation_authors`` tag) is already on the works from Crossref (79 of 80 sampled), and the pages print no
 affiliations, no corresponding mark, and a reference count but never the list.
 """
+from parseland_lib import soup_index as _sx
 import re
 
 from parseland_lib.abstract_language import is_english
@@ -23,7 +24,7 @@ _HEADING = re.compile(r"^h[1-6]$")
 
 
 def _head(soup):
-    html = soup.find("html", recursive=False)
+    html = _sx.find(soup, "html", recursive=False)
     return (html or soup).find("head", recursive=False)
 
 
@@ -36,17 +37,17 @@ class Schweizerbart(PublisherParser):
         no such tag."""
         if not hasattr(self, "_claimed"):
             head = _head(self.soup)
-            meta = head.find("meta", attrs={"name": "citation_publisher"}) if head is not None else None
+            meta = _sx.find(head, "meta", attrs={"name": "citation_publisher"}) if head is not None else None
             self._claimed = meta is not None and _PUBLISHER in (meta.get("content") or "").lower()
         return self._claimed
 
     def authors_found(self):
-        return self.is_publisher_specific_parser() and self.soup.select_one("p.paper_abstract") is not None
+        return self.is_publisher_specific_parser() and _sx.select_one(self.soup, "p.paper_abstract") is not None
 
     def _abstract_blocks(self):
         """[(heading, text)] for each abstract block the page prints, in page order, empty ones left out."""
         blocks = []
-        for block in self.soup.select("p.paper_abstract"):
+        for block in _sx.select(self.soup, "p.paper_abstract"):
             heading = block.find_previous_sibling(_HEADING)
             text = " ".join(block.get_text(" ", strip=True).split())
             if text:

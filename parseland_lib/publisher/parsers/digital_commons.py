@@ -10,6 +10,7 @@ headed_back_matter already.
 Claimed by the bepress_citation_* tags together with the Digital Commons page frame (div#alpha's field elements, or the
 Digital Commons Network link): Drupal journals print bepress_citation_* tags too, without either.
 """
+from parseland_lib import soup_index as _sx
 import copy
 import re
 from urllib.parse import unquote
@@ -37,9 +38,9 @@ class DigitalCommons(PublisherParser):
         # with the cheapest test: a scan of the page's <meta> tags (bs4's name-only fast path), anywhere in the page,
         # so a bepress tag that lxml moved out of <head> still counts. Only a page with one goes on to the frame.
         if self._claimed is None:
-            self._claimed = (any(_BEPRESS_TAG.match(meta.get("name") or "") for meta in self.soup.find_all("meta"))
-                             and bool(self.soup.select_one("div#alpha div.element[id]")
-                                      or self.soup.select_one('a[href*="network.bepress.com"]')))
+            self._claimed = (any(_BEPRESS_TAG.match(meta.get("name") or "") for meta in _sx.find_all(self.soup, "meta"))
+                             and bool(_sx.select_one(self.soup, "div#alpha div.element[id]")
+                                      or _sx.select_one(self.soup, 'a[href*="network.bepress.com"]')))
         return self._claimed
 
     def authors_found(self):
@@ -62,11 +63,11 @@ class DigitalCommons(PublisherParser):
     def _entries(self, block):
         """[(text, element or None)] in page order: one per <li> or <p>, and per line of a <p> that holds the whole
         list (a pasted list, one reference per line). Several <p>s: each is one entry, as the browser shows it."""
-        items = block.find_all("li") or block.find_all("p") or [block]
+        items = _sx.find_all(block, "li") or _sx.find_all(block, "p") or [block]
         entries = []
         for item in items:
             item = copy.copy(item)
-            for br in item.find_all("br"):
+            for br in _sx.find_all(item, "br"):
                 br.replace_with(_LINE_BREAK)
             text = item.get_text()
             if len(items) == 1:
@@ -78,14 +79,14 @@ class DigitalCommons(PublisherParser):
     def parse_references(self):
         """(references, complete). Complete only when every entry carries a typed number and they run 1..n: the field
         is free text a journal pastes in, so an unnumbered list gives no positive sign that it is whole."""
-        block = self.soup.select_one("div#references.element")
+        block = _sx.select_one(self.soup, "div#references.element")
         if block is None:
             return [], False
         # imported here: back_matter imports parsers.utils, whose package imports every parser, this one included
         from parseland_lib.back_matter import (_TYPED_NUMBER, _clean_doi, _has_broken_entry, _numbering_whole,
                                                _pick_doi, _printed_doi)
         block = copy.copy(block)
-        for heading in block.find_all(_HEADING):
+        for heading in _sx.find_all(block, _HEADING):
             heading.decompose()
         entries = self._entries(block)
         if not entries:
@@ -95,7 +96,7 @@ class DigitalCommons(PublisherParser):
         refs = []
         for (text, item), number in zip(entries, numbers):
             raw = _TYPED_NUMBER.sub("", text, count=1) if number is not None else text
-            link = item.find("a", href=_DOI_LINK) if item is not None else None
+            link = _sx.find(item, "a", href=_DOI_LINK) if item is not None else None
             doi = _pick_doi(_clean_doi(unquote(link["href"])) if link is not None else None, _printed_doi(raw))
             refs.append({"position": len(refs) + 1, "raw": raw, "doi": doi})
         complete = numbered and not _has_broken_entry([r["raw"] for r in refs])

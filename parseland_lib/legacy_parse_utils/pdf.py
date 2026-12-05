@@ -1,10 +1,11 @@
 from urllib.parse import unquote
+from parseland_lib import soup_index as _sx
 import re
 import unicodedata
 from urllib.parse import urlparse, urljoin
 
 
-from parseland_lib.legacy_parse_utils.strings import decode_escaped_href, \
+from parseland_lib.legacy_parse_utils.strings import caseless_ascii_text, caseless_ascii_bytes, ascii_bytes, own_tree_and_source, shared_tree_and_source, shared_tree_ready, head_elements, literal_in_source, decode_escaped_href, \
     normalized_strings_equal, strip_jsessionid_from_url, get_tree
 
 repo_dont_scrape_list = [
@@ -226,21 +227,57 @@ def find_repo_version(page):
 _PDF_META_NAMES = ("citation_pdf_url", "bepress_citation_pdf_url")
 
 
+_META_PDF = []  # [page, content]: the meta tag's link read last, for a page str read again (the same object)
+
+
+def _meta_pdf_in_head(page):
+    """_meta_pdf_content(page, tree) without the whole page's tree, when the leading part of the page that
+    head_elements() parses settles it: the first meta named citation_pdf_url with a content there, made with every
+    meta before it as in the whole page, is the one the loop below takes first."""
+    found = head_elements(page, b"citation_pdf_url", "//meta")
+    if not found:
+        return
+    wanted = _PDF_META_NAMES[0]
+    for meta, complete in found:
+        if not complete:
+            return
+        if meta.attrib.get('name', None) == wanted or meta.attrib.get('property', None) == wanted:
+            if "content" in meta.attrib:
+                _META_PDF[:] = [page, meta.attrib["content"]]
+                return
+
+
+def _meta_pdf_content(page, tree):
+    if _META_PDF and _META_PDF[0] is page:
+        return _META_PDF[1]
+    content = None
+    metas = tree.xpath("//meta")
+    for wanted in _PDF_META_NAMES:
+        for meta in metas:
+            meta_name = meta.attrib.get('name', None)
+            meta_property = meta.attrib.get('property', None)
+
+            if meta_name == wanted or meta_property == wanted:
+                if "content" in meta.attrib:
+                    content = meta.attrib["content"]
+                    break
+        if content is not None:
+            break
+    if isinstance(page, str):
+        _META_PDF[:] = [page, content]
+    return content
+
+
 def get_pdf_in_meta(page):
     if "citation_pdf_url" in page:
-
-        tree = get_tree(page)
-        if tree is not None:
-            metas = tree.xpath("//meta")
-            for wanted in _PDF_META_NAMES:
-                for meta in metas:
-                    meta_name = meta.attrib.get('name', None)
-                    meta_property = meta.attrib.get('property', None)
-
-                    if meta_name == wanted or meta_property == wanted:
-                        if "content" in meta.attrib:
-                            link = DuckLink(href=meta.attrib["content"], anchor="<meta citation_pdf_url>")
-                            return _transform_meta_pdf(link, page)
+        if not (_META_PDF and _META_PDF[0] is page) and not shared_tree_ready(page):
+            _meta_pdf_in_head(page)
+        tree = None if _META_PDF and _META_PDF[0] is page else shared_tree_and_source(page)[0]
+        if tree is not None or _META_PDF and _META_PDF[0] is page:
+            content = _meta_pdf_content(page, tree)
+            if content is not None:
+                link = DuckLink(href=content, anchor="<meta citation_pdf_url>")
+                return _transform_meta_pdf(link, page)
         else:
             # backup if tree fails
             for wanted in _PDF_META_NAMES:
@@ -265,6 +302,45 @@ _CC_FAMILY_SHORT_FORM = re.compile(r"(?i:creative\s+commons)\s+(BY(?:[\s\-](?:NC
 
 
 _FUTURE_LICENSE = re.compile(r"may be licensed under [^.;]{0,80}? on publication", re.I)
+# _CC_SHORTHAND_RE without the case flag and the edges, for lower-cased text: "c", "b" and "y" are matched by no
+# other character than their two cases, and lower-casing changes no whitespace or "-"
+_CC_SHORTHAND_GATE = re.compile(r'cc[\s\-]*by')
+# ... in caseless_ascii_bytes(): a white-space character there is an ASCII one or bytes 0x80-0xFF
+_CC_SHORTHAND_GATE_BYTES = re.compile(rb'cc[\x09-\x0d\x1c-\x20\x80-\xff\-]*by')
+_LOOKUP_GATES = ("creativecommons", "arxiv.org")
+
+
+def _gate_of(lookup):
+    for gate in _LOOKUP_GATES:
+        if lookup.startswith(gate):
+            return gate
+    return None
+
+
+def _cc_shorthand_matches(text):
+    """_CC_SHORTHAND_RE.finditer(text), the matches in order. Each starts at a "cc" in either case (only "c" and "C"
+    match "c" in it), and none starts inside another (in a match, "c" is the second letter of "cc" or follows "n", and
+    a match starts with no letter or digit before it): the pattern matched at each such place, in order."""
+    places = set()
+    for pair in ("cc", "cC", "Cc", "CC"):
+        at = text.find(pair)
+        while at >= 0:
+            places.add(at)
+            at = text.find(pair, at + 1)
+    match = _CC_SHORTHAND_RE.match
+    return [m for m in (match(text, at) for at in sorted(places)) if m is not None]
+
+
+def _places(text, needle):
+    """Where needle starts in text, in order ([] when nowhere); True when that is in many places."""
+    places = []
+    at = text.find(needle)
+    while at >= 0:
+        if len(places) >= 64:
+            return True
+        places.append(at)
+        at = text.find(needle, at + 1)
+    return places
 
 
 def find_normalized_license(text, is_dataset=False):
@@ -280,7 +356,14 @@ def find_normalized_license(text, is_dataset=False):
 
     # "NonDerivative(s)" is "NoDerivatives": "Creative Commons Attribution-NonCommercial-NonDerivative 4.0" read as
     # cc-by-nc, the name cut short (#2239, round 6: an OJS journal's footer, revistas.ucr.ac.cr)
-    normalized_text = text.replace(" ", "").replace("-", "").lower().replace("nonderiv", "noderiv")
+    lowered = caseless_ascii_bytes(text)
+    if lowered is None:
+        normalized_text = text.replace(" ", "").replace("-", "").lower().replace("nonderiv", "noderiv")
+        key = str
+    else:  # (the same ASCII, in UTF-8: lower-casing maps no character to a space, "-" or other ASCII than an ASCII
+        # letter's, and every lookup is ASCII)
+        normalized_text = lowered.replace(b" ", b"").replace(b"-", b"").replace(b"nonderiv", b"noderiv")
+        key = ascii_bytes
 
     # the lookup order matters
     # assumes no spaces, no dashes, and all lowercase
@@ -350,19 +433,33 @@ def find_normalized_license(text, is_dataset=False):
     # Matching them as substrings of the space/hyphen-stripped text let base64 blobs and
     # random identifiers license a page (indianjournals.com: "...sheep rearers..." encodes
     # to "...ccbyzwfy..." -> cc-by, 2026-09).
-    shorthands = set()
-    for m in _CC_SHORTHAND_RE.finditer(text):
-        shorthands.add(re.sub(r'[\s\-]', '', m.group(0)).lower())
+    shorthands = None  # (read when first asked for)
+    # a lookup that starts with one of these is in the text only where it is: at one of its places
+    gates = {gate: _places(normalized_text, key(gate)) for gate in _LOOKUP_GATES}
 
     for (lookup, license) in license_lookups:
         if lookup in _CC_SHORTHAND_KEYS:
+            if shorthands is None:
+                shorthands = set()
+                if lowered is None or _CC_SHORTHAND_GATE_BYTES.search(lowered):  # (every match has one, lower-cased)
+                    for m in _cc_shorthand_matches(text):
+                        shorthands.add(re.sub(r'[\s\-]', '', m.group(0)).lower())
             if lookup in shorthands:
                 return license
             continue
-        if lookup in normalized_text:
+        gate = _gate_of(lookup)
+        if gate is not None:
+            places = gates[gate]
+            if not places:
+                continue
+            if places is not True:
+                needle = key(lookup)
+                if not any(normalized_text.startswith(needle, place) for place in places):
+                    continue
+        if key(lookup) in normalized_text:
             if license == "public-domain":
                 try:
-                    if "worksnotinthepublicdomain" in normalized_text:
+                    if key("worksnotinthepublicdomain") in normalized_text:
                         return None
                 except:
                     # some kind of unicode exception
@@ -372,12 +469,143 @@ def find_normalized_license(text, is_dataset=False):
 
 
 
+_QUOTED = re.compile(r"'[^']*'")
+_NEEDLE = re.compile(r"[A-Za-z0-9 _-]+")
+_FINDER_NEEDS = {}
+
+
+def _finder_needs(finder):
+    """What a page must have for the XPath `finder` to match anything in it: ("attr", name, s) a string s in the value
+    of an attribute of that name, ("text", s) a string s in a text node, ("tag", name) an element of that name; None
+    when it can't be read off."""
+    needs = _FINDER_NEEDS.get(finder)
+    if needs is None:
+        needs = []
+        bare = _QUOTED.sub("''", finder)
+        if " or " in bare or " and " in bare or "not(" in bare or "|" in bare:
+            needs = False  # (only positive conditions, all of them needed)
+        else:
+            for pattern in (r"@([\w-]+)\s*=\s*'([^']*)'", r"(?:contains|starts-with)\(@([\w-]+),\s*'([^']*)'\)"):
+                needs.extend(("attr", name, value) for name, value in re.findall(pattern, finder))
+            for pattern in (r"text\(\)\s*=\s*'([^']*)'", r"text\(\)\[contains\(\.,\s*'([^']*)'\)\]"):
+                needs.extend(("text", value) for value in re.findall(pattern, finder))
+            tag = re.fullmatch(r"//([a-z][a-z0-9-]*)", finder)
+            if tag:
+                needs.append(("tag", tag.group(1)))
+            if not needs or not all(need[0] != "text" or _NEEDLE.fullmatch(need[1]) for need in needs):
+                needs = False
+        _FINDER_NEEDS[finder] = needs
+    return needs
+
+
+def _finder_may_match(finder, tree, absent):
+    """False only when the XPath `finder` matches nothing in `tree`, as it is or with any parts cleared. `absent`:
+    (strings no value of the attributes the finders test holds, strings not in the source) from _absent_needles()."""
+    needs = _finder_needs(finder)
+    if not needs:
+        return True
+    absent_in_values, absent_in_source = absent
+    for need in needs:
+        if need[0] == "tag":
+            if next(tree.getroottree().iter(need[1]), None) is None:
+                return False
+        elif need[0] == "attr":
+            if need[2] in absent_in_values:
+                return False
+        elif need[1] in absent_in_source:
+            return False
+    return True
+
+
+_ATTRIBUTE_NEEDS = {}
+
+
+def _finder_attribute_needs(finder):
+    """The strings an attribute value must hold for the XPath `finder` to match anything (the attribute tests of
+    _finder_needs); () when it can't be read off."""
+    needs = _ATTRIBUTE_NEEDS.get(finder)
+    if needs is None:
+        bare = _QUOTED.sub("''", finder)
+        needs = ()
+        if not (" or " in bare or " and " in bare or "not(" in bare or "|" in bare):
+            found = [value for pattern in (r"@[\w-]+\s*=\s*'([^']*)'", r"(?:contains|starts-with)\(@[\w-]+,\s*'([^']*)'\)")
+                     for value in re.findall(pattern, finder)]
+            if all(_NEEDLE.fullmatch(value) for value in found):
+                needs = tuple(found)
+        _ATTRIBUTE_NEEDS[finder] = needs
+    return needs
+
+
+def finder_attribute_absent(finder, source, absent):
+    """True only when the XPath `finder` matches nothing in the tree get_tree_and_source() read from `source` (the
+    tree as it is, with any parts cleared, or with elements that have no attributes added): a string it needs in an
+    attribute value is not in the source. `absent`: the strings known not to be in the source (an ever-growing set).
+    """
+    for value in _finder_attribute_needs(finder):
+        if value in absent:
+            return True
+        if not literal_in_source(source, value):
+            absent.add(value)
+            return True
+    return False
+
+
+_NEEDLE_PLANS = {}  # finders -> (attribute names, attribute needles, text needles shortest first)
+_ATTRIBUTE_VALUES = {}  # attribute names -> the XPaths of all their values in a document, one per name
+
+
+def _absent_needles(finders, tree, source):
+    """(the strings the finders need in an attribute value that no value of those attributes in the tree holds, the
+    strings they need in a text node that are not in the source, which may be None: then none), each read shortest
+    first: a string that holds one known to be absent is absent too."""
+    plan_key = tuple(finders)
+    plan = _NEEDLE_PLANS.get(plan_key)
+    if plan is None:
+        names, in_values, in_source = set(), set(), set()
+        for finder in finders:
+            for need in _finder_needs(finder) or ():
+                if need[0] == "attr":
+                    names.add(need[1])
+                    in_values.add(need[2])
+                elif need[0] == "text":
+                    in_source.add(need[1])
+        plan = _NEEDLE_PLANS[plan_key] = (tuple(sorted(names)), tuple(in_values), tuple(sorted(in_source, key=len)))
+    key, in_values, in_source = plan
+    finders = _ATTRIBUTE_VALUES.get(key)
+    if finders is None:
+        finders = _ATTRIBUTE_VALUES[key] = [f"//@{name}" for name in key]
+    # (a needle with no NUL in it lies within one value; one name at a time: a union is sorted in document order)
+    values = "\0".join(["\0".join(tree.xpath(finder, smart_strings=False)) for finder in finders])
+    absent_in_values = {needle for needle in in_values if needle not in values}
+    absent_in_source = set()
+    if source is not None:
+        for needle in in_source:
+            if any(known in needle for known in absent_in_source) or not literal_in_source(source, needle):
+                absent_in_source.add(needle)
+    return absent_in_values, absent_in_source
+
+
+_USEFUL_LINKS = []  # [page, its links]: the last str page read by get_useful_links()
+
+
 def get_useful_links(page):
+    """The page's links that may lead to its full text. A str page read again (the same object) gets the same list
+    (its links are read, never changed, by the callers)."""
+    if _USEFUL_LINKS and _USEFUL_LINKS[0] is page:
+        return list(_USEFUL_LINKS[1])
+    links = _read_useful_links(page)
+    if isinstance(page, str):
+        _USEFUL_LINKS[:] = [page, list(links)]
+    return links
+
+
+def _read_useful_links(page):
     links = []
 
-    tree = get_tree(page)
+    tree, source = own_tree_and_source(page)
     if tree is None:
         return []
+    button_links = _pdf_links_from_buttons(tree)  # (read before any part of the tree is cleared)
 
     # remove related content sections
 
@@ -460,7 +688,10 @@ def get_useful_links(page):
         "//tr[@class=\'bookTocEntryRow\']",  # https://www.degruyter.com/document/doi/10.3138/9781487514976/html
     ]
 
+    absent = _absent_needles(bad_section_finders, tree, source)
     for section_finder in bad_section_finders:
+        if not _finder_may_match(section_finder, tree, absent):
+            continue  # (clearing never adds what a finder looks for)
         for bad_section in tree.xpath(section_finder):
             bad_section.clear()
 
@@ -501,12 +732,13 @@ def get_useful_links(page):
             links.append(link)
 
     # parent classes are used to find the pdf download links
-    for link in tree.xpath("//a"):
-        parent_classes = ' '.join(link.xpath("./parent::*[1]/@class")).lower()
+    for link in link_elements:  # (tree.xpath("//a") again: nothing in the tree changed since)
+        parent = link.getparent()  # ("./parent::*[1]/@class": the parent element's class, when it has one)
+        parent_classes = (parent.get("class") or "").lower() if parent is not None else ""
         if "pdf-download" in parent_classes or "pdf-container" in parent_classes:
             links.append(DuckLink(href=link.attrib.get("href"), anchor=link.text_content()))
 
-    links += get_pdf_links_from_buttons(page)
+    links += button_links
 
     return links
 
@@ -532,6 +764,9 @@ def is_not_pdf_file(url):
     # archive.org's "ZIP of all files" link has no extension (http://archive.org/compress/02168_202012)
     return bool(NOT_PDF_FILE.search(parsed.path)) or (
         parsed.netloc.endswith("archive.org") and parsed.path.startswith("/compress/"))
+
+
+_HREF_WORDS_LOWERED = []  # [white list, black list] of has_bad_href_word(), lower-cased
 
 
 def has_bad_href_word(href):
@@ -767,16 +1002,21 @@ def has_bad_href_word(href):
         r'(?=[^#]*\btype=googlepdf\b).*$',
     ]
 
-    for good_word in href_whitelist:
-        if good_word.lower() in href.lower():
+    lowered = href.lower()
+    if not _HREF_WORDS_LOWERED:  # (the lists above, lower-cased once)
+        _HREF_WORDS_LOWERED.extend(
+            (tuple(word.lower() for word in href_whitelist), tuple(word.lower() for word in href_blacklist)))
+    words = _HREF_WORDS_LOWERED
+    for good_word in words[0]:
+        if good_word in lowered:
             return False
 
     for good_pattern in href_whitelist_patterns:
         if re.search(good_pattern, href, re.IGNORECASE):
             return False
 
-    for bad_word in href_blacklist:
-        if bad_word.lower() in href.lower():
+    for bad_word in words[1]:
+        if bad_word in lowered:
             return True
 
     bad_patterns = [
@@ -796,6 +1036,9 @@ def has_bad_href_word(href):
             return True
 
     return False
+
+
+_ANCHOR_WORDS_LOWERED = []  # has_bad_anchor_word()'s list, lower-cased
 
 
 def has_bad_anchor_word(anchor_text):
@@ -883,8 +1126,11 @@ def has_bad_anchor_word(anchor_text):
         'Reprint Order Form',
         'Cost Confirmation and Order Form',
     ]
-    for bad_word in anchor_blacklist:
-        if bad_word.lower() in anchor_text.lower():
+    if not _ANCHOR_WORDS_LOWERED:  # (the list above, lower-cased once)
+        _ANCHOR_WORDS_LOWERED.extend(word.lower() for word in anchor_blacklist)
+    lowered = anchor_text.lower()
+    for bad_word in _ANCHOR_WORDS_LOWERED:
+        if bad_word in lowered:
             return True
 
     return False
@@ -961,13 +1207,15 @@ def get_pdf_from_javascript(page):
     ]
     matches = []
     for pattern in patterns:
+        if isinstance(page, str) and pattern[:pattern.index(":")] not in page:
+            continue  # (each match starts with the quoted key)
         matches += re.findall(pattern, page)
     if matches:
         return DuckLink(href=decode_escaped_href(matches[0]), anchor="JavaScript PDF")
     return None
 
 
-def find_sciencedirect_pdf_link(resolved_url, soup, page_with_scripts=None):
+def find_sciencedirect_pdf_link(resolved_url, soup, page_with_scripts=None, page=None):
     """
     Find PDF link specifically for ScienceDirect pages
     """
@@ -975,7 +1223,7 @@ def find_sciencedirect_pdf_link(resolved_url, soup, page_with_scripts=None):
         return None
 
     # First check for the ViewPDF link in the accessbar
-    pdf_links = soup.select('.ViewPDF a')
+    pdf_links = _sx.select(soup, '.ViewPDF a')
     if pdf_links:
         href = pdf_links[0].get('href')
         # If href is directly available
@@ -983,7 +1231,7 @@ def find_sciencedirect_pdf_link(resolved_url, soup, page_with_scripts=None):
             return DuckLink(href=href, anchor="View PDF")
 
     # If no direct link, construct the PDF URL from page metadata
-    page_str = str(soup)
+    page_str = str(soup) if page is None else page  # `page`: str(soup), when the caller has it
 
     # Extract the pii value (article identifier)
     pii_match = re.search(r'<meta\s+content="([^"]+)"\s+name="citation_pii"', page_str)
@@ -1028,7 +1276,7 @@ def find_sciencedirect_pdf_link(resolved_url, soup, page_with_scripts=None):
 # every book), and stored parses held another book's PDF (056, 060, 067 -> 078; 015 -> 025; 041 -> 071). A book page
 # gives only its own book's link, or none. Oxjob #937.
 def is_suigeneris_page(resolved_url, soup):
-    og_url = soup.find('meta', attrs={'property': 'og:url'})
+    og_url = _sx.find(soup, 'meta', attrs={'property': 'og:url'})
     hosts = [urlparse(resolved_url or '').hostname or '',
              urlparse(og_url.get('content', '') if og_url else '').hostname or '']
     return any(h.lower().endswith('suigeneris-verlag.ch') for h in hosts)
@@ -1036,12 +1284,12 @@ def is_suigeneris_page(resolved_url, soup):
 
 def find_suigeneris_book_pdf_link(resolved_url, soup):
     """(True, the page's own book's OA-PDF link or None) for a sui generis book page; (False, None) otherwise."""
-    page = soup.find('div', class_='detail_page_buecher', attrs={'data-book': True})
+    page = _sx.find(soup, 'div', class_='detail_page_buecher', attrs={'data-book': True})
     if page is None or not is_suigeneris_page(resolved_url, soup):
         return False, None
     book = (page.get('data-book') or '').strip()
-    block = soup.find('div', class_=f'content_slug_{book}') if book else None
-    link = block.find('a', class_='download_oa', href=True) if block is not None else None
+    block = _sx.find(soup, 'div', class_=f'content_slug_{book}') if book else None
+    link = _sx.find(block, 'a', class_='download_oa', href=True) if block is not None else None
     if link is None or not link['href'].strip():
         return True, None
     return True, DuckLink(href=link['href'].strip(), anchor='OA-PDF')
@@ -1050,22 +1298,180 @@ def find_suigeneris_book_pdf_link(resolved_url, soup):
 _DOI_PDF_HREF = re.compile(r"/doi/(?:pdf|epdf|pdfplus|epdfplus|pdfdirect|reader)/(10\.[^?#&\s]+)", re.I)
 
 
+_PAGE_DOI_META = re.compile(r"^(?:citation_doi|dc\.identifier|prism\.doi)$", re.I)
+
+
 def _page_dois(soup):
     """The work's DOI as the page's own meta tags give it (lowercased), for telling its links from other works'."""
     dois = set()
-    for meta in soup.find_all("meta", attrs={"name": re.compile(r"^(?:citation_doi|dc\.identifier|prism\.doi)$", re.I)}):
+    for meta in _sx.find_all(soup, "meta", attrs={"name": _PAGE_DOI_META}):
         content = (meta.get("content") or "").strip()
         m = re.search(r"(10\.\d{4,9}/\S+)$", content)
         if m:
             dois.add(m.group(1).lower().rstrip("/"))
-    for meta in soup.find_all("meta", attrs={"property": "og:url"}):
+    for meta in _sx.find_all(soup, "meta", attrs={"property": "og:url"}):
         m = re.search(r"/doi/(?:abs/|full/)?(10\.\d{4,9}/[^?#\s]+)", meta.get("content") or "")
         if m:
             dois.add(unquote(m.group(1)).lower().rstrip("/"))
     return dois
 
 
-def find_pdf_link(resolved_url, soup, page_with_scripts=None) -> DuckLink:
+def _doi_pdf(link):
+    """The DOI in a /doi/pdf/<DOI>-style reader link's href (lowercased), or None."""
+    m = _DOI_PDF_HREF.search(link.href or "")
+    return unquote(m.group(1)).lower().rstrip("/") if m else None
+
+
+def _is_pdf_shaped(l) -> bool:
+    h = (l.href or "").lower()
+    return any(
+        t in h
+        for t in ("/pdf", "/epdf", "pdfft", ".pdf", "downloadpdf")
+    )
+
+
+def _is_pdf_candidate(link, resolved_url, soup, marks=None):
+    """Whether find_pdf_link takes the link, when it gets to it. `marks`: a dict kept over one find_pdf_link call
+    for what the soup says (the same for every link: nothing here changes the soup)."""
+    if marks is None:
+        marks = {}
+
+    if is_known_bad_link(resolved_url, link):
+        return False
+
+    if is_purchase_link(link):
+        return False
+
+    # there are some links that are SURELY NOT the pdf for this article
+    if has_bad_anchor_word(link.anchor):
+        return False
+
+    # there are some links that are SURELY NOT the pdf for this article
+    if has_bad_href_word(link.href):
+        return False
+
+    # don't include links with newlines
+    if link.href and "\n" in link.href and not any(s in link.href for s in [
+        'securityanddefence.pl'
+    ]):
+        return False
+
+    if link.href.startswith('#'):
+        return False
+
+    # "." is the page's own directory, a placeholder for a script's download (SPIE's "DOWNLOAD NOW" button)
+    if link.href.strip() in ('.', './'):
+        return False
+
+    # download link ANCHOR text is something like "manuscript.pdf" or like "PDF (1 MB)"
+    # = open repo http://hdl.handle.net/1893/372
+    # = open repo https://research-repository.st-andrews.ac.uk/handle/10023/7421
+    # = open repo http://dro.dur.ac.uk/1241/
+    if link.anchor and "pdf" in link.anchor.lower():
+        # handle https://utpjournals.press/doi/full/10.3138/tjt-2021-0016
+        if (
+            _utp_page(soup, marks)
+            and "epdf" in link.href
+        ):
+            return False
+        else:
+            return True
+
+    # button says download
+    # = open repo https://works.bepress.com/ethan_white/45/
+    # = open repo http://ro.uow.edu.au/aiimpapers/269/
+    # = open repo http://eprints.whiterose.ac.uk/77866/
+    if "download" in link.anchor or "télécharger" in link.anchor:
+        if "citation" in link.anchor:
+            pass
+        else:
+            return True
+
+    # DSpace 7 bitstream download links
+    # = open repo https://openrepository.aut.ac.nz/items/3d5db77d-22ff-44b4-b460-6b5949e958a7
+    if link.href and "/bitstreams/" in link.href and link.href.rstrip("/").endswith("/download"):
+        return True
+
+    # want it to match for this one https://doi.org/10.2298/SGS0603181L
+    # but not this one: 10.1097/00003643-201406001-00238
+    plain = marks.get("plain")
+    if plain is None:
+        plain = marks["plain"] = bool(
+            not _sx.find(soup, 'meta', {'name': lambda x: x and 'wkhealth' in x})
+            and not _utp_page(soup, marks))
+    if plain:
+        if link.anchor and "full text" in link.anchor.lower():
+            return True
+
+        # "article text"
+        if link.anchor and 'текст статьи' in link.anchor.lower():
+            return True
+
+    # https://www.oclc.org/research/publications/2020/resource-discovery-twenty-first-century-library.html
+    if (
+        re.search(r'^https?://(www\.)?oclc\.org', resolved_url)
+        and link.href and link.href.endswith('.pdf')
+        and link.anchor and ('download' in link.anchor.lower() or 'read' in link.anchor.lower())
+    ):
+        return True
+
+    # https://www.aida-itea.org/index.php/revista-itea/contenidos?idArt=911&lang=esp
+    if "aida-itea.org" in resolved_url and "pdf" in link.href:
+        return True
+
+    # http://www.rudmet.ru/journal/2021/article/33922/?language=en
+    if (
+        re.search(r'^https?://(www\.)?rudmet\.ru/journal/', resolved_url)
+        and link.href and re.search(r'^https?://(www\.)?rudmet\.net/media/articles/.*\.pdf$', link.href)
+    ):
+        return True
+
+    # https://dspace.library.uu.nl/handle/1874/354530
+    # https://dspace.library.uu.nl/handle/1874/383562
+    if (
+        re.search(r'^https?://dspace\.library\.uu\.nl/', resolved_url)
+        and link.anchor and  'open access version via utrecht university repository' in link.anchor.lower()
+    ):
+        return True
+
+
+    # download link is identified with an image
+    for img in link.findall(".//img"):
+        try:
+            if "pdf" in img.attrib["src"].lower() or "pdf" in img.attrib["class"].lower():
+                return True
+        except KeyError:
+            pass
+
+    try:
+        if "pdf" in link.attrib["title"].lower():
+            return True
+        if "download/pdf" in link.href:
+            return True
+    except KeyError:
+        pass
+
+    anchor = link.anchor or ''
+    href = link.href or ''
+    version_labels = ['submitted version', 'accepted version', 'published version']
+
+    if (
+        any(re.match(r'^{}(?:\s+\([0-9.,gmkb ]+\))?$'.format(label), anchor.lower()) for label in version_labels)
+        and (href.lower().endswith('.pdf') or '.pdf?' in href.lower())
+    ):
+        return True
+    return False
+
+
+def _utp_page(soup, marks):
+    from parseland_lib.publisher.parsers.utp import UniversityOfTorontoPress
+    utp = marks.get("utp")
+    if utp is None:
+        utp = marks["utp"] = bool(UniversityOfTorontoPress(soup).is_publisher_specific_parser())
+    return utp
+
+
+def find_pdf_link(resolved_url, soup, page_with_scripts=None, page=None) -> DuckLink:
     from parseland_lib.publisher.parsers.utp import UniversityOfTorontoPress
     # before looking in links, look in meta for the pdf link
     # = open journal http://onlinelibrary.wiley.com/doi/10.1111/j.1461-0248.2011.01645.x/abstract
@@ -1074,10 +1480,11 @@ def find_pdf_link(resolved_url, soup, page_with_scripts=None) -> DuckLink:
     # = open http://handle.unsw.edu.au/1959.4/unsworks_38708 cc-by
 
     # logger.info(page)
-    page = str(soup)
+    if page is None:  # `page`: str(soup), when the caller has it
+        page = _sx.markup(soup)
 
     if "sciencedirect.com" in resolved_url:
-        sd_link = find_sciencedirect_pdf_link(resolved_url, soup, page_with_scripts)
+        sd_link = find_sciencedirect_pdf_link(resolved_url, soup, page_with_scripts, page=page)
         if sd_link:
             return sd_link
 
@@ -1085,7 +1492,17 @@ def find_pdf_link(resolved_url, soup, page_with_scripts=None) -> DuckLink:
     if is_sg_book_page:
         return sg_link
 
-    links = [get_pdf_in_meta(page)] + [get_pdf_from_javascript(page_with_scripts or page)] + get_useful_links(page)
+    marks = {}  # (for _is_pdf_candidate)
+    head = [get_pdf_in_meta(page), get_pdf_from_javascript(page_with_scripts or page)]
+    first = next((link for link in head if link is not None), None)
+    own_dois = None
+    if first is not None and _is_pdf_shaped(first):
+        # the first link read is the first one tried (a citation_pdf_url link, or a PDF-shaped one, goes first): when
+        # it is the PDF, the page's other links are not read
+        own_dois = _page_dois(soup)
+        if (not own_dois or _doi_pdf(first) in (None, *own_dois)) and _is_pdf_candidate(first, resolved_url, soup, marks):
+            return first
+    links = head + get_useful_links(page)
     links = [link for link in links if link is not None]
 
     # Prioritize PDF-shaped candidates before applying the 50-link safety cap.
@@ -1094,13 +1511,6 @@ def find_pdf_link(resolved_url, soup, page_with_scripts=None) -> DuckLink:
     # links — the unsorted cap was silently clipping them. Sorting PDF-shaped
     # links to the front keeps the 50-cap as a hard upper bound while ensuring
     # every plausible PDF link is evaluated.
-    def _is_pdf_shaped(l) -> bool:
-        h = (l.href or "").lower()
-        return any(
-            t in h
-            for t in ("/pdf", "/epdf", "pdfft", ".pdf", "downloadpdf")
-        )
-
     # The citation_pdf_url meta link is the page's own claim: it stays first
     # even when its href is not PDF-shaped (OJS ".../article/download/82/106").
     meta_first = [l for l in links[:1] if l.anchor == "<meta citation_pdf_url>" and (l.href or "").strip()]
@@ -1110,137 +1520,14 @@ def find_pdf_link(resolved_url, soup, page_with_scripts=None) -> DuckLink:
     links = (meta_first + pdf_shaped + others)
     # an Atypon page lists other works' reader links ("Cited by", "Recommended": /doi/epdf/<their DOI>) beside the
     # work's own /doi/pdf/<DOI>: when the page names its DOI, another DOI's reader link is never the work's
-    own_dois = _page_dois(soup)
+    if own_dois is None:
+        own_dois = _page_dois(soup)
     if own_dois:
-        def _doi_pdf(l):
-            m = _DOI_PDF_HREF.search(l.href or "")
-            return unquote(m.group(1)).lower().rstrip("/") if m else None
         links = [l for l in links if _doi_pdf(l) is None or _doi_pdf(l) in own_dois]
     links = links[:50]  # limit to 50 links
 
     for link in links:
-
-        if is_known_bad_link(resolved_url, link):
-            continue
-
-        if is_purchase_link(link):
-            continue
-
-        # there are some links that are SURELY NOT the pdf for this article
-        if has_bad_anchor_word(link.anchor):
-            continue
-
-        # there are some links that are SURELY NOT the pdf for this article
-        if has_bad_href_word(link.href):
-            continue
-
-        # don't include links with newlines
-        if link.href and "\n" in link.href and not any(s in link.href for s in [
-            'securityanddefence.pl'
-        ]):
-            continue
-
-        if link.href.startswith('#'):
-            continue
-
-        # "." is the page's own directory, a placeholder for a script's download (SPIE's "DOWNLOAD NOW" button)
-        if link.href.strip() in ('.', './'):
-            continue
-
-        # download link ANCHOR text is something like "manuscript.pdf" or like "PDF (1 MB)"
-        # = open repo http://hdl.handle.net/1893/372
-        # = open repo https://research-repository.st-andrews.ac.uk/handle/10023/7421
-        # = open repo http://dro.dur.ac.uk/1241/
-        if link.anchor and "pdf" in link.anchor.lower():
-            # handle https://utpjournals.press/doi/full/10.3138/tjt-2021-0016
-            if (
-                UniversityOfTorontoPress(soup).is_publisher_specific_parser()
-                and "epdf" in link.href
-            ):
-                continue
-            else:
-                return link
-
-        # button says download
-        # = open repo https://works.bepress.com/ethan_white/45/
-        # = open repo http://ro.uow.edu.au/aiimpapers/269/
-        # = open repo http://eprints.whiterose.ac.uk/77866/
-        if "download" in link.anchor or "télécharger" in link.anchor:
-            if "citation" in link.anchor:
-                pass
-            else:
-                return link
-
-        # DSpace 7 bitstream download links
-        # = open repo https://openrepository.aut.ac.nz/items/3d5db77d-22ff-44b4-b460-6b5949e958a7
-        if link.href and "/bitstreams/" in link.href and link.href.rstrip("/").endswith("/download"):
-            return link
-
-        # want it to match for this one https://doi.org/10.2298/SGS0603181L
-        # but not this one: 10.1097/00003643-201406001-00238
-        if (
-            not soup.find('meta', {'name': lambda x: x and 'wkhealth' in x})
-            and not UniversityOfTorontoPress(soup).is_publisher_specific_parser()
-        ):
-            if link.anchor and "full text" in link.anchor.lower():
-                return link
-
-            # "article text"
-            if link.anchor and 'текст статьи' in link.anchor.lower():
-                return link
-
-        # https://www.oclc.org/research/publications/2020/resource-discovery-twenty-first-century-library.html
-        if (
-            re.search(r'^https?://(www\.)?oclc\.org', resolved_url)
-            and link.href and link.href.endswith('.pdf')
-            and link.anchor and ('download' in link.anchor.lower() or 'read' in link.anchor.lower())
-        ):
-            return link
-
-        # https://www.aida-itea.org/index.php/revista-itea/contenidos?idArt=911&lang=esp
-        if "aida-itea.org" in resolved_url and "pdf" in link.href:
-            return link
-
-        # http://www.rudmet.ru/journal/2021/article/33922/?language=en
-        if (
-            re.search(r'^https?://(www\.)?rudmet\.ru/journal/', resolved_url)
-            and link.href and re.search(r'^https?://(www\.)?rudmet\.net/media/articles/.*\.pdf$', link.href)
-        ):
-            return link
-
-        # https://dspace.library.uu.nl/handle/1874/354530
-        # https://dspace.library.uu.nl/handle/1874/383562
-        if (
-            re.search(r'^https?://dspace\.library\.uu\.nl/', resolved_url)
-            and link.anchor and  'open access version via utrecht university repository' in link.anchor.lower()
-        ):
-            return link
-
-
-        # download link is identified with an image
-        for img in link.findall(".//img"):
-            try:
-                if "pdf" in img.attrib["src"].lower() or "pdf" in img.attrib["class"].lower():
-                    return link
-            except KeyError:
-                pass
-
-        try:
-            if "pdf" in link.attrib["title"].lower():
-                return link
-            if "download/pdf" in link.href:
-                return link
-        except KeyError:
-            pass
-
-        anchor = link.anchor or ''
-        href = link.href or ''
-        version_labels = ['submitted version', 'accepted version', 'published version']
-
-        if (
-            any(re.match(r'^{}(?:\s+\([0-9.,gmkb ]+\))?$'.format(label), anchor.lower()) for label in version_labels)
-            and (href.lower().endswith('.pdf') or '.pdf?' in href.lower())
-        ):
+        if _is_pdf_candidate(link, resolved_url, soup, marks):
             return link
 
     return None
@@ -1305,6 +1592,10 @@ def discard_pdf_url(pdf_url, landing_url):
 
 def get_pdf_links_from_buttons(page):
     tree = get_tree(page)
+    return _pdf_links_from_buttons(tree)
+
+
+def _pdf_links_from_buttons(tree):
     pdf_links = []
     if tree is not None:
         button_elements = tree.xpath("//button[@onclick]")
@@ -1318,6 +1609,12 @@ def get_pdf_links_from_buttons(page):
 
 def find_doc_download_link(page):
     for link in get_useful_links(page):
+        href = link.href
+        if type(href) is str and ".doc" not in href:
+            anchor = getattr(link, "anchor", None)
+            if type(anchor) is str and ".doc" not in anchor:
+                continue  # (not one to take whatever the tests below say, and they raise nothing on str values)
+
         # there are some links that are FOR SURE not the download for this article
         if has_bad_href_word(link.href):
             continue

@@ -17,6 +17,7 @@ Until this parser only the generic one read these pages: citation_author tags (n
 
 termedia.pl's own portal (div.dAuthor, div.dAffiliations) is an older Bentus layout this parser does not claim.
 """
+from parseland_lib import soup_index as _sx
 import copy
 import re
 
@@ -48,12 +49,12 @@ def _has_template_assets(soup):
     """A link or script in <head> from the template's assets: the cheap first test of the claim. Every parser's claim
     runs on every page (#2239: under 0.5 ms a page it does not claim), so <head> is reached through direct children
     only and searched alone; nothing walks the whole tree until this passes."""
-    html = soup.find("html", recursive=False)
+    html = _sx.find(soup, "html", recursive=False)
     head = (html or soup).find("head", recursive=False)
     if head is None:
         return False
     return any(any(asset in (tag.get("href") or tag.get("src") or "") for asset in _ASSETS)
-               for tag in head.find_all(("link", "script")))
+               for tag in _sx.find_all(head, ("link", "script")))
 
 
 def _numbers(text):
@@ -64,9 +65,9 @@ def _block_lines(block):
     """A section body's text, one line per paragraph (<p>, <div> or <br>), whitespace inside a line squashed: a line
     break in the page source is only a space ("...Program of\\nXinjiang Uygur...")."""
     block = copy.copy(block)  # the other parsers still read this soup
-    for br in block.find_all("br"):
+    for br in _sx.find_all(block, "br"):
         br.replace_with(_PARAGRAPH)
-    for p in block.find_all(["p", "div"]):
+    for p in _sx.find_all(block, ["p", "div"]):
         p.append(_PARAGRAPH)
     lines = [squash(line) for line in block.get_text().split(_PARAGRAPH)]
     return "\n".join(line for line in lines if line) or None
@@ -79,15 +80,15 @@ def _is_author(tag):
 
 def _has_mail(author):
     """An envelope (mailto) in the author's block or after it, before the next author."""
-    if author.select_one(_MAIL):
+    if _sx.select_one(author, _MAIL):
         return True
     for sib in author.next_siblings:
         if not isinstance(sib, Tag):
             continue
-        if _is_author(sib) or any(_is_author(t) for t in sib.select('[id^="author_"]')):
+        if _is_author(sib) or any(_is_author(t) for t in _sx.select(sib, '[id^="author_"]')):
             return False
         if (sib.name == "a" and sib.has_attr("href") and sib["href"].startswith("mailto:")
-                and not sib["href"].startswith("mailto:?")) or sib.select_one(_MAIL):
+                and not sib["href"].startswith("mailto:?")) or _sx.select_one(sib, _MAIL):
             return True
     return False
 
@@ -98,15 +99,16 @@ class EditorialSystem(PublisherParser):
 
     def _byline(self):
         """The byline's author blocks: div#author_<id> (or span) carrying the template's highlightAffs() hover."""
-        box = self.soup.select_one("div.magAbstractAuthors")
+        box = _sx.select_one(self.soup, "div.magAbstractAuthors")
         if box is None:
             return []
-        return [tag for tag in box.select('div[id^="author_"], span[id^="author_"]') if _is_author(tag)]
+        return [tag for tag in _sx.select(box, 'div[id^="author_"], span[id^="author_"]') if _is_author(tag)]
 
     def is_publisher_specific_parser(self):
         if (claim := getattr(self, "_claim", None)) is None:  # computed once: authors_found() asks too
-            claim = self._claim = _has_template_assets(self.soup) and bool(self._byline()) \
-                and self.soup.select_one("div#articleDetailsId") is not None
+            # (the three only read the page: the indexed lookup first)
+            claim = self._claim = _sx.select_one(self.soup, "div#articleDetailsId") is not None \
+                and _has_template_assets(self.soup) and bool(self._byline())
         return claim
 
     def authors_found(self):
@@ -114,22 +116,22 @@ class EditorialSystem(PublisherParser):
 
     def _affiliations(self):
         """{number: text} from the details block's table or list layout."""
-        block = self.soup.select_one("div#articleDetailsId div.affiliations")
+        block = _sx.select_one(self.soup, "div#articleDetailsId div.affiliations")
         if block is None:
             return {}
         affs = {}
-        for row in block.select("tr"):
-            name, index = row.select_one("td.affName"), row.select_one("td.affIndex")
+        for row in _sx.select(block, "tr"):
+            name, index = _sx.select_one(row, "td.affName"), _sx.select_one(row, "td.affIndex")
             if name is None:
                 continue
-            span = name.select_one('[id^="aff_"]')
+            span = _sx.select_one(name, '[id^="aff_"]')
             m = _AFF_ID.match(span.get("id", "")) if span else None
             number = m.group(1) if m else next(iter(_numbers(index.get_text() if index else "")), None)
             if number and (text := squash(name.get_text(" "))):
                 affs[number] = text
-        for row in block.select('div.list-row-small[id^="aff_"]'):
+        for row in _sx.select(block, 'div.list-row-small[id^="aff_"]'):
             m = _AFF_ID.match(row.get("id", ""))
-            cells = row.find_all("div", recursive=False)
+            cells = _sx.find_all(row, "div", recursive=False)
             if m and len(cells) >= 2 and (text := squash(cells[1].get_text(" "))):
                 affs[m.group(1)] = text
         return affs
@@ -137,7 +139,7 @@ class EditorialSystem(PublisherParser):
     def _corresponding_ids(self):
         """Author ids the "Corresponding author" block links to."""
         ids = set()
-        for link in self.soup.select("a.corrAuthorLink"):
+        for link in _sx.select(self.soup, "a.corrAuthorLink"):
             if m := _AUTHOR_PAGE_ID.search(link.get("href") or ""):
                 ids.add(m.group(1))
         return ids
@@ -148,8 +150,8 @@ class EditorialSystem(PublisherParser):
         authors, mails = [], []
         for tag in self._byline():
             aid = _AUTHOR_ID.match(tag["id"]).group(1)
-            name_tag = copy.copy(tag.find("a") or tag)
-            for sup in name_tag.find_all("sup"):  # "Yongzheng Bao<sup>+</sup>": an equal-contribution mark
+            name_tag = copy.copy(_sx.find(tag, "a") or tag)
+            for sup in _sx.find_all(name_tag, "sup"):  # "Yongzheng Bao<sup>+</sup>": an equal-contribution mark
                 sup.decompose()
             name = squash(name_tag.get_text(" "))
             if not name:
@@ -166,7 +168,7 @@ class EditorialSystem(PublisherParser):
                 a["affiliations"] = list(affs.values())
         if corr_ids and not any(a["is_corresponding"] for a in authors):
             # the block names someone the byline ids don't: match by name instead
-            names = {squash(link.get_text(" ")).casefold() for link in self.soup.select("a.corrAuthorLink")}
+            names = {squash(link.get_text(" ")).casefold() for link in _sx.select(self.soup, "a.corrAuthorLink")}
             for a in authors:
                 a["is_corresponding"] = a["name"].casefold() in names
         # an envelope that singles out some authors marks them; one for every author of several marks no one (rubric),
@@ -179,7 +181,7 @@ class EditorialSystem(PublisherParser):
         return authors
 
     def _section(self, label_re):
-        for label in self.soup.select("div.abstractLabel"):
+        for label in _sx.select(self.soup, "div.abstractLabel"):
             if label_re.match(squash(label.get_text(" ")).rstrip(":")):
                 body = label.find_next_sibling("div")
                 if body is not None and "abstractLabel" not in (body.get("class") or []):
@@ -191,23 +193,23 @@ class EditorialSystem(PublisherParser):
         # imported here: back_matter and parse import this package, so a module-level import is circular
         from parseland_lib.back_matter import _entry_doi, _numbering_whole
         from parseland_lib.parse import _entries_look_whole
-        anchor = self.soup.select_one("a#references")
+        anchor = _sx.select_one(self.soup, "a#references")
         heading = anchor.find_next_sibling("div", class_="abstractLabel") if anchor else None
         body = heading.find_next_sibling("div", class_="abstractContent") if heading else None
         if body is None:
             return [], False
         refs, labels = [], []
-        for entry in body.select('div.ref[id^="ref_"]'):
-            text_tag = entry.select_one("div.refText")
+        for entry in _sx.select(body, 'div.ref[id^="ref_"]'):
+            text_tag = _sx.select_one(entry, "div.refText")
             if text_tag is None:
                 continue
             text_tag = copy.copy(text_tag)
-            for links in text_tag.select("div.refLinks"):
+            for links in _sx.select(text_tag, "div.refLinks"):
                 links.decompose()
             raw = squash(text_tag.get_text(" "))
             if not raw:
                 continue
-            labels.append(squash(entry.select_one("div.refNo").get_text()) if entry.select_one("div.refNo") else "")
+            labels.append(squash(_sx.select_one(entry, "div.refNo").get_text()) if _sx.select_one(entry, "div.refNo") else "")
             refs.append({"position": len(refs) + 1, "raw": raw, "doi": _entry_doi(entry, _CUT_LINK.sub(" ", raw))})
         stated = _STATED_COUNT.search(heading.get_text(" "))
         # parse_page's own whole-list check too, so this answer is the one the response carries (it turns down lists

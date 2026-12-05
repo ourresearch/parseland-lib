@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 import re
 
 from parseland_lib.publisher.parsers.generic import GenericPublisherParser
@@ -14,14 +15,14 @@ def is_extrica_page(soup):
 
     Every parser's claim runs on every DOI page (oxjob #2239's per-page CPU budget), so only the small <head> is
     searched, where the site prints both tags."""
-    head = soup.head
+    head = _sx.child(soup, "head")
     if head is None:
         return False
-    tag = head.find("meta", attrs={"name": "citation_publisher"})
+    tag = _sx.find(head, "meta", attrs={"name": "citation_publisher"})
     publisher = (tag.get("content") or "").strip().lower() if tag else ""
     if publisher.startswith("jve international") or publisher == "extrica":
         return True
-    tag = head.find("meta", attrs={"property": "og:url"})
+    tag = _sx.find(head, "meta", attrs={"property": "og:url"})
     return bool(tag and _SITE_URL.match(tag.get("content") or ""))
 
 
@@ -58,31 +59,31 @@ class Extrica(PublisherParser):
         return self._claim
 
     def _older_byline(self):
-        return self.soup.find("h2", class_="my-4")
+        return _sx.find(self.soup, "h2", class_="my-4")
 
     def authors_found(self):
         return self.is_publisher_specific_parser() and bool(
-            self._older_byline() or self.soup.find("div", class_="single-author"))
+            self._older_byline() or _sx.find(self.soup, "div", class_="single-author"))
 
     def _byline_and_marks(self):
         """(byline names in page order, 0-based places of the corresponding authors), or ([], set())."""
         h2 = self._older_byline()
         if h2 is not None:
-            names = [squash(strong.get_text()) for strong in h2.find_all("strong")]
+            names = [squash(strong.get_text()) for strong in _sx.find_all(h2, "strong")]
             marked = set()
-            for line in self.soup.find_all("p", class_="mb-0"):
-                sup = line.find("sup")
+            for line in _sx.find_all(self.soup, "p", class_="mb-0"):
+                sup = _sx.find(line, "sup")
                 if sup is None:
                     continue
                 if _CORRESPONDING_LINE.match(squash(line.get_text().replace(sup.get_text(), "", 1))):
                     marked |= {n - 1 for n in _numbers(sup.get_text()) if 0 < n <= len(names)}
             return names, marked
         names = []
-        for div in self.soup.find_all("div", class_="single-author"):
-            names.append(squash(" ".join(div.find_all(string=True, recursive=False))))  # not the <sup>, not ORCID
-        block = self.soup.find("div", class_="corresponding-author")
-        value = block.find("div", class_="value") if block else None
-        label = block.find("div", class_="label") if block else None
+        for div in _sx.find_all(self.soup, "div", class_="single-author"):
+            names.append(squash(" ".join(_sx.find_all(div, string=True, recursive=False))))  # not the <sup>, not ORCID
+        block = _sx.find(self.soup, "div", class_="corresponding-author")
+        value = _sx.find(block, "div", class_="value") if block else None
+        label = _sx.find(block, "div", class_="label") if block else None
         if not value or not label or not _CORRESPONDING_LINE.match(squash(label.get_text())):
             return names, set()
         keys = [_name_key(n) for n in names]

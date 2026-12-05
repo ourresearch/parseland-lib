@@ -11,6 +11,7 @@ This parser reads that list (English names, which the works' Crossref names matc
 "References:" <ol>. An e-mail address shown for the only author is not a corresponding-author mark (label-v1), so no
 one is marked. The abstract stays the generic reader's.
 """
+from parseland_lib import soup_index as _sx
 import re
 
 from parseland_lib.publisher.parsers.generic import GenericPublisherParser
@@ -32,8 +33,8 @@ class NbuvIrbis(PublisherParser):
     def _page(self):
         """The element holding the page: these sites open with a broken doctype ("<DOCTYPE HTML PUBLIC ...>", no "!"),
         which lxml reads as a <doctype> element, the first child of <body>, holding everything after it."""
-        body = self.soup.body
-        first = body.find(True, recursive=False) if body is not None else None
+        body = _sx.child(self.soup, "body")
+        first = _sx.find(body, True, recursive=False) if body is not None else None
         return first if first is not None and first.name == "doctype" else None
 
     def is_publisher_specific_parser(self):
@@ -43,7 +44,7 @@ class NbuvIrbis(PublisherParser):
         if not hasattr(self, "_claim"):
             self._claim = False
             if (page := self._page()) is not None:
-                meta = page.find("meta", attrs={"name": "citation_abstract_html_url"})
+                meta = _sx.find(page, "meta", attrs={"name": "citation_abstract_html_url"})
                 self._claim = bool(meta is not None and IRBIS_RECORD.search(meta.get("content") or ""))
         return self._claim
 
@@ -51,7 +52,7 @@ class NbuvIrbis(PublisherParser):
         return self.is_publisher_specific_parser() and bool(self._authors())
 
     def _label(self, pattern):
-        return self.soup.find("b", string=pattern)
+        return _sx.find(self.soup, "b", string=pattern)
 
     def _authors(self):
         if hasattr(self, "_found"):
@@ -61,15 +62,15 @@ class NbuvIrbis(PublisherParser):
         listing = label.find_next("ul") if label is not None else None
         if listing is None:
             return self._found
-        for item in listing.find_all("li"):
-            link = item.find("a")
+        for item in _sx.find_all(listing, "li"):
+            link = _sx.find(item, "a")
             name = squash(link.get_text()) if link is not None else squash(item.get_text()).split(" (")[0]
             if not name:
                 continue
             affiliations = []
-            if (aff := item.find("i")) is not None:
+            if (aff := _sx.find(item, "i")) is not None:
                 # no separator: the site's search highlight splits words in <font>, as in the references
-                text = squash("".join(EMAIL.sub(" ", s) for s in aff.find_all(string=True)
+                text = squash("".join(EMAIL.sub(" ", s) for s in _sx.find_all(aff, string=True)
                                       if not (s.parent.name == "a" and "mailto:" in (s.parent.get("href") or ""))))
                 text = text.strip(" ,;")
                 if text:
@@ -85,18 +86,18 @@ class NbuvIrbis(PublisherParser):
         if listing is None:
             return None, False
         refs = []
-        for item in listing.find_all("li"):
+        for item in _sx.find_all(listing, "li"):
             # no separator: the site's search highlight splits words in <font> ("wo<font>rks</font>")
             if not (raw := squash(item.get_text())):
                 continue
-            link = item.find("a", href=re.compile(r"doi\.org/10\."))
+            link = _sx.find(item, "a", href=re.compile(r"doi\.org/10\."))
             doi = _pick_doi(_clean_doi(link["href"]) if link is not None else None, _printed_doi(raw))
             refs.append({"position": len(refs) + 1, "raw": raw, "doi": doi})
         if not refs:
             return None, False
         # one <ol> numbered from 1, with no "show more" in it or after it
         after = " ".join(s.get_text(" ") for s in listing.find_next_siblings())
-        whole = (listing.get("start") in (None, "", "1") and listing.find("ol") is None
+        whole = (listing.get("start") in (None, "", "1") and _sx.find(listing, "ol") is None
                  and not MORE.search(listing.get_text(" ") + " " + after))
         return refs, whole
 

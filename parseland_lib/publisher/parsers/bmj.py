@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 import json
 import re
 
@@ -13,8 +14,8 @@ class BMJ(PublisherParser):
         return self.domain_in_meta_og_url("bmj.com")
 
     def authors_found(self):
-        standard_authors = self.soup.find("ol",
-                                          class_="contributor-list") or self.soup.find(
+        standard_authors = _sx.find(self.soup, "ol",
+                                          class_="contributor-list") or _sx.find(self.soup, 
             "meta", {"name": "citation_author"}
         )
         if standard_authors:
@@ -49,7 +50,7 @@ class BMJ(PublisherParser):
         )
 
     def parse_short_citation_abstract(self):
-        meta = self.soup.find(
+        meta = _sx.find(self.soup, 
             "meta",
             {"name": re.compile(r"^citation_abstract$", re.I)},
         )
@@ -73,11 +74,11 @@ class BMJ(PublisherParser):
         corr_aff = None
         if len(corr_split) == 2:
             corr_aff = corr_split[1].split(';')[0]
-        author_soup = self.soup.find("ol", class_="contributor-list")
+        author_soup = _sx.find(self.soup, "ol", class_="contributor-list")
         if not author_soup:
             return None
 
-        author_soup = author_soup.findAll("li")
+        author_soup = _sx.find_all(author_soup, "li")
         for author in author_soup:
             # a group credited in the byline: <span class="collab">, or the closing <li class="on-behalf-of">
             name_soup = author.find("span", class_="name") or author.find("span", class_="collab")
@@ -90,7 +91,7 @@ class BMJ(PublisherParser):
                 continue
             email_soup = author.find("span", class_="contrib-email")
             email_text = email_soup.get_text(" ", strip=True) if email_soup else ""
-            aff_ids_raw = author.select('.xref-aff')
+            aff_ids_raw = _sx.select(author, '.xref-aff')
             aff_ids = []
             for aff_id_raw in aff_ids_raw:
                 aff_id = self.clean_aff_id(
@@ -152,7 +153,7 @@ class BMJ(PublisherParser):
         # Medical Journal Publishing Group"), as the page's publisher tags do: not an author (#2239).
         publishers = {
             (tag.get("content") or "").strip().lower()
-            for tag in self.soup.find_all("meta", attrs={"name": re.compile(r"^(?:DC\.Publisher|citation_publisher)$", re.I)})
+            for tag in _sx.find_all(self.soup, "meta", attrs={"name": re.compile(r"^(?:DC\.Publisher|citation_publisher)$", re.I)})
         }
         names = []
         for name in re.split(r"\s*,\s*", names_raw):
@@ -167,7 +168,7 @@ class BMJ(PublisherParser):
         return names
 
     def get_data_layer_content(self):
-        for script in self.soup.find_all("script"):
+        for script in _sx.find_all(self.soup, "script"):
             text = script.string or script.get_text("\n")
             if "window.dataLayer.push" not in text:
                 continue
@@ -190,7 +191,7 @@ class BMJ(PublisherParser):
             "clinical research fellow",
             "professor",
         )
-        for para in self.soup.select(".article.extract-view p, article p"):
+        for para in _sx.select(self.soup, ".article.extract-view p, article p"):
             text = re.sub(r"\s+", " ", para.get_text(" ", strip=True)).strip()
             lower = text.lower()
             if "department " not in lower:
@@ -264,14 +265,14 @@ class BMJ(PublisherParser):
         return bool(initials and f"{initials}{last}" in compact_text)
 
     def get_affiliations(self):
-        aff_soup = self.soup.find("ol", class_="affiliation-list")
+        aff_soup = _sx.find(self.soup, "ol", class_="affiliation-list")
 
         results = []
         if aff_soup:
-            affiliations = aff_soup.findAll("li", class_="aff")
+            affiliations = _sx.find_all(aff_soup, "li", class_="aff")
             for aff_raw in affiliations:
                 # affiliation id
-                aff_id_raw = aff_raw.find("sup")
+                aff_id_raw = _sx.find(aff_raw, "sup")
                 if aff_id_raw:
                     aff_id = self.clean_aff_id(aff_id_raw.text)
                     aff_id_raw.clear()
@@ -286,8 +287,8 @@ class BMJ(PublisherParser):
         return results
 
     def get_correspondence_str(self):
-        if corr_soup := self.soup.find("li", class_="corresp"):
-            if corr_label := corr_soup.select_one('.corresp-label'):
+        if corr_soup := _sx.find(self.soup, "li", class_="corresp"):
+            if corr_label := _sx.select_one(corr_soup, '.corresp-label'):
                 corr_label.decompose()
             return corr_soup.text.strip() if corr_soup else None
         return ''

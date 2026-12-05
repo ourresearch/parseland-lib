@@ -23,6 +23,7 @@ What it reads, as both blind labellers read the build pages (label-v1):
 Not read (left alone): a title, byline and affiliation pasted into one line with no break; a reference list in
 EndNote's multi-line style; funding lines (on too few pages to ship).
 """
+from parseland_lib import soup_index as _sx
 import re
 from urllib.parse import urlsplit
 
@@ -151,11 +152,11 @@ class Qikanby(PublisherParser):
     def is_publisher_specific_parser(self):
         # Every parser's claim runs on every DOI page (#2239: under 0.5 ms on pages it does not claim), so the
         # canonical link is looked for among <head>'s direct children only.
-        html = self.soup.find("html", recursive=False)
+        html = _sx.find(self.soup, "html", recursive=False)
         head = (html or self.soup).find("head", recursive=False)
         if head is None:
             return False
-        link = head.find("link", rel="canonical", recursive=False)
+        link = _sx.find(head, "link", rel="canonical", recursive=False)
         if link is None:
             return False
         try:
@@ -182,14 +183,14 @@ class Qikanby(PublisherParser):
 
     def _read_page(self):
         out = {"authors": [], "abstract": None, "references": None, "references_complete": False}
-        box = self.soup.select_one("#articleFullText > div.showtext")
+        box = _sx.select_one(self.soup, "#articleFullText > div.showtext")
         if box is None:
             return out
-        blocks = [b for b in box.find_all(recursive=False) if isinstance(b, Tag)]
+        blocks = [b for b in _sx.find_all(box, recursive=False) if isinstance(b, Tag)]
         lines = []  # (block tag name, text, list number or None, the text with a space between text nodes)
         for block in blocks:
             if block.name in ("ol", "ul"):
-                for k, li in enumerate(block.find_all("li")):
+                for k, li in enumerate(_sx.find_all(block, "li")):
                     if t := _clean(li.get_text("")):
                         lines.append((block.name, t, k + 1 if block.name == "ol" else None, t))
             else:
@@ -207,7 +208,7 @@ class Qikanby(PublisherParser):
         return out
 
     def _title_index(self, lines):
-        h = self.soup.select_one("#pdfDom h3.section-title")
+        h = _sx.select_one(self.soup, "#pdfDom h3.section-title")
         title = re.sub(r"\s+", "", h.get_text("")) if h else ""
         first = None
         for i, (_, t, _, _) in enumerate(lines[:HEADER_LINES]):
@@ -314,7 +315,7 @@ class Qikanby(PublisherParser):
             if "p_more" in (b.get("class") or []):
                 break  # the "..." under the CSS clamp: the end of the article
             if b.name in ("ol", "ul"):
-                items = [t for t in (_clean(li.get_text("")) for li in b.find_all("li")) if t]
+                items = [t for t in (_clean(li.get_text("")) for li in _sx.find_all(b, "li")) if t]
                 if entries or not items or (b.name == "ol" and (b.get("start") or "1").strip() not in ("", "1")):
                     stray = True
                     break

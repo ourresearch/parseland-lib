@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 import re
 
 from bs4 import BeautifulSoup
@@ -12,7 +13,7 @@ _EMAIL_IN_PARENS = re.compile(r"\(\s*[^()\s]+@[^()\s]+\s*\)")
 def is_copernicus_page(soup):
     """A copernicus.org journal page: its <link rel="preconnect"> points at copernicus.org (the parser's claim)."""
     return any("copernicus.org" in (link.get("href") or "")
-               for link in soup.find_all("link", rel="preconnect"))
+               for link in _sx.find_all(soup, "link", rel="preconnect"))
 
 
 def _statement_names(text):
@@ -46,23 +47,23 @@ def copernicus_corresponding_names(soup):
         if name and name not in names:
             names.append(name)
 
-    box = soup.find("div", class_="authors-with-affiliations")
+    box = _sx.find(soup, "div", class_="authors-with-affiliations")
     if box is not None:
-        for span in box.select("span[data-target]"):
+        for span in _sx.select(box, "span[data-target]"):
             # the byline links each pop-up by id ("#author831047") or, on newer pages, by class (".author916884")
             target = span.get("data-target") or ""
-            modal = soup.find(id=target[1:]) if target.startswith("#") else \
-                soup.find("div", class_=target[1:]) if target.startswith(".") and len(target) > 1 else None
-            header = modal.find(class_="modal-header") if modal is not None else None
+            modal = _sx.find(soup, id=target[1:]) if target.startswith("#") else \
+                _sx.find(soup, "div", class_=target[1:]) if target.startswith(".") and len(target) > 1 else None
+            header = _sx.find(modal, class_="modal-header") if modal is not None else None
             if header is None:
                 continue
             if not any(div.get_text(" ", strip=True).upper() == "CORRESPONDING AUTHOR"
-                       for div in header.find_all("div")):
+                       for div in _sx.find_all(header, "div")):
                 continue
-            title = header.find(class_="modal-title")
+            title = _sx.find(header, class_="modal-title")
             add(title.get_text(" ", strip=True) if title else None)
     if not names:
-        for statement in soup.select("p.correspondence-statement"):
+        for statement in _sx.select(soup, "p.correspondence-statement"):
             for name in _statement_names(statement.get_text(" ", strip=True)):
                 add(name)
     return names
@@ -73,12 +74,12 @@ class Copernicus(PublisherParser):
     chars_to_ignore = ["*", "†", "‡", "§"]
 
     def is_publisher_specific_parser(self):
-        link = self.soup.find("link", {"rel": "preconnect"})
+        link = _sx.find(self.soup, "link", {"rel": "preconnect"})
         if link and "copernicus.org" in link.get("href"):
             return True
 
     def authors_found(self):
-        return self.soup.find("span", class_="authors-full")
+        return _sx.find(self.soup, "span", class_="authors-full")
 
     def parse(self):
         authors = self.get_authors()
@@ -97,8 +98,8 @@ class Copernicus(PublisherParser):
 
     def get_authors(self):
         authors = []
-        author_soup = self.soup.find("span", class_="authors-full")
-        author_soup = author_soup.findAll("nobr")
+        author_soup = _sx.find(self.soup, "span", class_="authors-full")
+        author_soup = _sx.find_all(author_soup, "nobr")
         for author in author_soup:
             if author.sup:
                 aff_ids = self.format_ids(author.sup.text, self.chars_to_ignore)
@@ -117,14 +118,14 @@ class Copernicus(PublisherParser):
         return authors
 
     def get_affiliations(self):
-        aff_soup = self.soup.find("ul", class_="affiliation-list")
+        aff_soup = _sx.find(self.soup, "ul", class_="affiliation-list")
 
         results = []
         if aff_soup:
-            affiliations = aff_soup.findAll("li")
+            affiliations = _sx.find_all(aff_soup, "li")
             for aff_raw in affiliations:
                 # affiliation id
-                aff_id_raw = aff_raw.find("sup")
+                aff_id_raw = _sx.find(aff_raw, "sup")
                 if aff_id_raw:
                     aff_id = aff_id_raw.text
                     aff_id_raw.clear()

@@ -10,6 +10,7 @@ abstract to parse_page's heading reader, which already reads it here.
 Issue contents pages ("Authors:" label, one block per article, with affiliations) are not article pages and are left
 alone: they carry an issue's DOI, not an article's.
 """
+from parseland_lib import soup_index as _sx
 import re
 import unicodedata
 
@@ -31,9 +32,9 @@ class NaturalSciencesPublishing(PublisherParser):
 
     def is_publisher_specific_parser(self):
         # the page title only, reached through the top-level nodes (no soup-wide search on other sites' pages)
-        root = self.soup.find("html", recursive=False)
-        head = root.find("head", recursive=False) if root else None
-        title = head.find("title", recursive=False) if head else None
+        root = _sx.find(self.soup, "html", recursive=False)
+        head = _sx.find(root, "head", recursive=False) if root else None
+        title = _sx.find(head, "title", recursive=False) if head else None
         return bool(title and SITE_TITLE in title.get_text())
 
     def authors_found(self):
@@ -41,19 +42,19 @@ class NaturalSciencesPublishing(PublisherParser):
 
     def _field_cell(self, label):
         """The `td.Content` cell in the rows after the `td.Title` row that reads exactly `label`."""
-        for td in self.soup.find_all("td", class_="Title"):
+        for td in _sx.find_all(self.soup, "td", class_="Title"):
             if td.get_text(strip=True) != label:
                 continue
             row = td.find_parent("tr")
             for sibling in row.find_next_siblings("tr", limit=3) if row else []:
-                if cell := sibling.find("td", class_="Content"):
+                if cell := _sx.find(sibling, "td", class_="Content"):
                     return cell
             return None
         return None
 
     def _author_links(self):
         cell = self._field_cell("Author(s)")
-        return cell.find_all("a", href=AUTHOR_LINK) if cell else []
+        return _sx.find_all(cell, "a", href=AUTHOR_LINK) if cell else []
 
     def parse(self):
         authors = []

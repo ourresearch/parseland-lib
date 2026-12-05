@@ -18,6 +18,7 @@ The abstract is the generic reader's own (both templates print it under an "Abst
 Acknowledgments are left to parse_page's headed back-matter reader, which already reads the WordPress pages'
 "ACKNOWLEDGEMENTS" heading; a funding statement is printed under its own label on too few pages to read (2 of 76).
 """
+from parseland_lib import soup_index as _sx
 import re
 
 from bs4 import Comment, NavigableString, Tag
@@ -109,9 +110,9 @@ class RSISInternational(PublisherParser):
         # Every parser's claim runs on every DOI page (#2239: under 0.5 ms a page it does not claim): one meta tag
         # among <head>'s direct children, reached through direct children only (never a whole-tree search).
         if not hasattr(self, "_claim"):
-            html = self.soup.find("html", recursive=False)
-            head = html.find("head", recursive=False) if html else None
-            tag = head.find("meta", attrs={"property": "og:url"}, recursive=False) if head else None
+            html = _sx.find(self.soup, "html", recursive=False)
+            head = _sx.find(html, "head", recursive=False) if html else None
+            tag = _sx.find(head, "meta", attrs={"property": "og:url"}, recursive=False) if head else None
             self._claim = bool(tag) and CLAIM in (tag.get("content") or "")
         return self._claim
 
@@ -122,15 +123,15 @@ class RSISInternational(PublisherParser):
 
     def _wordpress_names(self):
         if not hasattr(self, "_wp_names"):
-            info = self.soup.select_one("div.sj-article-detail ul.sj-articles_info")
-            names = [squash(li.get_text(" ")) for li in info.find_all("li") if li.select_one("i.icon-user")] if info else []
+            info = _sx.select_one(self.soup, "div.sj-article-detail ul.sj-articles_info")
+            names = [squash(li.get_text(" ")) for li in _sx.find_all(info, "li") if _sx.select_one(li, "i.icon-user")] if info else []
             self._wp_names = [name for name in names if name]
         return self._wp_names
 
     def _php_cards(self):
         if not hasattr(self, "_cards"):
-            section = self.soup.find("section", attrs={"aria-labelledby": "authors-heading"})
-            self._cards = section.select("div.grid > div") if section else []
+            section = _sx.find(self.soup, "section", attrs={"aria-labelledby": "authors-heading"})
+            self._cards = _sx.select(section, "div.grid > div") if section else []
         return self._cards
 
     def parse(self):
@@ -156,7 +157,7 @@ class RSISInternational(PublisherParser):
     def _php_authors(self):
         authors = []
         for card in self._php_cards():
-            paragraphs = card.find_all("p", recursive=False)
+            paragraphs = _sx.find_all(card, "p", recursive=False)
             if not paragraphs or not (name := squash(paragraphs[0].get_text(" "))):
                 continue
             affiliations = [text for p in paragraphs[1:] if (text := squash(p.get_text(" ")))]
@@ -166,8 +167,8 @@ class RSISInternational(PublisherParser):
     def _php_references(self):
         # imported here: back_matter imports the parsers package, which imports this module
         from parseland_lib.back_matter import _clean_doi, _pick_doi, _printed_doi
-        section = self.soup.find("section", attrs={"aria-labelledby": "references-heading"})
-        box = section.find("div") if section else None
+        section = _sx.find(self.soup, "section", attrs={"aria-labelledby": "references-heading"})
+        box = _sx.find(section, "div") if section else None
         if box is None:
             return None, False
         refs, numbers, other = [], [], False
@@ -184,7 +185,7 @@ class RSISInternational(PublisherParser):
             m = LIST_NUMBER.match(text)
             numbers.append(int(m.group(1)) if m else None)
             raw = text[m.end():] if m else text
-            link = child.find("a", href=DOI_LINK)
+            link = _sx.find(child, "a", href=DOI_LINK)
             doi = _pick_doi(_clean_doi(link["href"]) if link is not None else None, _printed_doi(raw))
             refs.append({"position": len(refs) + 1, "raw": raw, "doi": doi})
         if not refs:
@@ -194,12 +195,12 @@ class RSISInternational(PublisherParser):
     # ---- WordPress theme ----
 
     def _content(self):
-        return self.soup.select_one("div.sj-article-detail div.sj-article-detail_content")
+        return _sx.select_one(self.soup, "div.sj-article-detail div.sj-article-detail_content")
 
     def _front_lines(self, content):
         """The lines of the paragraphs that print the byline and the affiliations: after the title, before the DOI
         / history line or the first heading."""
-        title = self.soup.select_one("div.sj-article-detail_title h1")
+        title = _sx.select_one(self.soup, "div.sj-article-detail_title h1")
         title_key = re.sub(r"\W+", "", title.get_text()).lower() if title else ""
         lines, in_title = [], True
         for el in content.children:
@@ -392,12 +393,12 @@ class RSISInternational(PublisherParser):
             start = ol.get("start", "1")
             if not start.isdecimal() or int(start) != expected:
                 whole = False
-            for li in ol.find_all("li", recursive=False):
+            for li in _sx.find_all(ol, "li", recursive=False):
                 expected += 1
                 raw = squash(li.get_text())
                 if not raw:
                     continue
-                link = li.find("a", href=DOI_LINK)
+                link = _sx.find(li, "a", href=DOI_LINK)
                 doi = _pick_doi(_clean_doi(link["href"]) if link is not None else None, _printed_doi(raw))
                 refs.append({"position": len(refs) + 1, "raw": raw, "doi": doi})
         if not refs:

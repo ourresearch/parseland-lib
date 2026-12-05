@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 import re
 
 from bs4 import NavigableString, Tag
@@ -90,12 +91,12 @@ class KoreanArticlePhp(PublisherParser):
         return self._wrap_found
 
     def _find_wrap(self):
-        head = self.soup.head
+        head = _sx.child(self.soup, "head")
         if head is not None and not any(_HEAD_ASSET.search(t.get("href") or t.get("src") or "")
-                                        for t in head.find_all(["link", "script"])):
+                                        for t in _sx.find_all(head, ["link", "script"])):
             return None  # no template asset in <head>: not this template (a page with no <head> gets the full test)
-        wrap = self.soup.select_one("div.fulltext-wrap")
-        if wrap and wrap.select_one("div.ft-author") and wrap.select_one("div.ft-author-aff"):
+        wrap = _sx.select_one(self.soup, "div.fulltext-wrap")
+        if wrap and _sx.select_one(wrap, "div.ft-author") and _sx.select_one(wrap, "div.ft-author-aff"):
             return wrap
         return None
 
@@ -107,9 +108,9 @@ class KoreanArticlePhp(PublisherParser):
         wrap = self._wrap()
         if wrap is None:
             return None
-        blocks = [wrap.select_one("#engInfo"), wrap.select_one("#korInfo")]
+        blocks = [_sx.select_one(wrap, "#engInfo"), _sx.select_one(wrap, "#korInfo")]
         for block in [b for b in blocks if b is not None] or [wrap]:
-            author = block.select_one("div.ft-author")
+            author = _sx.select_one(block, "div.ft-author")
             if author and _clean(author.get_text()):
                 return block
         return None
@@ -126,7 +127,7 @@ class KoreanArticlePhp(PublisherParser):
                     flat += str(node)
                 elif node.name == "sup":
                     flat += _OPEN + node.get_text().replace(",", " ") + _CLOSE
-                    if a := node.select_one('a[href^="mailto:" i]'):  # "Amanov<sup>2,</sup><sup>*<a mailto></sup>"
+                    if a := _sx.select_one(node, 'a[href^="mailto:" i]'):  # "Amanov<sup>2,</sup><sup>*<a mailto></sup>"
                         addrs.append(a.get("href", "")[7:].strip().lower())
                         flat += f"{_MAIL}{len(addrs) - 1}{_MAIL}"
                 elif node.name == "a" and (node.get("href") or "").lower().startswith("mailto:"):
@@ -187,7 +188,7 @@ class KoreanArticlePhp(PublisherParser):
         if len(lines) < 2 or not byline or byline[0]["name"] not in _line_text(lines[0]):
             return []
         nodes, text = lines[1], _line_text(lines[1])
-        if (any(isinstance(n, Tag) and (n.name in ("sup", "a") or n.find(["sup", "a"])) for n in nodes)
+        if (any(isinstance(n, Tag) and (n.name in ("sup", "a") or _sx.find(n, ["sup", "a"])) for n in nodes)
                 or _SYMBOLS.search(text) or not _INSTITUTION.search(text)):
             return []
         text = _clean_affiliation(text)
@@ -196,7 +197,7 @@ class KoreanArticlePhp(PublisherParser):
     def _note_lines(self, block):
         """(nodes, text) of every non-empty line of the author notes (div.ft-author-cor, div.ft-author-note)."""
         wrap = self._wrap()
-        notes = block.select("div.ft-author-cor, div.ft-author-note") or wrap.select(
+        notes = _sx.select(block, "div.ft-author-cor, div.ft-author-note") or _sx.select(wrap, 
             "div.ft-author-cor, div.ft-author-note")
         return [(nodes, text) for note in notes for nodes in _lines(note) if (text := _line_text(nodes))]
 
@@ -233,8 +234,8 @@ class KoreanArticlePhp(PublisherParser):
         must belong to exactly one author of that block's byline, and that byline must be as long as ours."""
         wrap = self._wrap()
         found = set()
-        for block in [b for b in (wrap.select_one("#engInfo"), wrap.select_one("#korInfo")) if b is not None]:
-            author_tag, aff_tag = block.select_one("div.ft-author"), block.select_one("div.ft-author-aff")
+        for block in [b for b in (_sx.select_one(wrap, "#engInfo"), _sx.select_one(wrap, "#korInfo")) if b is not None]:
+            author_tag, aff_tag = _sx.select_one(block, "div.ft-author"), _sx.select_one(block, "div.ft-author-aff")
             if not (author_tag and aff_tag):
                 continue
             byline = self._parse_byline(author_tag)
@@ -273,9 +274,9 @@ class KoreanArticlePhp(PublisherParser):
         block = self._byline_block()
         if block is None:
             return []
-        author_tag = block.select_one("div.ft-author")
+        author_tag = _sx.select_one(block, "div.ft-author")
         byline = self._parse_byline(author_tag)
-        aff_tag = block.select_one("div.ft-author-aff")
+        aff_tag = _sx.select_one(block, "div.ft-author-aff")
         affs = (self._parse_affiliations(aff_tag) if aff_tag else []) or self._author_block_affiliation(
             author_tag, byline)
         marked = [(m, t) for m, t in affs if m]
@@ -317,15 +318,15 @@ class KoreanArticlePhp(PublisherParser):
         return authors
 
     def parse_references(self):
-        box = self.soup.select_one("div.ft-reference")
+        box = _sx.select_one(self.soup, "div.ft-reference")
         if box is None:
             return [], False
-        lists = box.find_all("ol")
+        lists = _sx.find_all(box, "ol")
         items = lists[0].find_all("li", recursive=False) if lists else []
         refs = []
         for i, li in enumerate(items, 1):
             doi = None
-            for a in li.find_all("a", href=True):
+            for a in _sx.find_all(li, "a", href=True):
                 if m := _DOI.search(a["href"]):
                     doi = m.group(1).rstrip(".")
                     break
@@ -339,8 +340,8 @@ class KoreanArticlePhp(PublisherParser):
 
     def parse_acknowledgments(self):
         texts = []
-        for ack in self.soup.select("div.fulltext-wrap div.ack, div#article-body div.ack"):
-            for p in ack.find_all("p"):
+        for ack in _sx.select(self.soup, "div.fulltext-wrap div.ack, div#article-body div.ack"):
+            for p in _sx.find_all(ack, "p"):
                 if text := _clean(p.get_text(" ")):
                     texts.append(text)
             if texts:

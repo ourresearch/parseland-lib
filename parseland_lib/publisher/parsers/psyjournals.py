@@ -5,6 +5,7 @@ article body is a series of <section aria-labelledby="..."> blocks: "abstract", 
 acknowledgements as bold-labelled paragraphs), "references" (an <ol>) and "authorsinfo" (one prose paragraph per
 author: degree, position, institutions, ORCID, e-mail). The page marks no corresponding author.
 """
+from parseland_lib import soup_index as _sx
 import copy
 import re
 
@@ -97,16 +98,16 @@ class PsyJournals(PublisherParser):
     parser_name = "psyjournals"
 
     def is_publisher_specific_parser(self):
-        og = self.soup.find("meta", property="og:url")
-        canonical = self.soup.find("link", {"rel": "canonical"})
+        og = _sx.find(self.soup, "meta", property="og:url")
+        canonical = _sx.find(self.soup, "link", {"rel": "canonical"})
         urls = [og and og.get("content"), canonical and canonical.get("href")]
         return any(u and SITE.match(u.strip()) for u in urls)
 
     def _byline(self):
         # the first div.authors above the "Information About the Authors" heading (older pages have no <article>)
-        for div in self.soup.select("div.authors"):
+        for div in _sx.select(self.soup, "div.authors"):
             if not div.find_parent("section") and not div.find_previous("h2", id="authorsinfo"):
-                return div.select("a.author")
+                return _sx.select(div, "a.author")
         return []
 
     def authors_found(self):
@@ -115,12 +116,12 @@ class PsyJournals(PublisherParser):
     def _section(self, name):
         """The nodes after the section's <h2 id=name>, up to the next heading or section. Read by heading, not by
         <section>: some pages break the <section> tag (an unclosed "</div" before it)."""
-        h2 = self.soup.find("h2", id=name)
+        h2 = _sx.find(self.soup, "h2", id=name)
         if not h2:
             return None
         nodes = []
         for sib in h2.next_siblings:
-            if isinstance(sib, Tag) and (sib.name in ("h2", "section", "aside") or sib.find("h2")):
+            if isinstance(sib, Tag) and (sib.name in ("h2", "section", "aside") or _sx.find(sib, "h2")):
                 break
             if isinstance(sib, Tag):
                 nodes.append(sib)
@@ -132,7 +133,7 @@ class PsyJournals(PublisherParser):
     def _bios(self):
         bios = {}
         section = self._section("authorsinfo")
-        for a in section.select("a.author") if section else []:
+        for a in _sx.select(section, "a.author") if section else []:
             p = a.find_parent("p")
             m = AUTHOR_ID.search(a.get("href") or "")
             if not p or not m:
@@ -166,12 +167,12 @@ class PsyJournals(PublisherParser):
 
     def _labelled(self, label_re):
         section = self._section("generalinfo")
-        for p in section.find_all("p") if section else []:
-            label = p.find(["strong", "b"])
+        for p in _sx.find_all(section, "p") if section else []:
+            label = _sx.find(p, ["strong", "b"])
             if label and label_re.match(_text(label)):
                 text = _text(p)
                 lab = _text(label)
-                text = text[text.find(lab) + len(lab):].strip() if lab in text else text
+                text = text[_sx.find(text, lab) + len(lab):].strip() if lab in text else text
                 return text or None
         return None
 
@@ -185,14 +186,14 @@ class PsyJournals(PublisherParser):
         section = self._section("references")
         if not section:
             return None, False
-        items = [li for li in section.find_all("li") if not li.find("li")]
+        items = [li for li in _sx.find_all(section, "li") if not _sx.find(li, "li")]
         refs = []
         for li in items:
             raw = _text(li)
             if not raw:
                 continue
             doi = None
-            for a in li.find_all("a", href=True):
+            for a in _sx.find_all(li, "a", href=True):
                 if "doi.org/" in a["href"] and (m := DOI.search(a["href"])):
                     doi = m.group(1).rstrip(".,;)")
                     break
@@ -201,8 +202,8 @@ class PsyJournals(PublisherParser):
             return None, False
         # the list is printed whole in one <ol>: entries run 1..n by construction; anything that hints at a preview,
         # a list that starts past 1, or reference text outside the list items makes it not complete
-        starts_past_one = any((ol.get("start") or "1").strip() != "1" for ol in section.find_all("ol"))
-        stray_text = any(_text(p) for p in section.find_all("p") if not p.find_parent("li"))
+        starts_past_one = any((ol.get("start") or "1").strip() != "1" for ol in _sx.find_all(section, "ol"))
+        stray_text = any(_text(p) for p in _sx.find_all(section, "p") if not p.find_parent("li"))
         complete = not (MORE.search(section.get_text(" ")) or starts_past_one or stray_text)
         return refs, complete
 

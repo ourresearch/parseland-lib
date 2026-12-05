@@ -1,3 +1,4 @@
+from parseland_lib import soup_index as _sx
 import re
 
 from parseland_lib.elements import Author, Affiliation
@@ -11,12 +12,12 @@ class AIPPublishing(PublisherParser):
         return self.domain_in_meta_og_url("aip.scitation.org") or self.substr_in_citation_publisher('AIP Publishing')
 
     def authors_found(self):
-        return self.soup.find("div", class_="publicationContentAuthors")
+        return _sx.find(self.soup, "div", class_="publicationContentAuthors")
 
     def parse(self):
-        if self.soup.select(".entryAuthor .author-affiliation"):
+        if _sx.select(self.soup, ".entryAuthor .author-affiliation"):
             author_affiliations = self.get_authors_2()
-        # elif self.soup.select('.entryAuthor ~ .affiliations-list'):
+        # elif _sx.select(self.soup, '.entryAuthor ~ .affiliations-list'):
         #     author_affiliations = self.get_authors_3()
         else:
             authors = self.get_authors()
@@ -32,7 +33,7 @@ class AIPPublishing(PublisherParser):
         pass
 
     def get_authors_2(self):
-        authors_tag = self.soup.select_one('.entryAuthor')
+        authors_tag = _sx.select_one(self.soup, '.entryAuthor')
         authors = []
         in_aff_list = False
         aff_group = []
@@ -44,7 +45,7 @@ class AIPPublishing(PublisherParser):
                             author['affiliations'] = aff_group
                     aff_group = []
                 in_aff_list = False
-                name = child.find('a').text.strip()
+                name = _sx.find(child, 'a').text.strip()
                 author = {'name': name,
                           'affiliations': [],
                           'is_corresponding': None}
@@ -62,22 +63,22 @@ class AIPPublishing(PublisherParser):
         authors = []
 
         # find corresponding author
-        corresp = self.soup.find("corresp")
+        corresp = _sx.find(self.soup, "corresp")
         corresp_id = (
-            corresp.find("sup").text if corresp and corresp.find(
+            _sx.find(corresp, "sup").text if corresp and _sx.find(corresp, 
                 "sup") else None
         )
 
-        if authors_div := self.soup.find("div",
+        if authors_div := _sx.find(self.soup, "div",
                                          class_="publicationContentAuthors"):
-            for author_span in authors_div.find_all("span",
+            for author_span in _sx.find_all(authors_div, "span",
                                                     class_="contrib-author"):
-                if author_a := author_span.find("a",
+                if author_a := _sx.find(author_span, "a",
                                                 href=re.compile(r"^/author/")):
                     if author_a.text and (author_name := author_a.text.strip()):
                         affiliation_ids = []
 
-                        for affiliation_sup in author_span.find_all("sup"):
+                        for affiliation_sup in _sx.find_all(author_span, "sup"):
                             if (
                                     sup_text := affiliation_sup.text
                                                 and affiliation_sup.text.strip()
@@ -103,9 +104,9 @@ class AIPPublishing(PublisherParser):
     def get_affiliations(self):
         affiliations = []
 
-        if affiliations_div := self.soup.find("div",
+        if affiliations_div := _sx.find(self.soup, "div",
                                               class_="affiliations-list"):
-            for affiliation_li in affiliations_div.find_all(
+            for affiliation_li in _sx.find_all(affiliations_div, 
                     "li", class_="author-affiliation"
             ):
                 aff_id = None
