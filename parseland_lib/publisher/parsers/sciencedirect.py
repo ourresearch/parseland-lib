@@ -373,7 +373,7 @@ class ScienceDirect(PublisherParser):
             if "__PRELOADED_STATE__" in content and "JSON.parse" in content:
                 # Find the JSON string inside JSON.parse("...")
                 for marker in ['window.__PRELOADED_STATE__ = JSON.parse("', '__PRELOADED_STATE__ = JSON.parse("']:
-                    start_idx = _sx.find(content, marker)
+                    start_idx = content.find(marker)
                     if start_idx != -1:
                         start_idx += len(marker)
                         # Find closing ") - use rfind to get the LAST occurrence

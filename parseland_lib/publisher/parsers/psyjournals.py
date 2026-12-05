@@ -172,7 +172,7 @@ class PsyJournals(PublisherParser):
             if label and label_re.match(_text(label)):
                 text = _text(p)
                 lab = _text(label)
-                text = text[_sx.find(text, lab) + len(lab):].strip() if lab in text else text
+                text = text[text.find(lab) + len(lab):].strip() if lab in text else text
                 return text or None
         return None
 

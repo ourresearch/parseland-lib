@@ -521,7 +521,7 @@ def _says_in_words(tree, license):
             continue
         text = re.sub(r"\s+", " ", text)
         for mention in _CREATIVE_COMMONS.finditer(text):
-            end = _sx.find(text, '. ', mention.end())
+            end = text.find('. ', mention.end())
             sentence = text[text.rfind('. ', 0, mention.start()) + 1:len(text) if end < 0 else end]
             terms = [term for term, words in _TERMS_IN_WORDS if words.search(sentence)]
             if 'cc-' + "".join(terms) != license:  # also when it spells none, or both -nd and -sa
@@ -911,10 +911,10 @@ def ieee_article_page(page):
     no IEEE Xplore document metadata, so other pages keep the whole-page search."""
     if not page:
         return None
-    start = _sx.find(page, _IEEE_METADATA)
+    start = page.find(_IEEE_METADATA)
     if start == -1:
         return None
-    end = _sx.find(page, '</script>', start)
+    end = page.find('</script>', start)
     flag = _IEEE_IS_OPEN_ACCESS.search(page, start, end if end != -1 else len(page))
     return None if flag is None else flag.group(1) == 'true'
 
@@ -1512,7 +1512,7 @@ def detect_hybrid(soup, license_search_substr, resolved_url, page=None):
     # Each pattern starts with one of these: a page with none of them has no match for any (one scan, not eight).
     if trust_publisher_license(resolved_url) and _opens_license(license_search_substr):
         lowered = caseless_ascii_bytes(license_search_substr)
-        for pattern, run in zip(license_patterns, _LICENSE_PATTERN_RUNS):
+        for pattern, run in zip(license_patterns, _LICENSE_PATTERN_RUNS, strict=True):
             if lowered is None:
                 matches = re.findall(pattern, license_search_substr, re.IGNORECASE)
             elif ascii_bytes(run) not in lowered:

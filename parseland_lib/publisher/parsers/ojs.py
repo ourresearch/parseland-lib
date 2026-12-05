@@ -42,7 +42,7 @@ _TRAILING_SEPARATOR_RE = re.compile(r"[\s,;.\-–—]+$")  # "Erna Prasetya Ning
 
 
 _LITERAL_ALTERNATIVES = re.compile(r"[a-z _]+(?:\|[a-z _]+)*")
-_LAST_LOWERED = []  # [page, its lower-cased form]: the page asked for last
+_LAST_LOWERED = _sx.page_cache([])  # [page, its lower-cased form]: the page asked for last
 
 
 def _raw_search(pattern, lp_content):

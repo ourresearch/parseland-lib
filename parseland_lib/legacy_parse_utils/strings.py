@@ -136,7 +136,7 @@ def get_tree(page):
     return get_tree_and_source(page)[0]
 
 
-_SHARED_TREE = []  # [page, (tree, source)]: the last page str read by shared_tree_and_source(), not since taken
+_SHARED_TREE = _sx.page_cache([])  # [page, (tree, source)]: the last page str read by shared_tree_and_source(), not since taken
 
 
 def shared_tree_and_source(page):
@@ -171,7 +171,7 @@ def own_tree_and_source(page):
     return get_tree_and_source(page)
 
 
-_ENCODED = []  # [page, page.encode('utf-8')]: the last page str remember_encoding() was given
+_ENCODED = _sx.page_cache([])  # [page, page.encode('utf-8')]: the last page str remember_encoding() was given
 
 
 def remember_encoding(page, encoded):
@@ -223,7 +223,7 @@ def get_tree_and_source(page):
     return tree, source
 
 
-_PREPARED = []  # [page, (bytes, encoding)]: what get_tree_and_source(page) parses, for the last page str prepared
+_PREPARED = _sx.page_cache([])  # [page, (bytes, encoding)]: what get_tree_and_source(page) parses, for the last page str prepared
 
 
 def _prepared_input(page):
@@ -321,7 +321,7 @@ def caseless_ascii_text(text):
     return lowered
 
 
-_LAST_CASELESS = []
+_LAST_CASELESS = _sx.page_cache([])
 
 
 def caseless_ascii_bytes(text):
@@ -345,7 +345,7 @@ def caseless_ascii_bytes(text):
     return lowered
 
 
-_CASELESS_BYTES = {}
+_CASELESS_BYTES = _sx.page_cache({})
 _ASCII_BYTES = {}
 
 
@@ -362,10 +362,12 @@ def _makes_ascii_by_reference(source):
     drops (no digits, no character of that number)."""
     for found in _NUMERIC_REFERENCE.finditer(source):
         digits = found.group(1)
-        if digits[:1] in (b"x", b"X"):
-            value = int(digits[1:], 16) if len(digits) > 1 else None
-        else:
-            value = int(digits) if digits else None
+        hexadecimal = digits[:1] in (b"x", b"X")
+        number = digits[1:] if hexadecimal else digits
+        significant = number.lstrip(b"0")  # (int() refuses a string of over 4,300 digits, leading zeros included)
+        if len(significant) > (6 if hexadecimal else 7):
+            return True  # over 0x10FFFF
+        value = int(significant or b"0", 16 if hexadecimal else 10) if number else None
         if value is None or value < 128 or value > 0x10FFFF or 0xD800 <= value <= 0xDFFF:
             return True
     return False

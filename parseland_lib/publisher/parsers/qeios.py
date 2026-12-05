@@ -65,7 +65,7 @@ class Qeios(PublisherParser):
     def _publication(self):
         for script in _sx.find_all(self.soup, "script"):
             text = script.string or ""
-            at = _sx.find(text, self._PUBLICATION)
+            at = text.find(self._PUBLICATION)
             if at < 0:
                 continue
             try:

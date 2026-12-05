@@ -11,6 +11,18 @@ import pytest
 from functools import lru_cache
 from typing import Optional
 
+@pytest.fixture(autouse=True)
+def _soup_index_checked(tmp_path, monkeypatch):
+    """Every test's parse runs the soup index in check mode (oxjob #2849): each answer it gives is compared with
+    BeautifulSoup's own, and a test fails on any difference."""
+    from parseland_lib import soup_index
+    log = tmp_path / "soup_index_check.log"
+    monkeypatch.setattr(soup_index, "_VERIFY", True)
+    monkeypatch.setenv("PARSELAND_SOUP_INDEX_VERIFY", str(log))
+    yield
+    assert not log.exists() or not log.read_text(), log.read_text()[:2000]
+
+
 TAXICAB_BASE = "http://harvester-load-balancer-366186003.us-east-1.elb.amazonaws.com/taxicab"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 

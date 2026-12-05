@@ -928,7 +928,7 @@ class PublisherParser(Parser, ABC):
                     # a citation line names the authors, then the title ("Walbank, Greek Inscriptions ..., Hesperia",
                     # "Galgani, Luisa; ... (2019): <title> [dataset]"); an abstract may use the title's words later
                     head = _alnum(text)[:150 + len(title_start)]
-                    cited = len(title_start) >= 20 and (at := _sx.find(head, title_start)) >= 0 and not (
+                    cited = len(title_start) >= 20 and (at := head.find(title_start)) >= 0 and not (
                         _prose_before(text, at) and _goes_on_after(_alnum(text), at, _alnum(title)))
                     if cited or re.search(r"doi[:.]\s?(?:org/)?10\.", text[:400], re.I):
                         continue  # ... or a bibliographic line ("Review Article | doi:10.5530/...")

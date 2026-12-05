@@ -126,7 +126,7 @@ class DunckerHumblot(PublisherParser):
                 if not links:
                     continue
                 text, first = p.get_text(" ", strip=True), links[0].get_text(" ", strip=True)
-                label = text[:_sx.find(text, first)] if first in text else ""  # "Editors: " before the first name
+                label = text[:text.find(first)] if first in text else ""  # "Editors: " before the first name
                 names = [n for a in links if (n := a.get_text(" ", strip=True))]
                 if _EDITORS.match(label):
                     editors.extend(names)

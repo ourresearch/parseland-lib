@@ -115,7 +115,7 @@ class JSTOR(PublisherParser):
         for known in (title, re.sub(r"^Review:\s*", "", title)):
             if citation.startswith(known + ", "):
                 return []  # the citation opens with the title: nobody is credited
-            if (at := _sx.find(citation, ", " + known + ", ")) > 0:
+            if (at := citation.find(", " + known + ", ")) > 0:
                 return _names(citation[:at])
         return []
 

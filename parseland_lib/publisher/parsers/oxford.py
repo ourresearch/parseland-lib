@@ -503,7 +503,7 @@ class Oxford(PublisherParser):
         A citation line when the part after the first '; ' starts like the page's title (at least 10 letters and
         digits in common); the same rule as walden's not_abstract key oupcite-v1."""
         title = self._meta_content("citation_title") or self._meta_content("og:title")
-        cut = _sx.find(content, "; ", 1)
+        cut = content.find("; ", 1)
         if not title or len(content) > 170 or cut < 0:
             return False
         rest, ttl = (re.sub(r"[\W_]+", "", s.lower()) for s in (content[cut + 2:], title))

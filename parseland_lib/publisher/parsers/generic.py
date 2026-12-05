@@ -167,7 +167,7 @@ def _compact(text):
     return compact
 
 
-_LAST_COMPACT = []
+_LAST_COMPACT = _sx.page_cache([])
 
 
 def _has_star(text):

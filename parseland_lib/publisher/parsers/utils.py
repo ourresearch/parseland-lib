@@ -46,12 +46,12 @@ def raw_has(content, marker):
     return (marker.encode() if isinstance(content, (bytes, bytearray)) else marker) in content
 
 
-_RAW_SEEN = [None, {}]  # [content, {marker: whether it is in content}]: the page raw_has() read last
+_RAW_SEEN = _sx.page_cache([None, {}], lambda: [None, {}])  # [content, {marker: whether it is in content}]: the page raw_has() read last
 _RAW_COVERS = ("c-article-", "scielo", "al-author-", "orrespond")  # words several markers hold
 _RAW_COVER_OF = {}  # marker -> the cover word it holds, or None
 
 
-_LOWERED = []  # [content, content.lower(), {cover: in it}]: the raw page raw_has_any() read last (bytes or str)
+_LOWERED = _sx.page_cache([])  # [content, content.lower(), {cover: in it}]: the raw page raw_has_any() read last (bytes or str)
 _ANY_PLANS = {}  # (markers, covers) -> [(cover, markers)] in str and bytes forms, or None
 
 
@@ -314,7 +314,7 @@ def name_position(name, text):
             ok = any(len(g) >= 3 and re.search(r"\b" + re.escape(g) + r"\b", window) for g in givens)
             pos = m.start()
             if ok:  # start at the given name when it comes first
-                first = _sx.find(folded, givens[0])
+                first = folded.find(givens[0])
                 if 0 <= first < pos:
                     pos = first
             elif givens:  # given names as initials, either side: "N R T damasceno", "levy carvalho gomes", "damasceno N"

@@ -61,9 +61,10 @@ class Anmaichuban(PublisherParser):
     def is_publisher_specific_parser(self):
         # a host of HOSTS, A-Z and a-z alike, is in the address unless urlsplit() took a tab or a line break out of it
         # (nothing else lower-cases to those letters): an address that holds neither needs no split
+        # (value_holders() is None when the index can't tell: then every link is read)
         if _sx.values_absent(self.soup, ("href", "anmaichuban.com")) and not any(
-                tag.name == "link" for space in ("\t", "\r", "\n")
-                for tag in _sx.value_holders(self.soup, "href", space)):
+                found is None or any(tag.name == "link" for tag in found)
+                for found in (_sx.value_holders(self.soup, "href", space) for space in ("\t", "\r", "\n"))):
             return False  # (no <link> address can name a host of HOSTS)
         for link in _sx.find_all(self.soup, "link", href=True):
             href = link["href"]

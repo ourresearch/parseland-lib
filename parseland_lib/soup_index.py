@@ -27,6 +27,15 @@ _chain_from = _chain.from_iterable
 
 _VERIFY = bool(os.environ.get("PARSELAND_SOUP_INDEX_VERIFY"))
 
+
+def _select_skips_template():
+    """Whether the installed Soup Sieve leaves a <template>'s contents out of select(): 4.x does (they are not part of
+    the document), 2.x matches them. The index's select answers as the installed version does."""
+    return not BeautifulSoup("<template><b></b></template>", "lxml").select("b")
+
+
+_SELECT_SKIPS_TEMPLATE = _select_skips_template()
+
 _ASCII_LOWER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
 _NOT_WS = re.compile(r"[^ \t\r\n\f]+")
 _SPACE = re.compile(r"\s")
@@ -35,7 +44,7 @@ _WS_CHAR = re.compile(r"[ \t\r\n\f]")
 
 class _Index:
     __slots__ = ("soup", "by_name", "by_attr", "by_class", "by_id", "order", "fast_find", "fast_css",
-                 "has_template", "by_value", "by_contained", "all_tags", "merged", "queries", "odd_tokens", "attr_text", "memo",
+                 "skips_template", "by_value", "by_contained", "all_tags", "merged", "queries", "odd_tokens", "attr_text", "memo",
                  "attr_values")
 
     def __init__(self, soup):
@@ -125,7 +134,7 @@ class _Index:
                 fast_css = False
         self.by_name, self.by_attr, self.by_class, self.by_id, self.order = by_name, by_attr, by_class, by_id, order
         self.fast_find, self.fast_css = fast_find, fast_css
-        self.has_template = any(name.lower() == "template" for name in by_name)
+        self.skips_template = _SELECT_SKIPS_TEMPLATE and any(name.lower() == "template" for name in by_name)
         self.by_value = {}
         self.all_tags = all_tags
         self.by_contained = {}
@@ -211,7 +220,7 @@ class _Index:
     def inside(self, tags, scope=None, no_template=False):
         """The tags in the document now (not removed since it was indexed), in the same order; with a scope, those
         among its descendants. no_template: not those inside a <template> (other than the scope itself), whose
-        contents a selector doesn't reach."""
+        contents Soup Sieve's select doesn't reach (_SELECT_SKIPS_TEMPLATE)."""
         soup = self.soup
         if scope is None:
             good, bad = {id(soup)}, set()  # the nodes whose descendants are in (are not in)
@@ -350,9 +359,28 @@ def forget(soup):
         del _CACHE[id(soup)]
 
 
+_PAGE_CACHES = []  # (cache, its empty value) of the one-page caches other modules keep
+
+
+def page_cache(cache, empty=list):
+    """Register a module's one-page cache (a list or dict holding the page read last, its text, bytes or tree) so that
+    forget_all() empties it when the page's parse ends. Returns the cache.
+
+    shortcut: these caches, like the index, assume one page is read at a time in a process (the service runs sync
+    workers); a caller that parses pages in several threads at once needs them per thread (threading.local)."""
+    _PAGE_CACHES.append((cache, empty))
+    return cache
+
+
 def forget_all():
-    """Drop every document's index (call when no page is being read: an index holds its document's whole tree)."""
+    """Drop every document's index and the one-page caches (call when no page is being read: an index holds its
+    document's whole tree)."""
     _CACHE.clear()
+    for cache, empty in _PAGE_CACHES:
+        if type(cache) is dict:
+            cache.clear()
+        else:
+            cache[:] = empty()
 
 
 # ---- find / find_all ----------------------------------------------------------------------------------------------
@@ -1099,7 +1127,7 @@ def select(target, *args, **kwargs):
     if cands is None:
         return target.select(*args, **kwargs)
     cands = _after_adjacent(idx, cands, keys)
-    found = compiled.filter(idx.inside(cands, scope, no_template=idx.has_template)) if cands else []
+    found = compiled.filter(idx.inside(cands, scope, no_template=idx.skips_template)) if cands else []
     if limit and limit > 0:
         found = found[:limit]
     result = ResultSet(None, found)
@@ -1128,7 +1156,7 @@ def select_one(target, *args, **kwargs):
     result = None
     start, size = 0, 16
     while start < len(cands):  # (in growing runs: the first match is most often among the first candidates)
-        found = compiled.filter(idx.inside(cands[start:start + size], scope, no_template=idx.has_template))
+        found = compiled.filter(idx.inside(cands[start:start + size], scope, no_template=idx.skips_template))
         if found:
             result = found[0]
             break
@@ -1151,6 +1179,14 @@ _PLAIN_NEEDLE = re.compile(r"[A-Za-z0-9._]{5,}")
 
 
 def markup_may_contain(soup, needle):
+    """False only when ``needle in str(soup)`` is False (_markup_may_contain())."""
+    found = _markup_may_contain(soup, needle)
+    if _VERIFY and not found and needle in str(soup):
+        _check([found], [None], "markup_may_contain", needle)
+    return found
+
+
+def _markup_may_contain(soup, needle):
     """False only when ``needle in str(soup)`` is False, without printing the document.
 
     The needle is letters, digits, '.' and '_' only, five or more of them: no markup character, no part of an entity
@@ -1419,6 +1455,14 @@ def _open_tag(tag, close):
 
 
 def markup(node):
+    """``str(node)``, printed by _markup()."""
+    printed = _markup(node)
+    if _VERIFY and printed != str(node):
+        _check([printed], [None], "markup")
+    return printed
+
+
+def _markup(node):
     """``str(node)`` for a tag of an HTML document or the document itself: the page printed as BeautifulSoup's
     default ("minimal") formatter prints it. Printed from each tag's children in turn (the walk over the document
     BeautifulSoup prints from meets them in that order); _walked_markup() when a node is of a kind this printer

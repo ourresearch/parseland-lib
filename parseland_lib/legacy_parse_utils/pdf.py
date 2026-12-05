@@ -227,7 +227,7 @@ def find_repo_version(page):
 _PDF_META_NAMES = ("citation_pdf_url", "bepress_citation_pdf_url")
 
 
-_META_PDF = []  # [page, content]: the meta tag's link read last, for a page str read again (the same object)
+_META_PDF = _sx.page_cache([])  # [page, content]: the meta tag's link read last, for a page str read again (the same object)
 
 
 def _meta_pdf_in_head(page):
@@ -585,7 +585,7 @@ def _absent_needles(finders, tree, source):
     return absent_in_values, absent_in_source
 
 
-_USEFUL_LINKS = []  # [page, its links]: the last str page read by get_useful_links()
+_USEFUL_LINKS = _sx.page_cache([])  # [page, its links]: the last str page read by get_useful_links()
 
 
 def get_useful_links(page):
