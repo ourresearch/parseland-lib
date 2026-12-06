@@ -221,6 +221,31 @@ def is_openedition_own_pdf(href, resolved_host, page_markup):
     return bool(page_host) and link_host == page_host
 
 
+# Edinburgh University Press (www.euppublishing.com): an article's own PDF / ePub sits on the page's host
+# (/doi/pdf/10.3366/..., /doi/epub/...?download=true). A .pdf anchor on another host is a source the article cites (UN,
+# OECD and government reports, a sentencing council's literature review, a novel): the generic finder took one as the
+# page's PDF on 102 (DOI, PDF) pairs of 7,353 EUP pages parsed, and every one read was another document; 53 works
+# carried it as the article's open copy (oxjob #1166, ZD 29111). EUP's books resolve to De Gruyter Brill, not here.
+def _is_eup_host(host):
+    host = (host or '').lower()
+    return host == 'euppublishing.com' or host.endswith('.euppublishing.com')
+
+
+def is_eup_offhost_pdf(href, resolved_url):
+    """True when the page is on euppublishing.com and the pdf link (resolved against it) is on another host."""
+    try:
+        page_host = urlparse(resolved_url or '').hostname
+    except ValueError:
+        return False
+    if not _is_eup_host(page_host):
+        return False
+    try:
+        link_host = (urlparse(get_link_target(href or '', resolved_url)).hostname or '').lower()
+    except ValueError:
+        return True  # an address urlparse refuses is no EUP link either
+    return not _is_eup_host(link_host)
+
+
 # JSTOR's page for a book lists one "Download" per chapter (/stable/pdf/<book>.<n>.pdf), and it is the page JSTOR
 # serves for every chapter of the book ("/stable/<book>?turn_away=true"): the HTML is the same whichever chapter it
 # was stored for. The finder took the first "Download", the book's front matter, so a page stored for chapter 25
@@ -335,6 +360,10 @@ def parse_publisher_fulltext_location(soup, resolved_url, ojs_page=False):
     # *.openedition.org: only a PDF on the page's own host counts. Oxjob #786.
     if pdf_link is not None and is_openedition_page(resolved_host, soup_str) \
             and not is_openedition_own_pdf(pdf_link.href, resolved_host, soup_str):
+        pdf_link = None
+
+    # euppublishing.com: a PDF on another host is a source the article cites, not its own (#1166)
+    if pdf_link is not None and is_eup_offhost_pdf(pdf_link.href, resolved_url):
         pdf_link = None
 
     # a JSTOR book page's "Download" links are its chapters', none of them this page's own (#2239)
