@@ -1,0 +1,91 @@
+"""Centre Mersenne article pages: its own journals, the Comptes Rendus, Peer Community Journal (oxjob #3136).
+
+Markup is cut down from Mersenne article pages (9 Dec 2026, alco.197 and crgeos.86 templates). The byline links each
+author to the printed addresses by id (`<span href="#aff_2">` inside the author's link) and the addresses sit in
+`div.affiliation-authors` with a leading `<sup>` number; the page has citation_author metas but no
+citation_author_institution, so the generic parser gave every author no address. A person icon titled 'Auteur
+correspondant' follows the corresponding author's name on Comptes Rendus pages.
+"""
+from bs4 import BeautifulSoup
+
+from parseland_lib.parse import parse_page
+from parseland_lib.publisher.parsers.centre_mersenne import CentreMersenne
+
+HEAD = ('<html><head><meta name="citation_doi" content="10.5802/alco.197">{metas}'
+        '<link rel="stylesheet" href="/static/ptf/css/ptf.css"></head><body><div class="col-12">')
+TAIL = '</div></body></html>'
+AFF_BLOCK = ('<div class="collapse" id="affiliation"><div class="card card-body"><div class="affiliation-authors">'
+             '<span id="aff_1"><sup>1</sup>Department of Computing and Mathematics University of West Georgia '
+             'Carrollton, GA 30118, USA</span><br/>'
+             '<span id="aff_2"><sup>2</sup>Department of Econometrics and Operations Research Tilburg University '
+             'Tilburg, The Netherlands</span><br/></div></div></div>')
+
+
+def _author(name, aff_ids, corresponding=False):
+    refs = ''.join(f'<span href="#aff_{i}"></span>' for i in aff_ids)
+    sups = ''.join(f'<a class="author_link" data-bs-toggle="collapse" href="#affiliation"><sup><span href="#aff_{i}">'
+                   f'{i}</span></sup></a>' for i in aff_ids)
+    icon = ' <sup><i class="bi bi-person-fill text-muted" title="Auteur correspondant"></i></sup>' if corresponding else ''
+    return f'<a class="author_link" href=\'/search?"{name}"-c\'>{name}{refs}</a>{sups}{icon}'
+
+
+def _page(authors, metas=None, aff_block=AFF_BLOCK, ptf=True):
+    meta_tags = ''.join(f'<meta name="citation_author" content="{m}">' for m in (metas or []))
+    head = HEAD.format(metas=meta_tags)
+    if not ptf:
+        head = head.replace('/static/ptf/', '/static/other/')
+    byline = ' ; '.join(_author(*a) for a in authors)
+    return (f'{head}<div class="article-author" style="display:inline-block"><div>{byline}'
+            f'{aff_block}</div></div>{TAIL}')
+
+
+def _parse(html):
+    return CentreMersenne(BeautifulSoup(html, "lxml")).parse()
+
+
+def _affs(author):
+    return [aff["name"] for aff in author["affiliations"]]
+
+
+def test_each_author_takes_the_addresses_its_link_names():
+    html = _page([("Gu, Xiaofeng", [1]), ("Haemers, Willem H.", [2])], metas=["Gu, Xiaofeng", "Haemers, Willem H."])
+    parsed = parse_page(html.encode(), "doi", "https://alco.centre-mersenne.org/articles/10.5802/alco.197/")
+    authors = parsed["authors"]
+    assert [a["name"] for a in authors] == ["Gu, Xiaofeng", "Haemers, Willem H."]
+    assert _affs(authors[0]) == ["Department of Computing and Mathematics University of West Georgia Carrollton, "
+                                 "GA 30118, USA"]
+    assert _affs(authors[1]) == ["Department of Econometrics and Operations Research Tilburg University Tilburg, "
+                                 "The Netherlands"]
+    assert [a["is_corresponding"] for a in authors] == [None, None]  # no icon on the page: nothing said
+
+
+def test_two_addresses_and_the_corresponding_icon():
+    parsed = _parse(_page([("A. One", [1, 2], True), ("B. Two", [2])]))
+    one, two = parsed["authors"]
+    assert len(one.affiliations) == 2 and len(two.affiliations) == 1
+    assert two.affiliations[0].startswith("Department of Econometrics")
+    assert (one.is_corresponding, two.is_corresponding) == (True, False)
+
+
+def test_the_icon_legend_under_the_byline_marks_no_one():
+    legend = ('<p class="mt-3 mb-0"><sup class="contrib-legend-item"><i class="bi bi-person-fill text-muted"></i>'
+              '</sup>Corresponding author<br/></p>')
+    parsed = _parse(_page([("A. One", [1], True), ("B. Two", [2])], aff_block=AFF_BLOCK + legend))
+    assert [a.is_corresponding for a in parsed["authors"]] == [True, False]
+
+
+def test_the_affiliation_superscript_links_are_not_authors():
+    parsed = _parse(_page([("A. One", [1]), ("B. Two", [2])]))
+    assert [a.name for a in parsed["authors"]] == ["A. One", "B. Two"]
+
+
+def test_an_author_with_no_address_keeps_no_address():
+    parsed = _parse(_page([("A. One", [])], aff_block=""))
+    assert parsed["authors"][0].affiliations == []
+
+
+def test_only_on_the_mersenne_platform():
+    soup = BeautifulSoup(_page([("A. One", [1])], ptf=False), "lxml")
+    assert not CentreMersenne(soup).is_publisher_specific_parser()
+    soup = BeautifulSoup(_page([("A. One", [1])]), "lxml")
+    assert CentreMersenne(soup).is_publisher_specific_parser()
