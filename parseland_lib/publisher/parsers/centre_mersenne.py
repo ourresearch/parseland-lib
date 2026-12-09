@@ -59,6 +59,19 @@ class CentreMersenne(PublisherParser):
         return addresses
 
     @staticmethod
+    def _is_mark(tag):
+        # the corresponding author's icon, titled 'Corresponding author' in every template seen: <i class="bi-person-fill">
+        # on current pages, <span class="glyphicon-user"> or <i class="bi-envelope-fill"> on pages stored before the
+        # template changed (older Peer Community Journal pages: main's generic reader flagged that author from the page's
+        # 'Corresponding author(s):' line, so a parser that missed the icon lost them). The byline's other icons (home,
+        # caret, hash) carry no title. An icon never holds a link: a titled span around an author's link is no mark.
+        if tag.find('a') is not None:
+            return False
+        title = ' '.join((tag.get('title') or '').split()).lower()
+        return (tag.name == 'i' and 'bi-person-fill' in (tag.get('class') or [])) or (
+            tag.name in ('i', 'span') and title in ('corresponding author', 'auteur correspondant'))
+
+    @staticmethod
     def _name(link):
         link = copy.copy(link)
         for tag in link.select('span[href^="#aff_"], sup'):
@@ -87,12 +100,13 @@ class CentreMersenne(PublisherParser):
         position = {id(link): i for i, link in enumerate(links)}  # by identity: bs4 tags compare equal by content
         current = -1
         flags = [False] * len(authors)
-        for tag in byline.find_all(['a', 'i']):
-            if tag.find_parent('p') or tag.find_parent(class_=['affiliation-authors', 'collapse', 'contrib-legend-item']):
+        not_byline = ['affiliation-authors', 'collapse', 'contrib-legend-item']
+        for tag in byline.find_all(['a', 'i', 'span']):
+            if tag.find_parent('p') or tag.find_parent(class_=not_byline) or set(tag.get('class') or []) & set(not_byline):
                 continue
             if id(tag) in position:
                 current = position[id(tag)]
-            elif tag.name == 'i' and 'bi-person-fill' in (tag.get('class') or []) and current >= 0:
+            elif self._is_mark(tag) and current >= 0:
                 flags[current] = True
         if any(flags):
             for author, flag in zip(authors, flags):

@@ -67,6 +67,41 @@ def test_two_addresses_and_the_corresponding_icon():
     assert (one.is_corresponding, two.is_corresponding) == (True, False)
 
 
+def test_the_older_templates_glyphicon_marks_the_corresponding_author():
+    # Peer Community Journal pages stored before the Bootstrap 5 template: an ORCID link, then the Bootstrap 3 icon
+    old = ' <sup><span class="glyphicon glyphicon-user" title="Corresponding author" style="color:#999999"></span></sup>'
+    html = _page([("A. One", [1]), ("B. Two", [2], True)]).replace(
+        ' <sup><i class="bi bi-person-fill text-muted" title="Auteur correspondant"></i></sup>',
+        ' <sup><a href="https://orcid.org/0000-0003-1552-4088"><img src="/static/ptf/img/orcid.svg"/></a></sup>' + old)
+    parsed = _parse(html)
+    assert [a.is_corresponding for a in parsed["authors"]] == [False, True]
+    assert [len(a.affiliations) for a in parsed["authors"]] == [1, 1]
+
+
+def test_the_envelope_titled_corresponding_author_marks_them_and_untitled_icons_do_not():
+    envelope = ' <sup><i class="bi bi-envelope-fill text-muted" title="Corresponding author"></i></sup>'
+    home = ' <span class="fa fa-home"></span><span class="glyphicon glyphicon-home"></span>'
+    html = _page([("A. One", [1], True), ("B. Two", [2])]).replace(
+        ' <sup><i class="bi bi-person-fill text-muted" title="Auteur correspondant"></i></sup>', envelope + home)
+    assert [a.is_corresponding for a in _parse(html)["authors"]] == [True, False]
+    html = _page([("A. One", [1]), ("B. Two", [2])]).replace('</a> ; ', '</a>' + home + ' ; ')
+    assert [a.is_corresponding for a in _parse(html)["authors"]] == [None, None]
+
+
+def test_untitled_or_other_titles_and_spans_around_links_mark_no_one():
+    page = _page([("A. One", [1]), ("B. Two", [2])])
+    for mark in (' <span class="glyphicon glyphicon-user"></span>',
+                 ' <span class="glyphicon glyphicon-user" title="Not a corresponding author"></span>',
+                 ' <sup class="contrib-legend-item" title="Corresponding author"></sup>'):
+        html = page.replace('</a> ; ', '</a>' + mark + ' ; ')
+        assert [a.is_corresponding for a in _parse(html)["authors"]] == [None, None]
+    # a titled wrapper around the next author's link would credit the author before it
+    html = page.replace(' ; <a class="author_link" href=\'/search?"B. Two"-c\'>B. Two',
+                        ' ; <span title="Corresponding author"><a class="author_link" href=\'/search?"B. Two"-c\'>B. Two')
+    html = html.replace('<span href="#aff_2"></span></a>', '<span href="#aff_2"></span></a></span>', 1)
+    assert [a.is_corresponding for a in _parse(html)["authors"]] == [None, None]
+
+
 def test_the_icon_legend_under_the_byline_marks_no_one():
     legend = ('<p class="mt-3 mb-0"><sup class="contrib-legend-item"><i class="bi bi-person-fill text-muted"></i>'
               '</sup>Corresponding author<br/></p>')
