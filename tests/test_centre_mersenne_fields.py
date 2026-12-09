@@ -89,3 +89,47 @@ def test_only_on_the_mersenne_platform():
     assert not CentreMersenne(soup).is_publisher_specific_parser()
     soup = BeautifulSoup(_page([("A. One", [1])]), "lxml")
     assert CentreMersenne(soup).is_publisher_specific_parser()
+
+
+def test_names_come_from_the_byline_not_the_metas_order():
+    # metas in another order must not move one author's address to the other
+    parsed = _parse(_page([("A. One", [1]), ("B. Two", [2])], metas=["B. Two", "A. One"]))
+    one, two = parsed["authors"]
+    assert (one.name, two.name) == ("A. One", "B. Two")
+    assert one.affiliations[0].startswith("Department of Computing")
+    assert two.affiliations[0].startswith("Department of Econometrics")
+
+
+def test_a_name_inside_a_tag_and_the_ordinal_in_an_address_are_kept():
+    block = ('<div class="affiliation-authors"><span id="aff_1"><sup>1</sup>Université Paris 5<sup>e</sup>, '
+             'n<sup>o</sup> 12, France</span><br/></div>')
+    html = _page([("<span>A. One</span>", [1])], aff_block=block)
+    soup = BeautifulSoup(html, "lxml")
+    before = str(soup)
+    author = CentreMersenne(soup).parse()["authors"][0]
+    assert author.name == "A. One"
+    assert author.affiliations == ["Université Paris 5e, no 12, France"]
+    assert str(soup) == before  # the page itself is left as it was
+
+
+def test_an_address_list_outside_the_byline_is_not_used():
+    html = _page([("A. One", [1])], aff_block="").replace(TAIL, f'<div class="sidebar">{AFF_BLOCK}</div>{TAIL}')
+    assert _parse(html)["authors"][0].affiliations == []
+
+
+def test_a_listing_of_several_articles_is_not_claimed():
+    one = _page([("A. One", [1])])
+    two = one.replace('<div class="article-author"', '<div class="article-author"><div>'
+                      + _author("C. Three", [2]) + '</div></div><div class="article-author"', 1)
+    assert not CentreMersenne(BeautifulSoup(two, "lxml")).is_publisher_specific_parser()
+
+
+def test_a_page_with_no_doi_meta_is_not_claimed():
+    html = _page([("A. One", [1])]).replace('<meta name="citation_doi" content="10.5802/alco.197">', '')
+    assert not CentreMersenne(BeautifulSoup(html, "lxml")).is_publisher_specific_parser()
+
+
+def test_icons_in_the_address_list_mark_no_one():
+    block = AFF_BLOCK.replace('</span><br/></div>', '<i class="bi bi-person-fill"></i></span><br/></div>', 1)
+    parsed = _parse(_page([("A. One", [1]), ("B. Two", [2])], aff_block=block))
+    assert [a.is_corresponding for a in parsed["authors"]] == [None, None]

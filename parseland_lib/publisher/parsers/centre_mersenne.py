@@ -1,3 +1,6 @@
+import copy
+import re
+
 from parseland_lib.elements import AuthorAffiliations
 from parseland_lib.publisher.parsers.generic import GenericPublisherParser
 from parseland_lib.publisher.parsers.parser import PublisherParser
@@ -5,43 +8,62 @@ from parseland_lib.publisher.parsers.parser import PublisherParser
 
 # Centre Mersenne's article platform ("ptf"): its own journals (aif, alco, jep, jtnb ...), the Comptes Rendus of the
 # Académie des sciences and Peer Community Journal (oxjob #3136). The byline links each author to the printed
-# addresses by id (<a class="author_link">Name<span href="#aff_2"></span></a>) and the addresses sit in
+# addresses by id (<a class="author_link">Name<span href="#aff_2"></span></a>) and the addresses sit in the byline's own
 # div.affiliation-authors (<span id="aff_2"><sup>2</sup>Department ..., Tilburg, The Netherlands</span>). The page has no
 # citation_author_institution metas, so the generic parser read every author with no address.
+# Claims only an article page: one byline with author links, a citation_doi meta and the platform's /static/ptf/ assets.
 class CentreMersenne(PublisherParser):
     parser_name = "centre_mersenne"
-
-    def _byline(self):
-        for byline in self.soup.select('div.article-author'):
-            if self._author_links(byline):
-                return byline
-        return None
 
     @staticmethod
     def _author_links(byline):
         # the superscript links back to the address list are author_link anchors too, with href="#affiliation"
-        return [a for a in byline.select('a.author_link') if not (a.get('href') or '').startswith('#')]
+        return [a for a in byline.select('a.author_link')
+                if not re.match(r'(#|mailto:|https?://(www\.)?orcid\.org)', (a.get('href') or '').strip())]
+
+    def _byline(self):
+        bylines = [b for b in self.soup.select('div.article-author') if self._author_links(b)]
+        # one article: a listing (an issue's table of contents) has a byline per article
+        return bylines[0] if len(bylines) == 1 else None
 
     def is_publisher_specific_parser(self):
-        return self._byline() is not None and bool(
-            self.soup.select_one('link[href*="/static/ptf/"], script[src*="/static/ptf/"], img[src*="/static/ptf/"]'))
+        return (self._byline() is not None
+                and bool(self.soup.select_one('meta[name="citation_doi"]'))
+                and bool(self.soup.select_one(
+                    'link[href*="/static/ptf/"], script[src*="/static/ptf/"], img[src*="/static/ptf/"]')))
 
     def authors_found(self):
         # only on the platform: elsewhere an 'article-author' block is someone else's markup
         return self.is_publisher_specific_parser()
 
-    def _addresses(self, byline):
-        block = byline.select_one('div.affiliation-authors') or self.soup.select_one('div.affiliation-authors')
+    @staticmethod
+    def _addresses(byline):
+        # the byline's own address list only: ids like aff_1 mean nothing outside it
+        block = byline.select_one('div.affiliation-authors')
         addresses = {}
         if block is None:
             return addresses
         for span in block.select('span[id^="aff_"]'):
-            for sup in span.select('sup'):
-                sup.extract()
-            text = ' '.join(span.get_text(' ').split())
-            if text:
-                addresses.setdefault(span['id'], text)
+            span = copy.copy(span)  # a detached copy: the page the other readers see stays as it is
+            first = next((c for c in span.children if not (isinstance(c, str) and not c.strip())), None)
+            if getattr(first, 'name', None) == 'sup' and re.fullmatch(r'\W*\d+\W*', first.get_text()):
+                first.extract()  # the leading number only: 'Paris 5<sup>e</sup>' keeps its ordinal
+            for br in span.select('br'):
+                br.replace_with(' ')
+            text = ' '.join(span.get_text('').split())
+            if not text:
+                continue
+            if span['id'] in addresses and addresses[span['id']] != text:
+                return {}  # one id, two addresses: no way to tell which one an author means
+            addresses[span['id']] = text
         return addresses
+
+    @staticmethod
+    def _name(link):
+        link = copy.copy(link)
+        for tag in link.select('span[href^="#aff_"], sup'):
+            tag.decompose()
+        return ' '.join(link.get_text(' ').split())
 
     def parse_authors(self):
         byline = self._byline()
@@ -51,33 +73,28 @@ class CentreMersenne(PublisherParser):
         links = self._author_links(byline)
         authors = []
         for link in links:
-            name = ' '.join(''.join(link.find_all(string=True, recursive=False)).split())
             affiliations = []
             for ref in link.select('span[href^="#aff_"]'):
                 text = addresses.get(ref['href'][1:])
                 if text and text not in affiliations:
                     affiliations.append(text)
-            authors.append(AuthorAffiliations(name=name, affiliations=affiliations))
-        # the page's own names, when its metas list the same number of people (they print the same strings today)
-        metas = [m.get('content', '').strip() for m in self.soup.select('meta[name="citation_author"]')]
-        if len(metas) == len(authors) and all(metas):
-            for author, meta_name in zip(authors, metas):
-                author.name = meta_name
-        # the corresponding author: a person icon after the name ('Auteur correspondant'); a page with no icon says
-        # nothing about who corresponds, so the flag stays None. The legend under the byline ('<icon> Corresponding
-        # author', Peer Community Journal) repeats the icon after the last name: not a mark.
-        marks = [i for i in byline.select('i.bi-person-fill') if not i.find_parent(class_='contrib-legend-item')]
-        if marks:
-            # by identity: bs4 tags compare equal by content, and two co-authors' links can print alike
-            position = {id(link): i for i, link in enumerate(links)}
-            mark_ids = {id(mark) for mark in marks}
-            current = -1
-            flags = [False] * len(authors)
-            for tag in byline.find_all(['a', 'i']):
-                if id(tag) in position:
-                    current = position[id(tag)]
-                elif id(tag) in mark_ids and current >= 0:
-                    flags[current] = True
+            authors.append(AuthorAffiliations(name=self._name(link), affiliations=affiliations))
+        if any(not a.name for a in authors):
+            return []  # a seat with no name can't be paired with the record's author: the generic parser reads the page
+        # the corresponding author: a person icon after the name ('Auteur correspondant'), in the name list itself. The
+        # address list and the legend under it ('<icon> Corresponding author', Peer Community Journal) hold icons too:
+        # not marks. A page with no mark says nothing about who corresponds, so the flags stay None.
+        position = {id(link): i for i, link in enumerate(links)}  # by identity: bs4 tags compare equal by content
+        current = -1
+        flags = [False] * len(authors)
+        for tag in byline.find_all(['a', 'i']):
+            if tag.find_parent('p') or tag.find_parent(class_=['affiliation-authors', 'collapse', 'contrib-legend-item']):
+                continue
+            if id(tag) in position:
+                current = position[id(tag)]
+            elif tag.name == 'i' and 'bi-person-fill' in (tag.get('class') or []) and current >= 0:
+                flags[current] = True
+        if any(flags):
             for author, flag in zip(authors, flags):
                 author.is_corresponding = flag
         return authors
