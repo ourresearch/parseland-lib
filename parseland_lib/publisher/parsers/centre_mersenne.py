@@ -1,9 +1,17 @@
 import copy
 import re
 
+from parseland_lib import soup_index as _sx
 from parseland_lib.elements import AuthorAffiliations
+from parseland_lib.not_abstract import is_not_abstract
 from parseland_lib.publisher.parsers.generic import GenericPublisherParser
-from parseland_lib.publisher.parsers.parser import PublisherParser
+from parseland_lib.publisher.parsers.parser import PublisherParser, _text_under_label, _trim_article_tail
+from parseland_lib.publisher.parsers.utils import squash
+
+
+_SUPPLEMENT_NOTE = re.compile(
+    r'(supplementary (materials?|data)|supporting information|compl[ée]ments|(mat[ée]riels?|donn[ée]es) suppl[ée]mentaires?)'
+    r'\s*:', re.I)
 
 
 # Centre Mersenne's article platform ("ptf"): its own journals (aif, alco, jep, jtnb ...), the Comptes Rendus of the
@@ -113,7 +121,58 @@ class CentreMersenne(PublisherParser):
                 author.is_corresponding = flag
         return authors
 
+    @staticmethod
+    def _without_supplement_note(block):
+        # a detached copy, cut at the note on supplementary files and its file list ('Supplementary Materials: ...',
+        # 'Compléments : ...'), which Comptes Rendus pages print inside the abstract block or tab
+        block = copy.copy(block)
+        for p in block.find_all('p', recursive=False):
+            if _SUPPLEMENT_NOTE.match(squash(p.get_text(' '))):
+                for tail in [p, *p.find_next_siblings()]:
+                    tail.decompose()
+                break
+        return block
+
+    @staticmethod
+    def _usable(text):
+        # the heading reader's length bounds: one page's abstract field holds only a name, 'D. Beltita'
+        return 100 <= len(text) <= 10_000 and not is_not_abstract(text)
+
+    def _printed_abstract(self):
+        # Current templates print each language version in a tab: div.tab-content > div.tab-pane#abstract-en,
+        # #abstract-fr (under a 'Résumés' title on Comptes Rendus pages). The page has no abstract meta and 'Résumés'
+        # is no heading the generic readers know, so a fresh copy of a page whose older stored copy gave an abstract
+        # lost it (oxjob #3136). Several usable versions: the English one, else the first.
+        # shortcut: Mersenne only; when another publisher prints tab-pane#abstract-xx language tabs, move this half into
+        # parser.py as a shared reader and check it against the gold corpus.
+        tabs = _sx.select(self.soup, 'div.tab-content > div.tab-pane[id^="abstract-"]')
+        if tabs:
+            if len({id(tab.parent) for tab in tabs}) > 1:
+                return None  # tabs in two places: not only this article's
+            versions = {}
+            for tab in tabs:
+                lang, tab = tab['id'].removeprefix('abstract-'), self._without_supplement_note(tab)
+                text = squash(tab.get_text(' '))
+                if not re.fullmatch(r'[a-z]{2,3}', lang) or not text:
+                    continue
+                if text == squash(' '.join(b.get_text(' ') for b in tab.find_all(['strong', 'b']))):
+                    continue  # a translated title alone
+                if versions.setdefault(lang, text) != text:
+                    return None  # one language, two texts
+            usable = [(lang, text) for lang, text in versions.items() if self._usable(text)]
+            # never the block below: it holds these same tabs
+            return next((text for lang, text in usable if lang == 'en'), usable[0][1] if usable else None)
+        # One version: the text under the block's 'Résumé' title, read as the generic heading reader reads it, minus the
+        # supplementary-files note (the heading reader turns the whole down for it).
+        block = _sx.select_one(self.soup, 'div#abstract-html')
+        title = block.select_one('p.panel-title') if block is not None else None
+        if title is None:
+            return None
+        block = self._without_supplement_note(block)
+        text = _trim_article_tail(_text_under_label(block.select_one('p.panel-title'), block) or '')
+        return text if self._usable(text) else None
+
     def parse(self):
-        # the abstract exactly as the generic parser reads it, so this parser changes only the authors
-        return {"authors": self.parse_authors(),
-                "abstract": GenericPublisherParser(self.soup).parse().get("abstract")}
+        # the generic parser's abstract (an abstract meta tag) where the page has one, else the one it prints
+        abstract = GenericPublisherParser(self.soup).parse().get("abstract") or self._printed_abstract()
+        return {"authors": self.parse_authors(), "abstract": abstract}

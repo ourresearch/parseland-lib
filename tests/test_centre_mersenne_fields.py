@@ -168,3 +168,81 @@ def test_icons_in_the_address_list_mark_no_one():
     block = AFF_BLOCK.replace('</span><br/></div>', '<i class="bi bi-person-fill"></i></span><br/></div>', 1)
     parsed = _parse(_page([("A. One", [1]), ("B. Two", [2])], aff_block=block))
     assert [a.is_corresponding for a in parsed["authors"]] == [None, None]
+
+
+# Abstracts (oxjob #3136). Current templates print each language version in a tab and have no abstract meta, so no
+# generic reader found them; a fresh copy of a Comptes Rendus page lost the abstract its older stored copy gave.
+EN = ("In this Note we give a counter example to a conjecture of Malle which predicts the asymptotic behavior of the "
+      "counting functions for field extensions with given Galois group and bounded discriminant.")
+FR = ("Dans cette Note, nous donnons un contre-exemple à une conjecture de Malle, qui prédit le comportement "
+      "asymptotique du nombre de corps de clôture galoisienne fixée et discriminant borné.")
+
+
+def _tabs(*panes, wrapper='<div class="mt-4 mb-4">{}</div>', content_class="tab-content mt-2"):
+    nav = '<ul class="nav nav-tabs article-tab">' + ''.join(
+        f'<li class="nav-item"><a class="nav-link" data-bs-toggle="tab" href="#abstract-{lang}" lang="{lang}">'
+        f'<span>{lang}</span></a></li>' for lang, _ in panes) + '</ul>'
+    body = ''.join(f'<div class="tab-pane fade{" show active" if i == 0 else ""}" id="abstract-{lang}" lang="{lang}">'
+                   f'<p>{text}</p></div>' for i, (lang, text) in enumerate(panes))
+    return wrapper.format(f'{nav}<div class="{content_class}">{body}</div>')
+
+
+def _with_abstract(block, metas=""):
+    return _page([("A. One", [1])]).replace(TAIL, block + TAIL).replace('</head>', metas + '</head>')
+
+
+def test_the_english_tab_is_the_abstract_whatever_tab_comes_first():
+    for panes in ((("fr", FR), ("en", EN)), (("en", EN), ("fr", FR))):
+        assert _parse(_with_abstract(_tabs(*panes)))["abstract"] == EN
+
+
+def test_the_comptes_rendus_resumes_block_with_tabs():
+    # div#abstract-html titled 'Résumés' around the tabs; the English version opens with its title in bold
+    html = _with_abstract(_tabs(("fr", FR), ("en", "<strong>A title.</strong> " + EN), wrapper=(
+        '<div class="acollapse in" id="abstract-html"><p class="panel-title">Résumés</p>{}</div>'),
+        content_class="tab-content"))
+    assert _parse(html)["abstract"] == "A title. " + EN
+    parsed = parse_page(html.encode(), "doi", "https://comptes-rendus.academie-sciences.fr/mathematique/articles/x/")
+    assert parsed["abstract"] == "A title. " + EN
+
+
+def test_one_version_in_another_language_is_the_abstract():
+    assert _parse(_with_abstract(_tabs(("fr", FR))))["abstract"] == FR
+
+
+def test_one_language_twice_gives_no_abstract():
+    assert _parse(_with_abstract(_tabs(("en", EN), ("fr", FR)) + _tabs(("en", EN + " Other."))))["abstract"] is None
+
+
+def test_the_single_resume_block_stops_at_the_supplementary_materials():
+    block = ('<div class="acollapse in" id="abstract-html"><p class="panel-title">Résumé</p>'
+             f'<p>{EN}</p><p><strong>Supplementary Materials:</strong><br/>Supplementary material for this article is '
+             'supplied as a separate file:</p><ul class="list-inline"><li><a href="/x/mmc1.doc">mmc1.doc</a></li></ul>'
+             '</div>')
+    assert _parse(_with_abstract(block))["abstract"] == EN
+
+
+def test_a_name_in_the_abstract_field_is_no_abstract():
+    assert _parse(_with_abstract(_tabs(("en", "D. Beltita"))))["abstract"] is None
+
+
+def test_an_abstract_meta_still_wins_over_the_tabs():
+    meta = f'<meta name="citation_abstract" content="{FR} {FR}">'
+    assert _parse(_with_abstract(_tabs(("en", EN)), metas=meta))["abstract"] == f"{FR} {FR}"
+
+
+def test_an_unusable_english_tab_gives_way_to_the_french_one():
+    assert _parse(_with_abstract(_tabs(("en", "D. Beltita"), ("fr", FR))))["abstract"] == FR
+    # a translated title alone, in bold, is no abstract either
+    assert _parse(_with_abstract(_tabs(("en", "<strong>" + EN + "</strong>"), ("fr", FR))))["abstract"] == FR
+
+
+def test_the_supplementary_files_note_inside_a_tab_is_cut():
+    note = ('</p><p>Compléments : Des compléments sont fournis pour cet article dans le fichier séparé :</p>'
+            '<ul class="list-inline"><li><a href="/x/suppl.pdf">suppl.pdf</a></li></ul><p>')
+    html = _with_abstract(_tabs(("fr", FR + note)))
+    assert _parse(html)["abstract"] == FR
+
+
+def test_tabs_in_two_places_give_no_abstract():
+    assert _parse(_with_abstract(_tabs(("fr", FR)) + _tabs(("en", EN))))["abstract"] is None
