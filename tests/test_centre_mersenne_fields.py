@@ -246,3 +246,26 @@ def test_the_supplementary_files_note_inside_a_tab_is_cut():
 
 def test_tabs_in_two_places_give_no_abstract():
     assert _parse(_with_abstract(_tabs(("fr", FR)) + _tabs(("en", EN))))["abstract"] is None
+
+
+def test_one_language_twice_in_one_place():
+    # two different English texts in the same tabs: none; the same text twice: that text
+    assert _parse(_with_abstract(_tabs(("en", EN), ("fr", FR), ("en", EN + " Other."))))["abstract"] is None
+    assert _parse(_with_abstract(_tabs(("en", EN), ("en", EN))))["abstract"] == EN
+
+
+def test_a_bold_title_with_punctuation_after_it_or_nested_bold_is_no_abstract():
+    for title in ("<strong>" + EN + "</strong>.", "<strong><b>" + EN + "</b></strong>"):
+        assert _parse(_with_abstract(_tabs(("en", title), ("fr", FR))))["abstract"] == FR
+
+
+def test_bare_text_after_the_supplementary_note_is_cut_too():
+    html = _with_abstract(_tabs(("fr", FR + '</p><p>Compléments :</p>suppl.pdf, 2 Mo<p>')))
+    assert _parse(html)["abstract"] == FR
+
+
+def test_a_block_titled_with_the_supplementary_note_gives_no_abstract_and_no_error():
+    block = ('<div class="acollapse in" id="abstract-html"><p class="panel-title">Compléments :</p>'
+             f'<p>{EN}</p></div>')
+    parsed = _parse(_with_abstract(block))
+    assert parsed["abstract"] is None and [a.name for a in parsed["authors"]] == ["A. One"]

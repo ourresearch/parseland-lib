@@ -10,7 +10,8 @@ from parseland_lib.publisher.parsers.utils import squash
 
 
 _SUPPLEMENT_NOTE = re.compile(
-    r'(supplementary (materials?|data)|supporting information|compl[ée]ments|(mat[ée]riels?|donn[ée]es) suppl[ée]mentaires?)'
+    r'(supplementary (materials?|data|information)|supporting information|compl[ée]ments?|'
+    r'(mat[ée]riels?|donn[ée]es) suppl[ée]mentaires?)'
     r'\s*:', re.I)
 
 
@@ -128,8 +129,8 @@ class CentreMersenne(PublisherParser):
         block = copy.copy(block)
         for p in block.find_all('p', recursive=False):
             if _SUPPLEMENT_NOTE.match(squash(p.get_text(' '))):
-                for tail in [p, *p.find_next_siblings()]:
-                    tail.decompose()
+                for tail in [p, *p.next_siblings]:  # bare text after the note too, not only tags
+                    tail.extract()
                 break
         return block
 
@@ -151,12 +152,17 @@ class CentreMersenne(PublisherParser):
                 return None  # tabs in two places: not only this article's
             versions = {}
             for tab in tabs:
-                lang, tab = tab['id'].removeprefix('abstract-'), self._without_supplement_note(tab)
-                text = squash(tab.get_text(' '))
-                if not re.fullmatch(r'[a-z]{2,3}', lang) or not text:
+                lang = tab['id'].removeprefix('abstract-')
+                if not re.fullmatch(r'[a-z]{2,3}', lang):
                     continue
-                if text == squash(' '.join(b.get_text(' ') for b in tab.find_all(['strong', 'b']))):
-                    continue  # a translated title alone
+                tab = self._without_supplement_note(tab)
+                text = squash(tab.get_text(' '))
+                if not text:
+                    continue
+                for bold in tab.find_all(['strong', 'b']):  # the detached copy: nothing else reads it
+                    bold.extract()
+                if not re.search(r'\w', tab.get_text(' ')):
+                    continue  # a translated title alone (bold, perhaps with punctuation after it)
                 if versions.setdefault(lang, text) != text:
                     return None  # one language, two texts
             usable = [(lang, text) for lang, text in versions.items() if self._usable(text)]
@@ -165,14 +171,17 @@ class CentreMersenne(PublisherParser):
         # One version: the text under the block's 'Résumé' title, read as the generic heading reader reads it, minus the
         # supplementary-files note (the heading reader turns the whole down for it).
         block = _sx.select_one(self.soup, 'div#abstract-html')
-        title = block.select_one('p.panel-title') if block is not None else None
-        if title is None:
+        if block is None:
             return None
         block = self._without_supplement_note(block)
-        text = _trim_article_tail(_text_under_label(block.select_one('p.panel-title'), block) or '')
+        title = block.select_one('p.panel-title')  # after the cut: a title that is itself the note is gone
+        if title is None:
+            return None
+        text = _trim_article_tail(_text_under_label(title, block) or '')
         return text if self._usable(text) else None
 
     def parse(self):
         # the generic parser's abstract (an abstract meta tag) where the page has one, else the one it prints
+        authors = self.parse_authors()
         abstract = GenericPublisherParser(self.soup).parse().get("abstract") or self._printed_abstract()
-        return {"authors": self.parse_authors(), "abstract": abstract}
+        return {"authors": authors, "abstract": abstract}
