@@ -226,24 +226,36 @@ def is_openedition_own_pdf(href, resolved_host, page_markup):
 # OECD and government reports, a sentencing council's literature review, a novel): the generic finder took one as the
 # page's PDF on 102 (DOI, PDF) pairs of 7,353 EUP pages parsed, and every one read was another document; 53 works
 # carried it as the article's open copy (oxjob #1166, ZD 29111). EUP's books resolve to De Gruyter Brill, not here.
-def _is_eup_host(host):
+# Taylor & Francis (www.tandfonline.com) is the same Atypon page: its own PDF is /doi/pdf/10.xxxx/... on the page's
+# host, and a .pdf anchor on another host is a report the article cites (a UN JIU report on 10.1080/10841806.2025.2585729,
+# ZD 29801). Latest parses of 2,557 tandfonline.com DOIs named one; 1,239 works still carried it as the article's PDF,
+# 1,079 of them a URL the article's own reference list names. With the link dropped, find_tandfonline_pdf_link below
+# gives the page's own /doi/pdf/ route, as for any T&F page that prints no PDF anchor (oxjob #1166).
+_OWN_HOST_PDF_ONLY = ('euppublishing.com', 'tandfonline.com')
+
+
+def _own_host_pdf_site(host):
     host = (host or '').lower()
-    return host == 'euppublishing.com' or host.endswith('.euppublishing.com')
+    for site in _OWN_HOST_PDF_ONLY:
+        if host == site or host.endswith('.' + site):
+            return site
+    return None
 
 
 def is_eup_offhost_pdf(href, resolved_url):
-    """True when the page is on euppublishing.com and the pdf link (resolved against it) is on another host."""
+    """True when the page is on euppublishing.com or tandfonline.com and the pdf link (resolved against it) is on
+    another host."""
     try:
-        page_host = urlparse(resolved_url or '').hostname
+        page_site = _own_host_pdf_site(urlparse(resolved_url or '').hostname)
     except ValueError:
         return False
-    if not _is_eup_host(page_host):
+    if page_site is None:
         return False
     try:
         link_host = (urlparse(get_link_target(href or '', resolved_url)).hostname or '').lower()
     except ValueError:
-        return True  # an address urlparse refuses is no EUP link either
-    return not _is_eup_host(link_host)
+        return True  # an address urlparse refuses is no link on the page's own host either
+    return _own_host_pdf_site(link_host) != page_site
 
 
 # JSTOR's page for a book lists one "Download" per chapter (/stable/pdf/<book>.<n>.pdf), and it is the page JSTOR
@@ -362,7 +374,7 @@ def parse_publisher_fulltext_location(soup, resolved_url, ojs_page=False):
             and not is_openedition_own_pdf(pdf_link.href, resolved_host, soup_str):
         pdf_link = None
 
-    # euppublishing.com: a PDF on another host is a source the article cites, not its own (#1166)
+    # euppublishing.com, tandfonline.com: a PDF on another host is a source the article cites, not its own (#1166)
     if pdf_link is not None and is_eup_offhost_pdf(pdf_link.href, resolved_url):
         pdf_link = None
 
