@@ -35,6 +35,18 @@ def psycnet_authors(soup):
     return _citation_names(squash(citation.get_text(" "))) if citation is not None else []
 
 
+def psycnet_fulltext_affiliations(soup):
+    """(name, [affiliations]) from a PsycNET full-text page's author table (table.articleAuthorAffs: one row per author,
+    td.affAuthorName and a list of affiliations), oxjob #3447. The record page has no such table."""
+    pairs = []
+    for row in soup.select("table.articleAuthorAffs tbody tr"):
+        cell = row.select_one("td.affAuthorName")
+        name = squash(cell.get_text(" ")) if cell is not None else ""
+        if name:
+            pairs.append((name, [t for li in row.select("li") if (t := squash(li.get_text(" ")))]))
+    return pairs
+
+
 def psycnet_abstract(soup):
     block = soup.select_one("div.abstract") or soup.select_one("div.summary")
     if block is None:

@@ -20,7 +20,8 @@ from parseland_lib.biblio_meta import meta_biblio
 from parseland_lib.pdf_viewer import pdf_viewer_abstract, pdf_viewer_authors
 from parseland_lib.publisher.parsers.utils import squash
 from parseland_lib.publisher.parsers.parser import _translation_length
-from parseland_lib.psycnet import is_psycnet_record, psycnet_abstract, psycnet_authors
+from parseland_lib.psycnet import is_psycnet_record, psycnet_abstract, psycnet_authors, psycnet_fulltext_affiliations
+from parseland_lib.sciengine import sciengine_affiliations
 from parseland_lib.osti_award import osti_award_record
 from parseland_lib.byline_pairs import anchor_pairs, iated_pairs, muse_pairs, pubfactory_pairs, sup_block_pairs
 from parseland_lib.dataset_records import dataset_creators, encode_description, ld_work_authors, work_microdata_authors
@@ -1107,6 +1108,11 @@ def _parse_page(lp_content, namespace, resolved_url=None):
     # used only when no author got an affiliation
     scielo_pairs = scielo_modal_affiliations(soup) if _has(lp_content, 'id="ModalTutors"') and (_has(
         lp_content, "author-card") or _has(lp_content, 'class="tutors"')) else []
+    # SciEngine's rendered byline and numbered addresses, and PsycNET's full-text author table (#3447); used only when
+    # no author got an affiliation (PsycNET's table is also the byline when no parser read one)
+    sciengine_pairs = sciengine_affiliations(soup) if _has(lp_content, "address-content") and _has(
+        lp_content, "sciengine") else []
+    psycnet_ft_pairs = psycnet_fulltext_affiliations(soup) if _has(lp_content, "articleAuthorAffs") else []
     # PubFactory's byline pop-ups and Project MUSE's affiliation block (used only when no author got an affiliation)
     popup_pairs = pubfactory_pairs(soup) if _has(lp_content, "contributor-details-pop-up-affiliation") else []
     if not popup_pairs and _has(lp_content, "author-name") and _has(lp_content, "affiliations--list"):
@@ -1505,6 +1511,9 @@ def _parse_page(lp_content, namespace, resolved_url=None):
                                                for n in psycnet_authors(soup)]
         if not authors_and_abstract.get('abstract'):
             authors_and_abstract['abstract'] = psycnet_abstract(soup)
+    if not authors_and_abstract.get('authors') and psycnet_ft_pairs:
+        authors_and_abstract['authors'] = [{"name": n, "affiliations": affs, "is_corresponding": None}
+                                           for n, affs in psycnet_ft_pairs]
     # A Nomos / Beck eLibrary page (pl-* template): the document card's ghost tags (each a search link "qa=<name>")
     # are the work's authors (a chapter's card shows the book's)
     if not authors_and_abstract.get('authors') and _has(lp_content, "pl-card--document"):
@@ -1627,6 +1636,14 @@ def _parse_page(lp_content, namespace, resolved_url=None):
         _fill_affiliations_by_name(authors, zenodo_pairs)
         _fill_affiliations_by_name(authors, scielo_pairs)
         _fill_affiliations_by_name(authors, popup_pairs)
+        if sciengine_pairs:
+            # SciEngine pages often print their citation_author tags twice (#3447): one copy, so each name pairs once
+            half = len(authors) // 2
+            if half and len(authors) % 2 == 0 and [a["name"] for a in authors[:half]] == [
+                    a["name"] for a in authors[half:]]:
+                del authors[half:]
+            _fill_affiliations_by_name(authors, sciengine_pairs)
+        _fill_affiliations_by_name(authors, psycnet_ft_pairs)
         _fill_affiliations_by_name(authors, rs_record.get("affiliations"))
         # a plain byline block: names with <sup> numbers, then one <br>-line per number (small journal templates);
         # its "*" marks the corresponding author when no one is marked
