@@ -709,6 +709,16 @@ _IMAGE_CREDIT = re.compile(
     r"(?:(?!\b(?:article|paper|work|post|text|content)\b)(?:[^\"<>]|</?a\b[^>]*>)){0,80}?"
     r"(?:\bunder\b|\(\s*CC\b|\s[\-–—]\s*CC\b)"
     r"(?:[^\"<>.]|\.(?!\s+[A-Z])){0,120}", re.IGNORECASE)
+# - Font Awesome's own licence summary (oxjob #3535, ticket 30081): every inline Font Awesome 5/6 icon and stylesheet
+#   carries its banner, "<!--! Font Awesome Free 6.7.1 by @fontawesome - https://fontawesome.com License -
+#   https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2024
+#   Fonticons, Inc. -->" in an <svg>, "/*! Font Awesome Free 5.15.4 ... (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT
+#   License) */" in a <style>. It licenses the icons, never the work: STM Journals' article pages
+#   (journals.stmjournals.com, 10.37591) print it in their menu icons and sell each article ("Purchase Article Request"),
+#   and every one read as cc-by (11 of 11 sampled pages: the banner is their only Creative Commons text). Only the
+#   parenthesis with the three licences goes; anything the page says of the work stays.
+_FONT_AWESOME_LICENSES = (
+    r"(?i)\(\s*Icons:\s*CC\s+BY\s+[\d.]+\s*,\s*Fonts:\s*SIL\s+OFL\s+[\d.]+\s*,\s*Code:\s*MIT\s+License\s*\)")
 # anchored on the newline before the comment (the caller prepends one): a fixed first character keeps the scan fast
 _LICENSE_IN_CODE_COMMENT = re.compile(
     r"\n[ \t]*//[^\r\n]*(?:public\s*domain|creative\s*commons)[^\r\n]*", re.IGNORECASE)
@@ -744,6 +754,8 @@ def _drop_non_statements(text):
         text = _LICENSE_OPTIONS.sub('', text)
     if 'OpenStreetMap' in text:
         text = _MAP_ATTRIBUTION.sub('', text)
+    if 'Icons: CC' in text:  # (Font Awesome's banner, as it prints it)
+        text = re.sub(_FONT_AWESOME_LICENSES, '', text)
     if any(hint in text for hint in _IMAGE_CREDIT_HINTS):
         text = _IMAGE_CREDIT.sub('', text)
     if 'ccepted' in text and _ACCEPTED_MANUSCRIPT_HINT.search(text) and _may_promise_manuscript(text):
@@ -830,6 +842,12 @@ def page_potential_license_text(page, keep_site_chrome=False, ojs_page=False, jo
         # licence is the page's). The article's own licence is in its "Rights and permissions" section, which stays.
         "//li[contains(@class, 'c-article-references__item')]",
         "//li[contains(@class, 'c-article-footnote--listed__item')]",
+        # STM Journals' article pages (journals.stmjournals.com, 10.37591) print the reference list as the <ol> after
+        # their <h4 id="reference">References</h4>. A reference that cites a licence page ("Sustainable Development
+        # Goals. [Online]. Available from: http://creativecommons.org/licenses/by-nc-nd/4.0/") made the sold article
+        # cc-by-nc-nd, hybrid OA (oxjob #3535, ticket 30081: ~96 STM pages read cc-by-nc-nd; the one read has no other
+        # Creative Commons text but Font Awesome's icon banner).
+        "//h4[@id='reference'][normalize-space(.)='References']/following-sibling::ol[1]",
     ]
     if 'component-table-of-contents' in page:
         # PubFactory book pages (Brill) print the book's table of contents on every chapter page, each chapter with
