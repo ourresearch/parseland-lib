@@ -52,11 +52,10 @@ class SPIE(PublisherParser):
             if not name and len(meta_names) == len(author_soup):
                 name = meta_names[i]
             aff_ids_raw = author.text
-            aff_ids = []
-            for aff_id_raw in aff_ids_raw:
-                aff_id = aff_id_raw.strip()
-                if aff_id:
-                    aff_ids.append(aff_id)
+            # The mark is a list of ids ("1,12"). Read it as ids, not characters: one character at a time turned "11"
+            # into "1" and "1", giving every author numbered 10 or more the lines of 1-9 (#3545, 10.1117/12.3019090).
+            # Any other mark ("*", a dagger) stays its own id, as before.
+            aff_ids = re.findall(r"[0-9A-Za-z]+|[^\s,0-9A-Za-z]", aff_ids_raw)
             authors.append(Author(name=name, aff_ids=aff_ids, is_corresponding='*' in aff_ids_raw))
         return authors
 
@@ -68,7 +67,7 @@ class SPIE(PublisherParser):
             affiliations = _sx.find(aff_soup, "br").find_next_siblings("sup")
             for affiliation in affiliations:
                 # affiliation id
-                aff_id = affiliation.text
+                aff_id = affiliation.text.strip()
                 affiliation.clear()
 
                 # affiliation
