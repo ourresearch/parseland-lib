@@ -28,7 +28,8 @@ _TAIL = re.compile(
     r'(?:\s*\(\s*address\s+(?:all\s+)?(?:reprint\s+requests|correspondence)[^()]*(?:\([^()]*\)[^()]*)*\)'
     r'|,\s*where\s+(?:reprint\s+requests|correspondence)\b.*'
     r'|[.;]\s+(?=(?:Address|Supported|Presented|Reprint|Requests? for reprints|Correspondence|Received|Accepted|'
-    r'Funded|This (?:work|study|article|investigation|research)|The (?:views|opinions)|Copyright)\b).*)',
+    r'Funded|This (?:work|study|article|investigation|research)|The (?:views|opinions)|Copyright|Portions?|Parts?|'
+    r'Preliminary|Data|Results|Read|Reported|Aided|Financial|An? (?:abstract|preliminary))\b).*)',
     re.S | re.I)
 _BIO = re.compile(r'(?:^|[.;]\s+)(?:and\s+)?(?:Drs?|Mr|Ms|Mrs|Prof)\.\s+(.+?)\s+(?:is|are)\s+(.+?)'
                   r'(?=(?:[.;]\s+(?:and\s+)?(?:Drs?|Mr|Ms|Mrs|Prof)\.\s)|[.;]?\s*$)', re.S)

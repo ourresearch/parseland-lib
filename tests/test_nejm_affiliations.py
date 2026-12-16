@@ -161,3 +161,12 @@ def test_current_template_numbered_letter():
     got = _affs(html)
     assert got["Kao-Ping Chua"] == ["University of Michigan Medical School, Ann Arbor, MI"]
     assert got["Rena M. Conti"] == ["Boston University Questrom School of Business, Boston, MA"]
+
+
+def test_a_meeting_note_after_the_statement_is_cut():
+    text = ("From the departments of Pediatrics and Pharmacology, Case Western Reserve University School of Medicine "
+            "(address reprint requests to Dr. Polmar at 2103 Adelbert Rd., Cleveland, OH 44106). Portions of this "
+            "material were presented at the annual meeting of the American Pediatric Society, St. Louis, MO, 1976.")
+    assert affiliations_for(["Polmar, Stephen H."], text) == {
+        "Polmar, Stephen H.": ["Departments of Pediatrics and Pharmacology, Case Western Reserve University School of "
+                               "Medicine"]}
