@@ -95,6 +95,13 @@ def test_statement_with_no_initials_is_everyones_without_the_reprint_address():
 def test_titles_ranks_and_correspondents_are_no_affiliation():
     assert affiliations_for(["Buck, Robert W."], "Secretary") == {}
     assert affiliations_for(["Zaret, Barry L."], "USAF, MC") == {}
+    assert affiliations_for(["Thorn, George W."], "Genetics") == {}
+
+
+def test_a_place_line_is_kept_for_its_country():
+    assert affiliations_for(["Lister, John"], "LONDON, ENGLAND") == {"Lister, John": ["LONDON, ENGLAND"]}
+    assert affiliations_for(["Greenberg, Daniel S."], "Washington, DC 20015") == {
+        "Greenberg, Daniel S.": ["Washington, DC 20015"]}
     assert affiliations_for(["Steinbrook, Robert"],
                             "Dr. Steinbrook ( [email protected] ) is a national correspondent for the Journal .") == {}
     assert affiliations_for(["Laine, Christine M."], "The authors' affiliations are listed in the Appendix.") == {}
@@ -170,3 +177,14 @@ def test_a_meeting_note_after_the_statement_is_cut():
     assert affiliations_for(["Polmar, Stephen H."], text) == {
         "Polmar, Stephen H.": ["Departments of Pediatrics and Pharmacology, Case Western Reserve University School of "
                                "Medicine"]}
+
+
+def test_another_publisher_on_the_same_template_is_left_alone():
+    html = _current_template(
+        _person("Vincent", "Costalat") + _person("Hilde", "Henon"),
+        '<div property="affiliation" typeof="Organization"><span property="name">From the Department of '
+        'Neuroradiology, Montpellier (V.C.), the Department of Neurology, Lille (H.H.).</span></div>'
+        '<a href="https://www.nejm.org/doi/full/10.1056/NEJMoa1">cited</a>', ["Vincent Costalat", "Hilde Henon"])
+    html = html.replace("https://www.nejm.org/doi/full/10.1056/NEJMoa2314063", "https://ascopubs.org/doi/10.1200/JCO.1")
+    r = parse_page(html.encode(), "doi", "https://ascopubs.org/doi/10.1200/JCO.1")
+    assert all(not a["affiliations"] for a in r["authors"])

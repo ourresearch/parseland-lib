@@ -1096,8 +1096,9 @@ def _parse_page(lp_content, namespace, resolved_url=None):
         lp_content, 'data-dropdown="author-affiliation-') and _has(lp_content, "jci.org") else []
     # NEJM's current template prints one affiliations statement keyed by initials, or numbered affiliations for letters
     # (#3466); read before the parsers run, used only when no author got an affiliation
+    nejm_host = _page_host(resolved_url, given_url) or ""
     nejm_pairs = nejm_affiliation_pairs(soup) if namespace == "doi" and _has(lp_content, "core-affiliations") and (
-        _has(lp_content, "nejm.org")) else []
+        nejm_host == "nejm.org" or nejm_host.endswith(".nejm.org")) else []
     # PubMed Central marks the corresponding author by a byline symbol (✉, *) keyed to its correspondence footnote, or
     # names them in that footnote (#2239 round 8); the meta-tag parser that wins its pages read neither
     pmc_names = pmc_corresponding_names(soup) if _has(lp_content, 'name="ncbi_db"') else []

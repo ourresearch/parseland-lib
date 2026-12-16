@@ -286,9 +286,21 @@ def affiliations_for(names, statement):
         return _assign(names, split_statement(statement))
     if _BIO.search(re.sub(r'\s+', ' ', statement or '')):
         return _bio_affiliations(names, re.sub(r'\s+', ' ', statement))
-    if not _INST.search(t) and not re.match(r'^[*†‡§¶#\s]*From\b', statement or ''):
-        return {}  # "Secretary", "USAF, MC", "LONDON, ENGLAND"
+    if not _INST.search(t) and not re.match(r'^[*†‡§¶#\s]*From\b', statement or '') and not _is_place_line(t):
+        return {}  # "Secretary", "Treasurer", "USAF, MC", a heading such as "Genetics"
     return {name: [t] for name in names}
+
+
+_RANK = re.compile(r'\b(?:USAF|USN|USNR|USAR|USPHS|MC|ANC|RAMC|MSC)\b')
+
+
+def _is_place_line(text):
+    """An old page's place line: "LONDON, ENGLAND", "BOSTON", "Washington, DC 20015" (it gives the author a country)."""
+    if _RANK.search(text):
+        return False
+    letters = re.sub(r'[^A-Za-z]', '', text)
+    return bool(len(letters) >= 4 and letters.isupper() or re.search(r'\b[A-Z]{2}\s+\d{5}\b', text)
+                or re.fullmatch(r"[A-Z][\w.'’ -]+,\s*[A-Z][\w.'’ -]+", text))
 
 
 def _person_name(tag):
