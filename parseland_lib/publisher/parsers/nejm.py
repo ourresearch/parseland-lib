@@ -5,8 +5,7 @@ import re
 from nameparser import HumanName
 
 from parseland_lib.elements import Author, Affiliation
-from parseland_lib.publisher.parsers.nejm_unformatted_utils import \
-    parse_affs_by_unformatted_text
+from parseland_lib.publisher.parsers.nejm_affiliations import affiliations_for
 from parseland_lib.publisher.parsers.parser import PublisherParser
 from parseland_lib.publisher.parsers.utils import strip_seqs, strip_prefix
 
@@ -53,7 +52,10 @@ class NewEnglandJournalOfMedicine(PublisherParser):
         return self.merge_authors_affiliations(authors, affs)
 
     def _parse_unformatted_affs_text(self):
-        if affs_tag := _sx.select_one(self.soup, '#author_affiliations p'):
+        paragraphs = _sx.select(self.soup, '#author_affiliations p')
+        # the "From the ..." statement, when a rank or title paragraph ("USAF, MC") comes first (#3466)
+        if affs_tag := next((p for p in paragraphs if re.match(r'^[*†\s]*From\b', p.text.strip())),
+                            paragraphs[0] if paragraphs else None):
             if re.search(r"The authors' affiliations [a-z ]+ the Appendix", affs_tag.text):
                 possible_affs_tags = _sx.select(self.soup, 
                     'section[id*=article_appendix] p')
@@ -75,8 +77,10 @@ class NewEnglandJournalOfMedicine(PublisherParser):
         else:
             authors = self.parse_author_meta_tags()
             if unformatted_affs_text := self._parse_unformatted_affs_text():
-                authors = parse_affs_by_unformatted_text(authors,
-                                                              unformatted_affs_text)
+                # oxjob #3466: each author gets the places that carry their initials; no initials, everyone's
+                found = affiliations_for([a['name'] for a in authors], unformatted_affs_text)
+                for author in authors:
+                    author['affiliations'] = found.get(author['name'], [])
 
         return {'authors': authors,
                 'abstract': self.parse_abstract()}

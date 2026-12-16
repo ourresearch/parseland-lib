@@ -39,6 +39,7 @@ from parseland_lib.publisher.parsers.ieee import IEEE
 from parseland_lib.publisher.parsers.highwire import highwire_corresponding_marks, is_highwire_page, \
     pick_highwire_corresponding
 from parseland_lib.publisher.parsers.jci import jci_affiliations
+from parseland_lib.publisher.parsers.nejm_affiliations import nejm_affiliation_pairs
 from parseland_lib.publisher.parsers.lippincott import lww_corresponding_names
 from parseland_lib.publisher.parsers.literatum import is_literatum_page, literatum_corresponding_marks, \
     pick_literatum_corresponding
@@ -1093,6 +1094,10 @@ def _parse_page(lp_content, namespace, resolved_url=None):
     # the parsers run (the JCI parser removes the byline's <sup> labels), used only when no author got an affiliation
     jci_pairs = jci_affiliations(soup) if namespace == "doi" and _has(
         lp_content, 'data-dropdown="author-affiliation-') and _has(lp_content, "jci.org") else []
+    # NEJM's current template prints one affiliations statement keyed by initials, or numbered affiliations for letters
+    # (#3466); read before the parsers run, used only when no author got an affiliation
+    nejm_pairs = nejm_affiliation_pairs(soup) if namespace == "doi" and _has(lp_content, "core-affiliations") and (
+        _has(lp_content, "nejm.org")) else []
     # PubMed Central marks the corresponding author by a byline symbol (✉, *) keyed to its correspondence footnote, or
     # names them in that footnote (#2239 round 8); the meta-tag parser that wins its pages read neither
     pmc_names = pmc_corresponding_names(soup) if _has(lp_content, 'name="ncbi_db"') else []
@@ -1633,6 +1638,7 @@ def _parse_page(lp_content, namespace, resolved_url=None):
                 authors = _in_tag_order(authors, tag_names)
         authors_and_abstract['authors'] = authors
         _fill_affiliations_by_name(authors, jci_pairs)
+        _fill_affiliations_by_name(authors, nejm_pairs)
         _fill_affiliations_by_name(authors, zenodo_pairs)
         _fill_affiliations_by_name(authors, scielo_pairs)
         _fill_affiliations_by_name(authors, popup_pairs)
