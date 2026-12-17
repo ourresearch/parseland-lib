@@ -8,7 +8,8 @@ from bs4 import NavigableString, UnicodeDammit
 from lxml import etree
 
 from parseland_lib.legacy_parse_utils.pdf import get_pdf_in_meta, finder_attribute_absent, \
-    trust_publisher_license, find_normalized_license, site_license_covers_articles, _host_in, _CC_SHORTHAND_RE
+    trust_publisher_license, find_normalized_license, site_license_covers_articles, _host_in, _url_host, \
+    _CC_SHORTHAND_RE
 from parseland_lib.legacy_parse_utils.strings import normalized_strings_equal, \
     get_tree, get_tree_and_source, lend_tree_and_source, remember_encoding, caseless_ascii_text, caseless_ascii_bytes, ascii_bytes
 
@@ -1024,7 +1025,8 @@ def license_search_text(page, resolved_url=None, ojs_page=False, journal_footer=
     deposits often resolve to the ScienceDirect page, so the repository path needs the same rule), an IEEE Xplore
     page none when its metadata says the article is not open access (else the page without its stylesheets), a Taylor & Francis
     book page its product's, an ACL Anthology page the footer sentence for the paper's year, a Common Ground
-    (cgscholar.com) article page its article's licenseType, a UNSWorks item page its own dc.rights values; any other
+    (cgscholar.com) article page its article's licenseType, a UNSWorks item page its own dc.rights values, a Science
+    journals (science.org) article page its "Copyright" section; any other
     page is searched whole, minus site chrome (kept on hosts whose footer licenses every article). `ojs_page`: the page is an
     Open Journal Systems page (is_ojs_page), whose footer may state the journal's own licence. `journal_footer`: any
     other page's footer may too, in a sentence that names the journal, its articles or its materials (round 7).
@@ -1054,6 +1056,9 @@ def license_search_text(page, resolved_url=None, ojs_page=False, journal_footer=
     unsworks_license_text = unsworks_item_license_text(page, resolved_url)
     if unsworks_license_text is not None:
         return unsworks_license_text
+    science_license_text = science_article_license_text(page, resolved_url)
+    if science_license_text is not None:
+        return science_license_text
     if printed and _names_no_licence(page):
         return ''  # (`printed`: the page is a soup's printing; the licence readers find nothing in '' either)
     return page_potential_license_text(page, keep_site_chrome=site_license_covers_articles(resolved_url),
@@ -1253,6 +1258,49 @@ def unsworks_item_license_text(page, resolved_url=None):
         return None
     return ' '.join(value for field in re.finditer(_DSPACE7_RIGHTS, page)
                     for value in re.findall(_DSPACE7_VALUE, field.group(1)))
+
+
+# Science journals article pages (science.org: Science, Science Advances, Science Translational Medicine, Science
+# Immunology, Science Signaling, Science Robotics) state the article's own licence in one place, its "Copyright"
+# section:
+#   <section class="core-copyright"><h4>Copyright</h4><div role="paragraph">Copyright © 2024 The Authors, some rights
+#   reserved; exclusive licensee American Association for the Advancement of Science. ...</div> ... <div
+#   role="paragraph">This is an article distributed under the terms of the <a href="...">Science Journals Default
+#   License</a>.</div></section>
+# An open article's section says "Distributed under a Creative Commons Attribution License 4.0 (CC BY)" with the
+# creativecommons.org link. The rest of a sold article's page still names Creative Commons in sentences about OTHER
+# things: the funders' rights-retention lines in its acknowledgments, which license the author's accepted manuscript
+# ("For the purpose of open access, the author has applied a CC BY public copyright license to any author accepted
+# manuscript version arising"; HHMI's "... granted a nonexclusive CC BY 4.0 license to the public ... the
+# author-accepted manuscript of this article can be made freely available under a CC BY 4.0 license"; "The author has
+# made the Author Accepted Manuscript version of this article available under a CC BY license in <repository>"), or a
+# dataset's licence. Each read as the article's cc-by, hybrid OA on the DOI: ~100 Science, STM, Science Immunology,
+# Science Signaling and Science Robotics works whose Crossref record has no CC licence (oxjob #1150, ticket 30247:
+# 10.1126/scitranslmed.adh0185; 21 of 21 sampled archived pages print the Default License in this section and no CC
+# link). Round 3 of #2239 took out one wording ("will make the Author Accepted Manuscript ... available under"); the
+# section is the article's statement whatever the acknowledgments say.
+# (www.science.org only: Science Partner Journals, spj.science.org, are other publishers' open journals on another
+# template, and the old *.sciencemag.org pages print no such section)
+_SCIENCE_HOSTS = ('www.science.org', 'science.org')
+# (pattern strings: re caches them)
+_SCIENCE_CANONICAL = r'<link\b[^>]*\brel=["\']canonical["\'][^>]*\bhref=["\']https?://(?:www\.)?science\.org/'
+_SCIENCE_COPYRIGHT_SECTION = (r'<section\b[^>]*\bclass=["\'](?:[^"\'>]*\s)?core-copyright(?:\s[^"\'>]*)?["\'][^>]*>'
+                              r'(.*?)</section\s*>')
+
+
+def science_article_license_text(page, resolved_url=None):
+    """The Science journals article's own licence statement: its "Copyright" section(s) (core-copyright), which name
+    the Creative Commons licence of an open article and the Science Journals Default License of a sold one.
+
+    None when the page is not a science.org page (by its address, else its canonical link) with that section, so
+    other pages keep the whole-page search.
+    """
+    if not page or 'core-copyright' not in page:
+        return None
+    if not (resolved_url and _url_host(resolved_url) in _SCIENCE_HOSTS) and not re.search(_SCIENCE_CANONICAL, page):
+        return None
+    sections = re.findall(_SCIENCE_COPYRIGHT_SECTION, page, re.IGNORECASE | re.DOTALL)
+    return '\n'.join(sections) if sections else None
 
 
 def detect_bronze(soup, resolved_url, page=None):
