@@ -57,22 +57,19 @@ class IEEE(PublisherParser):
 
     @staticmethod
     def _clean_abstract(text: str) -> str:
-        """Strip IEEE's inline MathML / XML markup from og:description.
+        """Strip IEEE's inline markup (<sub>, <sup>, <inf>, <italic>, <tex>, <formula> ...) from og:description.
 
-        IEEE bakes raw inline tags like <inf xmlns:mml="..." xmlns:xlink="..."> and
-        <sub ...>, <sup ...> into og:description. Gold abstracts capture clean
-        rendered text. Strip the tags and collapse whitespace so length / fuzzy
-        scoring sees the same surface form. Adjacent whitespace around stripped
-        tags is also collapsed to avoid "MoS 2" / "10 18 cm -3" artifacts where
-        the original rendered as "MoS2" / "1018 cm-3".
+        IEEE puts a line break before each tag and after each closing tag ("SF\n<sub>6</sub>\n gas"): that break is
+        layout, every other space is IEEE's own text, so this reads "SF6 gas", "MoS2", "1018 cm-3" and
+        "costs $x$ cycles" as the page renders them. A "<" not followed by a tag name ("p < 0.05") is text.
+        Old records end with the "<<ETX>>" end-of-text marker, which is not.
         """
         if not text:
             return text
-        # Strip tags including any leading/trailing whitespace that flanked them.
-        cleaned = re.sub(r"\s*<[^>]+>\s*", "", text)
-        # Final whitespace normalization.
-        cleaned = re.sub(r"\s+", " ", cleaned).strip()
-        return cleaned
+        cleaned = re.sub(r"(?:<\s*)?<ETX\b[^>]*>.*?</ETX>", "", text, flags=re.S)
+        cleaned = re.sub(r"\r?\n(?=<)|(?<=>)\r?\n", "", cleaned)
+        cleaned = re.sub(r"</?[A-Za-z][^<>]*>", "", cleaned)
+        return re.sub(r"\s+", " ", cleaned).strip()
 
     test_cases = [
         {
