@@ -39,6 +39,9 @@ NS = ' xmlns:mml="http://www.w3.org/1998/Math/MathML" xmlns:xlink="http://www.w3
      "significance (p < 0.05, one-tailed t-test). Furthermore"),
     # 10.1109/61.400858: the old end-of-text marker
     (f"and the switching losses.<\n<ETX{NS}>&gt;</ETX>", "and the switching losses."),
+    # 10.1109/18.79923: the same marker as bare text, in an abstract with a real "<" (k<n)
+    ("codes of rates R=k/n, 4<n<10, are found. The new codes found are presented in tables.<<ETX>>",
+     "codes of rates R=k/n, 4<n<10, are found. The new codes found are presented in tables."),
 ])
 def test_clean_abstract_keeps_ieee_spaces(raw, expected):
     assert IEEE._clean_abstract(raw) == expected

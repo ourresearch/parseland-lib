@@ -62,11 +62,11 @@ class IEEE(PublisherParser):
         IEEE puts a line break before each tag and after each closing tag ("SF\n<sub>6</sub>\n gas"): that break is
         layout, every other space is IEEE's own text, so this reads "SF6 gas", "MoS2", "1018 cm-3" and
         "costs $x$ cycles" as the page renders them. A "<" not followed by a tag name ("p < 0.05") is text.
-        Old records end with the "<<ETX>>" end-of-text marker, which is not.
+        Old records end with the "<<ETX>>" end-of-text marker, as tags or as bare text, which is not.
         """
         if not text:
             return text
-        cleaned = re.sub(r"(?:<\s*)?<ETX\b[^>]*>.*?</ETX>", "", text, flags=re.S)
+        cleaned = re.sub(r"(?:<\s*)?<ETX\b[^>]*>(?:.*?</ETX>|>)", "", text, flags=re.S)
         cleaned = re.sub(r"\r?\n(?=<)|(?<=>)\r?\n", "", cleaned)
         cleaned = re.sub(r"</?[A-Za-z][^<>]*>", "", cleaned)
         return re.sub(r"\s+", " ", cleaned).strip()
