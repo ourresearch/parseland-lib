@@ -179,10 +179,25 @@ def _has_no_abstract_of_its_own(soup, lp_content, *urls):
         return True
     if _has(lp_content, "books.openedition.org/") and _is_openedition_book_part_without_abstract(soup):
         return True
+    if _has(lp_content, "ArticleDetailsV4") and _is_frontiers_article_without_abstract(soup):
+        return True
     if _has(lp_content, "og:type"):
         kind = _sx.find(soup, "meta", attrs={"property": "og:type"})
         return kind is not None and (kind.get("content") or "").strip().lower() == "profile"
     return False
+
+
+# Frontiers' current article template heads an abstract "Abstract". An article without one (an editorial, opinion,
+# commentary, data report or correction) still fills citation_abstract, with its whole body (10.3389/fmed.2025.1692433:
+# 9,032 characters) or its opening lines (oxjob #3498).
+def _is_frontiers_article_without_abstract(soup):
+    page = _sx.find(soup, "meta", attrs={"property": "og:url"})
+    if page is None or "frontiersin.org/" not in (page.get("content") or ""):
+        return False
+    article = _sx.find(soup, "div", class_="ArticleContent")
+    if article is None or _sx.find(article, "p") is None:
+        return False
+    return not any(re.match(r"\s*abstract\b", h2.get_text(" "), re.I) for h2 in _sx.find_all(article, "h2"))
 
 
 # An OpenEdition Books page (a chapter, a book) prints its résumé in div.resume_text / #resume (div.resumeContent per
