@@ -588,6 +588,160 @@ def _absent_needles(finders, tree, source):
 _USEFUL_LINKS = _sx.page_cache([])  # [page, its links]: the last str page read by get_useful_links()
 
 
+# oxjob #3733: a reference list that only a heading marks. WordPress, Elementor, Wix and hand-made journal templates put
+# the list in plain <p> / <ol> elements after a "References" line (<p><strong>References:</strong></p>, <span>, <h3>), with
+# no container class the bad-section list could name, so a cited report's PDF became the article's PDF: Revista FT
+# (777 works read bronze on one, Q4 accuracy check #3722), publish.fun (ZD 31211: arXiv preprints and an AAMAS paper),
+# 1economic.ru's journals ("Источники:"), ecfor.ru ("Литература/References"), Revista sanitaria ("BIBLIOGRAFÍA"),
+# AJMC ("REFERENCES"). The site-specific finders above (//p[text()='References']/following-sibling::p and its kin)
+# were this rule for one host each. Words compared after lower-casing and trimming spaces and ":.-*" around them; a
+# heading of two names joined by "/" (Литература/References) counts when both are listed.
+_REFERENCE_HEADINGS = frozenset([
+    # English
+    'references', 'reference', 'reference list', 'list of references', 'references cited', 'cited references',
+    'references and notes', 'notes and references', 'bibliography', 'select bibliography', 'selected bibliography',
+    'literature', 'literature cited', 'cited literature', 'works cited', 'sources', 'sources and literature',
+    'notes', 'endnotes', 'footnotes', 'bibliographic references',
+    # Portuguese, Spanish, Catalan, Galician
+    'referências', 'referências bibliográficas', 'referencias', 'referencias bibliográficas', 'referencias bibliograficas',
+    'referências bibliograficas', 'bibliografia', 'bibliografía', 'bibliografía citada', 'literatura citada', 'fontes',
+    'fuentes', 'notas', 'notas y referencias', 'lista de referências', 'lista de referencias', 'referències', 'referències bibliogràfiques',
+    # French, Italian
+    'références', 'références bibliographiques', 'bibliographie', 'riferimenti', 'riferimenti bibliografici',
+    # German, Dutch, Nordic
+    'literatur', 'literaturverzeichnis', 'quellen', 'quellenverzeichnis', 'quellen und literatur', 'anmerkungen',
+    'referenzen', 'literatuur', 'literatuurlijst', 'litteratur', 'referenser', 'kilder', 'lähteet', 'kirjallisuus',
+    # Slavic, Baltic, Hungarian, Romanian, Greek
+    'литература', 'список литературы', 'источники', 'список источников', 'список использованных источников',
+    'список использованной литературы', 'использованные источники', 'литература и источники', 'библиография',
+    'библиографический список', 'примечания', 'література', 'список літератури', 'джерела', 'список джерел',
+    'список використаних джерел', 'використані джерела', 'список використаної літератури', 'бібліографія',
+    'piśmiennictwo', 'przypisy', 'źródła', 'literatura',
+    'použitá literatura', 'seznam literatury', 'izvori', 'literatūra', 'šaltiniai', 'irodalom', 'felhasznált irodalom',
+    'irodalomjegyzék', 'bibliografie', 'referințe', 'βιβλιογραφία', 'αναφορές',
+    # Turkish, Indonesian, Malay, Vietnamese
+    'kaynaklar', 'kaynakça', 'daftar pustaka', 'daftar rujukan', 'rujukan', 'referensi', 'tài liệu tham khảo',
+    # Arabic, Persian, East Asian
+    'المراجع', 'مراجع', 'المصادر', 'المصادر والمراجع', 'منابع', 'فهرست منابع', '参考文献', '参考資料', '参考资料',
+    '引用文献', '참고문헌',
+])
+_HEADING_TAGS = frozenset(['h1', 'h2', 'h3', 'h4', 'h5', 'h6'])
+# where a heading's words may sit; never a link (a "References" tab or menu entry), a list item, a cell or a control
+_HEADING_TEXT_TAGS = _HEADING_TAGS | frozenset(['p', 'div', 'span', 'strong', 'b', 'em', 'i', 'u', 'font', 'dt',
+                                                'header', 'summary', 'small', 'big'])
+# a heading block never grows into one of these: the list lies inside the article, after the heading
+_HEADING_STOP_TAGS = frozenset(['body', 'html', 'article', 'main', 'section', 'aside', 'nav', 'footer', 'form', 'li',
+                                'ol', 'ul', 'table', 'td', 'th', 'a'])
+
+
+def _heading_key(text):
+    key = re.sub(r'\s+', ' ', unicodedata.normalize('NFC', text)).strip().lower()
+    key = key.strip(' :.-–—*#[]()')
+    # a section number before the word: "6 REFERÊNCIAS", "5. REFERÊNCIAS", "12. References", "VII. Bibliografia"
+    key = re.sub(r'^(?:\d{1,2}(?:\.\d{1,2})*|[ivxlc]{1,6})\.?\s+', '', key)
+    return key.strip(' :.-–—*#[]()')
+
+
+def _is_reference_heading(text):
+    key = _heading_key(text)
+    if not key or len(key) > 60:
+        return False
+    if key in _REFERENCE_HEADINGS:
+        return True
+    parts = [_heading_key(p) for p in key.split('/')]
+    return len(parts) > 1 and all(p in _REFERENCE_HEADINGS for p in parts)
+
+
+_REFERENCE_MARK = 'data-oxjob3733-reference'  # set on the <a> elements under a reference-list heading
+
+
+def _mark_headed_reference_lists(tree):
+    """Mark the links that follow a reference-list heading, up to the next real heading (oxjob #3733).
+
+    A heading is an element whose whole text is one of _REFERENCE_HEADINGS, in a heading-like tag and outside any link,
+    list item, cell or menu. Its block (the largest ancestor with the same text: <p><strong>References</strong></p> ->
+    the <p>) is followed by the list: every <a> in the block's later siblings is marked, until a sibling is (or holds)
+    an <h1>-<h6>. Marked, not cleared: flat templates put the article's own "Download PDF" after the references
+    (jeas.ruet.ac.bd, nasledie-journal.ru, fncbst.ru), so find_pdf_link drops a marked link only when it leads to
+    another site than the page's (_offsite_reference_link)."""
+    blocks = []
+    for text in tree.xpath('//text()[string-length(normalize-space(.)) > 3 and string-length(normalize-space(.)) < 70]'):
+        if not _is_reference_heading(text):
+            continue
+        el = text.getparent()
+        if el is not None and text.is_tail:  # "<strong><a id="_Toc1">7.</a> REFERÊNCIAS</strong>": the words follow a child
+            el = el.getparent()
+        if el is None or not isinstance(el.tag, str) or el.tag.lower() not in _HEADING_TEXT_TAGS:
+            continue
+        if not _is_reference_heading(el.text_content()):
+            continue
+        if any(isinstance(a.tag, str) and a.tag.lower() in ('a', 'li', 'td', 'th', 'button', 'option', 'label', 'nav',
+                                                              'script', 'style', 'title', 'select')
+               for a in el.iterancestors()):
+            continue
+        key = _heading_key(el.text_content())
+        block = el
+        while True:
+            parent = block.getparent()
+            if parent is None or not isinstance(parent.tag, str) or parent.tag.lower() in _HEADING_STOP_TAGS:
+                break
+            if _heading_key(parent.text_content()) != key:
+                break
+            block = parent
+        blocks.append(block)
+    for block in blocks:
+        for sibling in block.itersiblings():
+            if not isinstance(sibling.tag, str):
+                continue
+            if sibling.tag.lower() in _HEADING_TAGS or sibling.xpath('.//h1|.//h2|.//h3|.//h4|.//h5|.//h6'):
+                break
+            for a in sibling.iter('a'):
+                a.set(_REFERENCE_MARK, '1')
+
+
+_RESOLVER_SITES = frozenset(['doi.org', 'handle.net', 'dx.doi.org', 'hdl.handle.net'])
+_SECOND_LEVEL_LABELS = frozenset(['com', 'org', 'net', 'edu', 'gov', 'ac', 'co', 'or', 'go', 'ne', 'gob', 'nic', 'mil',
+                                  'gv', 'res', 'in', 'nhs', 'sch'])
+
+
+def _site(host):
+    """The registrable part of a host, near enough: 'manage.nasledie-journal.ru' -> 'nasledie-journal.ru',
+    'www.revistaft.com.br' -> 'revistaft.com.br'."""
+    labels = (host or '').lower().strip('.').split('.')
+    if len(labels) < 2:
+        return host or None
+    if len(labels) >= 3 and len(labels[-1]) == 2 and labels[-2] in _SECOND_LEVEL_LABELS:
+        return '.'.join(labels[-3:])
+    return '.'.join(labels[-2:])
+
+
+def _page_site(resolved_url, page):
+    """The page's own site: its resolved URL's, or, when that is a DOI or handle resolver (the page was parsed under
+    its doi.org address), its canonical link's or og:url's. None when unknown."""
+    site = _site(urlparse(resolved_url or '').hostname)
+    if site and site not in _RESOLVER_SITES:
+        return site
+    head = page[:300000] if isinstance(page, str) else ''
+    for pattern in (r'<link[^>]+rel=["\']canonical["\'][^>]*>', r'<meta[^>]+property=["\']og:url["\'][^>]*>'):
+        tag = re.search(pattern, head, re.I)
+        url = tag and re.search(r'(?:href|content)=["\'](https?://[^"\']+)', tag.group(0), re.I)
+        if url:
+            site = _site(urlparse(url.group(1)).hostname)
+            if site and site not in _RESOLVER_SITES:
+                return site
+    return None
+
+
+def _offsite_reference_link(link, resolved_url, page_site):
+    """A link under a reference-list heading that leads to another site than the page's (oxjob #3733)."""
+    attrib = getattr(link, 'attrib', None)
+    if not page_site or attrib is None or attrib.get(_REFERENCE_MARK) != '1':
+        return False
+    host = urlparse((getattr(link, 'href', None) or '').strip()).hostname
+    # a relative link ("/files/article.pdf") is the page's own, whatever address it was parsed under
+    return host is not None and _site(host) != page_site
+
+
 def get_useful_links(page):
     """The page's links that may lead to its full text. A str page read again (the same object) gets the same list
     (its links are read, never changed, by the callers)."""
@@ -661,6 +815,9 @@ def _read_useful_links(page):
         "//*[@role=\'doc-footnote\']",  # DPUB-ARIA footnote (dl.acm.org)
         "//*[@role=\'doc-endnotes\']",  # DPUB-ARIA endnotes
         "//*[@role=\'doc-bibliography\']",  # DPUB-ARIA bibliography (dl.acm.org <section id="bibliography">)
+        "//div[contains(@class, 'csl-bib-body')]",  # citeproc / Zotero bibliography (oxjob #3733)
+        "//div[contains(@class, 'csl-entry')]",  # pharmaceutical-journal.com article pages (oxjob #3733)
+        "//*[contains(@class, 'abt-bibliography')]",  # WordPress Academic Blogger's Toolkit reference list (oxjob #3733)
         "//h2[text()='References']/following-sibling::ul",  # http://hdl.handle.net/2027/spo.17063888.0037.114
         "//section[@id=\'article-references\']",  # https://journals.lww.com/academicmedicine/Fulltext/2015/05000/Implicit_Bias_Against_Sexual_Minorities_in.8.aspx
         "//div[@class=\'refs\']",  # https://articles.math.cas.cz/10.21136/AM.2020.0344-19
@@ -694,6 +851,8 @@ def _read_useful_links(page):
             continue  # (clearing never adds what a finder looks for)
         for bad_section in tree.xpath(section_finder):
             bad_section.clear()
+
+    _mark_headed_reference_lists(tree)
 
     # now get the links
     link_elements = tree.xpath("//a")
@@ -1071,6 +1230,9 @@ def has_bad_anchor_word(anchor_text):
 
         # closed http://eprints.soton.ac.uk/342694/
         "download statistics",
+
+        # a journal menu's ranking page, e-cmh.org article pages, 10.3350/cmh.2024.0252 (oxjob #3733)
+        "most downloaded",
 
         # no examples for these yet
         "supplement",
@@ -1504,6 +1666,9 @@ def find_pdf_link(resolved_url, soup, page_with_scripts=None, page=None) -> Duck
             return first
     links = head + get_useful_links(page)
     links = [link for link in links if link is not None]
+    # oxjob #3733: a cited work's file in a reference list that only a heading marks ("References:", "Источники")
+    page_site = _page_site(resolved_url, page)
+    links = [link for link in links if not _offsite_reference_link(link, resolved_url, page_site)]
 
     # Prioritize PDF-shaped candidates before applying the 50-link safety cap.
     # On busy publisher pages (e.g. www.jacc.org, www.auajournals.org), the
