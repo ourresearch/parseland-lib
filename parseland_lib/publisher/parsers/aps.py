@@ -51,7 +51,7 @@ def aps_corresponding_names(soup):
 
     A note saying "Corresponding author" / "Contact author" wins; without one, e-mail-only notes mark their authors,
     unless every author has one (an e-mail shown for every author is no mark, gold rule #1791 label-v1). parse_page
-    calls this before the parsers run (APS.parse_affs_2 edits the soup) and fills the flag by name only when the
+    calls this before the parsers run (APS._group_affiliations edits the soup) and fills the flag by name only when the
     winning parser marked no one: on pages with no affiliation list the APS parser loses the dispatch.
     """
     notes = _sx.select(soup, "ul.contrib-notes")
@@ -141,28 +141,47 @@ class APS(PublisherParser):
                             'is_corresponding': is_corresponding})
         return authors
 
-    def parse_affs_2(self):
+    @staticmethod
+    def _group_affiliations(affs_tag):
         affs = []
-        if affs_tag := _sx.select_one(self.soup, 'section.article.authors ul'):
-            aff_tags = _sx.select(affs_tag, 'li')
-            for aff in aff_tags:
-                sup = _sx.find(aff, 'sup')
-                _id = sup.text.strip()
+        for aff in _sx.select(affs_tag, 'li'):
+            sup = _sx.find(aff, 'sup')
+            _id = sup.text.strip() if sup else ''
+            if sup:
                 sup.decompose()
-                affs.append(
-                    Affiliation(organization=aff.text.strip(), aff_id=_id))
+            affs.append(Affiliation(organization=aff.text.strip(), aff_id=_id or None))
         return affs
+
+    def _author_groups(self):
+        """[(name links, affiliation list or None), ...] in page order (oxjob #4185).
+
+        APS prints older papers as one group per institution: names, their list, the next names, their list. Newer
+        papers are one group with numbered affiliations. The notes list (ul.contrib-notes) is no affiliation list.
+        """
+        groups = []
+        for tag in _sx.select(self.soup, 'section.article.authors p a, section.article.authors ul:not(.contrib-notes)'):
+            if tag.name == 'ul':
+                if groups and groups[-1][1] is None:
+                    groups[-1][1] = tag
+            elif groups and groups[-1][1] is None:
+                groups[-1][0].append(tag)
+            else:
+                groups.append([[tag], None])
+        return groups
 
     def parse_authors_2(self):
         authors = []
-        affs = self.parse_affs_2()
-        author_tags = _sx.select(self.soup, 'section.article.authors p a')
-        for author_tag in author_tags:
-            author = Author(name=author_tag.text.strip(), aff_ids=[])
-            if sup := author_tag.find_next_sibling('sup'):
-                author.aff_ids = sup.text.strip().split(',')
-            authors.append(author)
-        return self.merge_authors_affiliations(authors=authors, affiliations=affs)
+        for author_tags, affs_tag in self._author_groups():
+            affs = self._group_affiliations(affs_tag) if affs_tag else []
+            numbered = any(aff.aff_id for aff in affs)  # if not, a <sup> after a name is only a note mark ("*")
+            group = []
+            for author_tag in author_tags:
+                author = Author(name=author_tag.text.strip(), aff_ids=[])
+                if numbered and (sup := author_tag.find_next_sibling('sup')):
+                    author.aff_ids = sup.text.strip().split(',')
+                group.append(author)
+            authors += self.merge_authors_affiliations(authors=group, affiliations=affs)
+        return authors
 
     def parse(self):
         return {

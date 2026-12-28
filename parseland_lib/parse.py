@@ -1066,7 +1066,7 @@ def _parse_page(lp_content, namespace, resolved_url=None):
     # read before the parsers run: Lippincott.get_authors removes the byline's <sup> marks from this soup (#2128)
     lww_names = lww_corresponding_names(soup) if namespace == "doi" and _has(
         lp_content, "ejp-article-authors-info-holder") else []
-    # read before the parsers run: APS.parse_affs_2 removes <sup> marks from this soup (#2146)
+    # read before the parsers run: APS._group_affiliations removes <sup> marks from this soup (#2146)
     aps_names = aps_corresponding_names(soup) if namespace == "doi" and _has(lp_content, "contrib-notes") else []
     aps_no_one = namespace == "doi" and _has(lp_content, "contrib-notes") and not aps_names and aps_notes_mark_no_one(soup)
     aps_abs = aps_abstract(soup) if namespace == "doi" and _has(lp_content, "journals.aps.org") else None
