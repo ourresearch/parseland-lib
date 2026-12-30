@@ -25,6 +25,16 @@ class ACS(PublisherParser):
         return _sx.find(self.soup, "ul", class_="loa")
 
     @staticmethod
+    def _symbols(nodes):
+        """The footnote symbols in these nodes, in order: "† ‡" and "†,‡" are two; "††" is one symbol of its own."""
+        found = []
+        for node in nodes:
+            for text in re.split(r"[\s,;]+", node.get_text(" ", strip=True)):
+                if text and text not in found:
+                    found.append(text)
+        return found
+
+    @staticmethod
     def _clean_abstract(text):
         text = re.sub(r"\s+", " ", (text or "").replace("\xa0", " ")).strip()
         return re.sub(r"\s+([,;:!?])", r"\1", text)
@@ -153,7 +163,7 @@ class ACS(PublisherParser):
         # present-address / correspondence notes, captured separately). Use it as
         # a shared fallback for authors that have no per-author affiliations.
         shared_affs = []
-        affs_by_symbol = {}
+        affs_by_symbol = ({}, {}, {})
         for aff_info in _sx.select(self.soup, "div.aff-info"):
             aff_text = _sx.select_one(aff_info, "span.aff-text")
             if not aff_text:
@@ -162,10 +172,16 @@ class ACS(PublisherParser):
             if not aff:
                 continue
             shared_affs.append(aff)
+            # One block can hold several departments of one university, each with its own symbol: "† ‡" on
+            # "†School of Chemistry, ‡Petit Institute, Georgia Institute of Technology". Read as one key, "† ‡" found
+            # no author, and those authors fell back to every address on the page. A symbol finds the block labelled
+            # with it alone, else the blocks it is one label of, else the blocks that print it inside their text.
             symbol = _sx.select_one(aff_info, "span.aff-symbol")
-            symbol_text = symbol.get_text(" ", strip=True) if symbol else ""
-            if symbol_text:
-                affs_by_symbol.setdefault(symbol_text, []).append(aff)
+            labels = self._symbols([symbol] if symbol else [])
+            inline = self._symbols(_sx.select(aff_text, "sup"))
+            for rank, symbols in enumerate((labels if len(labels) == 1 else [], labels, inline)):
+                for symbol_text in symbols:
+                    affs_by_symbol[rank].setdefault(symbol_text, []).append(aff)
         for author in authors:
             # Prefer loa-info-name (modern template); fall back to
             # hlFld-ContribAuthor (alternate template — gives a clean name
@@ -203,10 +219,9 @@ class ACS(PublisherParser):
             if affiliation_soup:
                 for organization in _sx.find_all(affiliation_soup, "div"):
                     affiliations.append(organization.text.strip())
-            if not affiliations and affs_by_symbol:
-                for symbol in _sx.select(author, ".author-aff-symbol"):
-                    symbol_text = symbol.get_text(" ", strip=True)
-                    for aff in affs_by_symbol.get(symbol_text, []):
+            if not affiliations:
+                for symbol_text in self._symbols(_sx.select(author, ".author-aff-symbol")):
+                    for aff in next((affs[symbol_text] for affs in affs_by_symbol if symbol_text in affs), []):
                         if aff not in affiliations:
                             affiliations.append(aff)
             if not affiliations:
