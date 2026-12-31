@@ -1900,7 +1900,8 @@ def _parse_page(lp_content, namespace, resolved_url=None):
 
     # reorder the response
     ordered_response = {
-        "authors": _without_degrees(_tidy_names(_without_repeated_list(_one_language_byline(soup, response.get("authors", []))))),
+        "authors": _without_placeholder_names(_without_degrees(_tidy_names(_without_repeated_list(
+            _one_language_byline(soup, response.get("authors", [])))))),
         "urls": urls,
         "license": response.get("license"),
         "version": response.get("version"),
@@ -2039,6 +2040,24 @@ _NAME_PART = re.compile(r"^(?:(?:[A-Z\u00C0-\u024F][\w\u00C0-\u024F'’´.-]*|de
 _NOT_PERSON = re.compile(r"\b(?:Group|Committee|Council|Society|Association|Collection|Catalog|Survey|Bureau|"
                          r"Universit|Institut|Department|Press|Company|Inc|Ltd|Foundation|Nursery|Trade|Team|Office|"
                          r"Board|Academ|Agency|Ministry|Center|Centre|Consortium|Network|Project|Program)", re.I)
+
+
+# A name made only of a program's empty-value words is no name: TU Delft's record pages print every citation_author as
+# "None, None" (Python's None for given and family), while its OAI feed carries the real names (oxjob #4430, ZD 31802).
+# Every word must be one: "None, John" or "Null, Ana" is a person. "nan"/"NaN" only as a program writes it, never "Nan"
+# (a given name and a surname).
+_EMPTY_VALUE_WORDS = {"none", "null", "undefined"}
+
+
+def _is_placeholder_name(name):
+    words = [w for w in re.split(r"[\s,.;]+", name or "") if w]
+    return bool(words) and all(w.lower() in _EMPTY_VALUE_WORDS or w in ("nan", "NaN") for w in words)
+
+
+def _without_placeholder_names(authors):
+    """The byline without its placeholder entries (above); a byline of placeholders only is no byline."""
+    return [a for a in authors or [] if not (isinstance(a, dict) and isinstance(a.get("name"), str)
+                                             and _is_placeholder_name(a["name"]))]
 
 
 def _tidy_names(authors):
