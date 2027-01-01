@@ -10,7 +10,7 @@ from tests.test_magtech_fields import _byline
 
 HEAD = ('<META NAME="GENERATOR" CONTENT="Beijing Magtech Co., Ltd">'
         '<script src="http://www.x.cn/js/modelDialog1.js"></script>')
-CHECKED, UNCHECKED = "https://hve.epri.sgcc.com.cn/CN/10.1/x", "https://journal.example.cn/CN/10.1/x"
+CHECKED, NEW_HOST = "https://hve.epri.sgcc.com.cn/CN/10.1/x", "https://journal.example.cn/CN/10.1/x"
 R1 = "黄思明, 解洪涛. 数字经济增值税横向分配估算[J]. 税务研究, 2022, (6): 22-27."
 R2 = "Tan F. F., Gong C. Y. Regional integration and CO2 [J]. Energy, 2021, 64(254): 264-289."
 R3 = "张守文. 建设全国统一大市场的税制优化路径[J]. 税务研究, 2024, (3): 63-69."
@@ -68,10 +68,11 @@ def test_panel_with_the_list_in_one_cell(cell, ns, claimed):
 def test_panel_rows(claimed):
     rows = _rows(("[1]", R1), ("[2]", R2), ("", R3), ("3", R3))
     want = [R1, f"{R2} {R3}", R3]
-    assert _read(_panel(rows, 3, claimed), UNCHECKED) == (want, True)  # the stated count is the evidence
+    assert _read(_panel(rows, 3, claimed), NEW_HOST) == (want, True)  # the stated count is the evidence
     assert _read(_panel(rows, 4, claimed)) == (want, False)
     assert _read(_panel(rows, None, claimed)) == (want, True)
-    assert _read(_panel(rows, None, claimed), UNCHECKED) == (want, False)
+    assert _read(_panel(rows, None, claimed), NEW_HOST) == (want, True)  # the system is trusted, whatever the host
+    assert _read(_panel(rows, 4, claimed), NEW_HOST) == (want, False)  # a count that doesn't match is not
 
 
 @pytest.mark.parametrize("claimed", [False, True])
@@ -166,8 +167,9 @@ def test_list_without_evidence_is_kept_but_not_whole(text):
     assert len(refs) >= 2 and whole is False
 
 
-def test_host_not_checked_keeps_the_list_but_not_whole():
-    assert _read(_new(_box(f"[1] {R1}<br>[2] {R2}")), UNCHECKED) == ([R1, R2], False)
+def test_a_magtech_host_never_seen_is_called_whole_on_the_same_evidence():
+    assert _read(_new(_box(f"[1] {R1}<br>[2] {R2}")), NEW_HOST) == ([R1, R2], True)
+    assert _read(_new(_box(f"[1] {R1}<br>[3] {R2}")), NEW_HOST)[1] is False  # a gap in the numbers
 
 
 def test_volume_and_year_brackets_do_not_split_an_entry():
