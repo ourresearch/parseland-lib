@@ -270,3 +270,11 @@ def test_null_content_is_not_the_word_none():
         return _new(f'<script>window.metaData = {json.dumps({"referenceList": rows})};</script>')
     assert _read(page(None, R1)) == ([R1], True)
     assert _read(page(None)) == ([], False)
+
+
+@pytest.mark.parametrize("gap", ["", "\n", " \n\t"])
+def test_list_that_goes_on_after_the_box_is_not_whole_whatever_white_space_stands_between(gap):
+    page = _new(_box(f"[1] {R1}<br>[2] {R2}"))
+    assert _read(page) == ([R1, R2], True)
+    cut = page.replace("</div></div></body>", f"</div>{gap}<br>[3] {R3}</div></body>")
+    assert cut != page and _read(cut) == ([R1, R2], False)

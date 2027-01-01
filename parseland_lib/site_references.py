@@ -660,7 +660,7 @@ def _magtech_printed_box(box):
     if box.find_parent("template") is not None or box.find("table") is not None or "{{" in str(box):
         return {}
     found = _magtech_result(*_magtech_list(_magtech_lines(box)))
-    after = box.next_sibling
+    after = next((x for x in box.next_siblings if not (type(x) is NavigableString and not x.strip())), None)
     if found and (getattr(after, "name", None) == "br" or type(after) is NavigableString and after.strip()):
         found["references_complete"] = False  # a stray "</div>" closed the box: the text goes on after it
     return found
