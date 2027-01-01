@@ -2,6 +2,8 @@
 layout and per trap. Markup cut down from stored pages of cjlc.zufe.edu.cn, hgjz.cip.com.cn, www.crjournal.org.cn,
 jps.ecnu.edu.cn, hve.epri.sgcc.com.cn, jst.tsinghuajournals.com and www.surface-techj.com (1 Jan 2027)."""
 import json
+import subprocess
+import sys
 
 import pytest
 
@@ -102,7 +104,7 @@ def test_new_template_printed_list():
 
 
 def _record(reference):
-    return _new(SLOT + '<script>var a = {"article":{"id":1,"reference":' + json.dumps(reference, ensure_ascii=False)
+    return _new(SLOT + '<script>window.metaData = {"article":{"id":1,"reference":' + json.dumps(reference, ensure_ascii=False)
                 + ',"qi":"12"}};</script>')
 
 
@@ -111,9 +113,15 @@ def test_new_template_list_in_the_page_data():
     assert _read(_record(text)) == ([R1, R2, R3], True)
 
 
-def test_several_article_records_give_nothing():
+def test_only_the_articles_own_record_is_read():
+    other = [{"label": "1", "citationList": [{"content": R1}]}, {"label": "2", "citationList": [{"content": R2}]}]
+    related = f'<script>window.relatedArticle = {json.dumps({"referenceList": other, "reference": f"[1] {R1}"})};</script>'
+    assert _read(_new(related + _box(f"[1] {R3}"))) == ([R3], True)
+    assert _read(_new(related)) == ([], False)
+    # two records of the article that differ: neither can be told to be its own
     html = _record(f"[1] {R1}\n[2] {R2}")
-    assert _read(html.replace("</body>", f'<script>x={{"reference":"[1] {R3}"}}</script></body>')) == ([], False)
+    second = f'<script>window.metaData = {json.dumps({"article": {"reference": f"[1] {R3}"}})};</script></body>'
+    assert _read(html.replace("</body>", second)) == ([], False)
 
 
 def _rich(place, number, *texts):
@@ -175,3 +183,90 @@ def test_a_magtech_host_never_seen_is_called_whole_on_the_same_evidence():
 def test_volume_and_year_brackets_do_not_split_an_entry():
     odd = "自然资源部. 通知(自然资办发[2023]12号)[EB/OL]. J. Chem. 2014, 12[2]: 5-9."
     assert _read(_new(_box(f"[1] {odd}<br>[2] {R2}"))) == ([odd, R2], True)
+
+
+# faults two outside reviews found (1 Jan 2027)
+
+def test_buttons_are_stripped_in_linear_time():
+    code = ("from parseland_lib.site_references import _magtech_without_buttons as f\n"
+            "assert f('Smith. J, 2020. ' + 'CrossRef ' * 100 + 'X').endswith('CrossRef X')\n"
+            "assert f('Smith. J, 2020. ' + 'CrossRef ' * 20000).strip() == 'Smith. J, 2020.'\n"
+            "assert f('Smith. J, 2020. [CrossRef] [PubMed] 本文引用 [1]') == 'Smith. J, 2020.'")
+    subprocess.run([sys.executable, "-c", code], check=True, timeout=20)
+
+
+@pytest.mark.parametrize("text", [
+    f"[1] {R1}<br>[2] {R2} [4] {R3}",  # a gap, the last number inside a line
+    f"[1] {R1}<br>[2] {R2} [3] {R3}",  # the next number inside a line: a missing break, or the entry's own words
+    f"[1] {R1} [2] {R2} [4] {R3}",
+    f"[1] {R1}<br>2. {R2}<br>3. {R3}",  # one bracketed number, then plain ones
+    f"[1] {R1}<br>[2] {R2}<br>相关文章分析方法综述[J]. 情报, 2020, 1(1): 1-2.<br>[3] {R3}",  # a title, not a heading
+    f"[1] {R1}<br>[2] {R2}<br>Related articles<br>[3] {R3}",  # the list goes on after the words
+])
+def test_numbers_out_of_turn_and_doubtful_cuts_are_not_whole(text):
+    refs, whole = _read(_new(_box(text)))
+    assert refs and whole is False
+
+
+@pytest.mark.parametrize("odd", ["Smith J. Journal of Chemistry, 12[3]: 45-52, 2021.", "Smith J. J. Chem. 12[2], 5-9, 2014."])
+def test_issue_in_brackets_does_not_split_the_last_reference(odd):
+    assert _read(_new(_box(f"[1] {R1}<br>[2] {odd}"))) == ([R1, odd], True)
+    assert _read(_new(_box(f"[1] {R1} [2] {odd}"))) == ([R1, odd], True)
+
+
+def test_a_missing_break_between_two_numbered_lines():
+    assert _read(_new(_box(f"[1] {R1}<br>[2] {R2} [3] {R3}<br>[4] {R1}"))) == ([R1, R2, R3, R1], True)
+    assert _read(_new(_box(f"[1] {R1}<br>[2] {R2} [3] {R3}<br>[5] {R1}")))[1] is False
+
+
+def test_related_articles_heading_after_the_list_ends_it_whole():
+    assert _read(_panel(_cell(f"[1] {R1}<br>[2] {R2}<br>相关文章 15<br>[1] 别的文章. 某刊, 2020."))) == ([R1, R2], True)
+
+
+@pytest.mark.parametrize("claimed", [False, True])
+@pytest.mark.parametrize("badge", [None, 1])
+def test_related_articles_nested_as_rows_are_not_references(claimed, badge):
+    nested = _panel(_rows(("1", R1)), badge, claimed).replace("</table></div>", "</table>" + RELATED + "</div>", 1)
+    assert _read(nested)[0] == [R1]
+    marked = RELATED.replace("<td>别的文章", '<td><span class="magtech_ref_source">别的</span>').replace(
+        "<td>又一篇", '<td><span class="magtech_ref_source">又一篇</span>')  # its rows marked as references' are
+    nested = _panel(_rows(("1", R1)), badge, claimed).replace("</table></div>", "</table>" + marked + "</div>", 1)
+    assert _read(nested) == ([R1], False)
+    same = _rows(("1", R1)) + '<tr><td colspan="2">相关文章</td></tr>' + _rows(("1", R2), ("2", R3))  # one table
+    assert _read(_panel(same, badge, claimed)) == ([R1], True)
+
+
+@pytest.mark.parametrize("claimed", [False, True])
+def test_a_stated_count_of_zero_or_nonsense_is_never_whole(claimed):
+    for badge in ("0", "9" * 5000, "²"):
+        assert _read(_panel(_rows(("1", R1), ("3", R2)), badge, claimed)) == ([R1, R2], False)
+    for badge in ("0", "9" * 5000):
+        assert _read(_panel(_rows(("1", R1), ("2", R2)), badge, claimed)) == ([R1, R2], False)
+        assert _read(_panel(_cell(f"[1] {R1}<br>[2] {R2}"), badge, claimed)) == ([R1, R2], False)
+
+
+def test_stray_closing_div_does_not_cut_the_list():
+    assert _read(_record(f"[1] {R1}</div>[2] {R2}<br>[3] {R3}")) == ([R1, R2, R3], True)
+    rows = [{"label": "1", "citationList": [{"content": f"{R1}</div> {R2}"}]}]
+    assert _read(_new(f'<script>window.metaData = {json.dumps({"referenceList": rows})};</script>')) == ([f"{R1} {R2}"], True)
+    assert _read(_new(_box(f"[1] {R1}</div>[2] {R2}"))) == ([R1], False)  # the page's own markup: the rest is outside
+
+
+@pytest.mark.parametrize("place", ["²", "٣", "9" * 5000, ""])
+def test_odd_digits_do_not_raise(place):
+    assert _read(_new(f'<div id="mag_rich_ref_list">{_rich(place, 1, R1)}</div>')) == ([], False)
+    assert _read(_panel(_rows((place, R1))))[1] is False
+
+
+def test_two_representations_that_disagree_are_not_whole():
+    rich = f'<div id="mag_rich_ref_list">{_rich(0, 1, R1)}{_rich(1, 2, R2)}</div>'
+    assert _read(_new(rich + _box(f"[1] {R1}<br>[2] {R2}<br>[3] {R3}"))) == ([R1, R2], False)
+    assert _read(_new(rich + _box(f"[1] {R1}<br>[2] {R2}"))) == ([R1, R2], True)
+
+
+def test_null_content_is_not_the_word_none():
+    def page(*contents):
+        rows = [{"label": "1", "citationList": [{"content": c} for c in contents]}]
+        return _new(f'<script>window.metaData = {json.dumps({"referenceList": rows})};</script>')
+    assert _read(page(None, R1)) == ([R1], True)
+    assert _read(page(None)) == ([], False)
