@@ -39,6 +39,11 @@ _KEY = r"(?:[0-9]{1,2}\s?[a-z]?|[a-z])"
 _LABEL = re.compile(rf"\x01\s*[(（\[]?\s*({_KEY})\s*[.．、)）\]]?\s*\x02\s*[.．、)）]?|({_KEY})\s*(?:[.．、)）]|\x01\s*[.．]\s*\x02)")
 # at the start of a line a bare number will do: "1 长安大学", "1Psychological Counseling Center"; not "1号楼"
 _BARE_LABEL = re.compile(r"([0-9]{1,2})\s*(?=[^\W\d_])(?![号楼层室路年月])")
+# the next address's bare number after a semicolon or glued to the postcode: "重庆 4000302重庆材料研究院"
+_GLUED_LABEL = re.compile(r"(?:[;；]\s*|(?<![0-9])[0-9]{6}\s*)([0-9])\s*(?=[^\W\d_])(?![号楼层室路年月])")
+_CIRCLED = re.compile(r"[\u2460-\u2473]")  # ① to ⑳
+# labels printed as plain text after a Chinese name: "杨蕾1a，赵建1、2"
+_PLAIN_LABELS = re.compile(r"(?<=[\u3400-\u9fff])\s*([0-9]{1,2}[a-z]?(?:\s*[,，、]\s*[0-9]{1,2}[a-z]?)*)(?![0-9a-z])")
 _OPENS = re.compile(r"[\s;；,，。.(（\x02]")
 _LETTER_PART = re.compile(r"(?:^|(?<=[\s;；,，:：\u3400-\u9fff]))([a-z])\s*[.．、)）]\s*(?=[^\W\d_])")
 _INSTITUTION = re.compile(r"大学|学院|学校|研究|医院|公司|中心|实验室|局|厂|馆|universit|institut|college|hospital|"
@@ -52,6 +57,10 @@ _TRIM = " \t\r\n;；,，。、"
 
 def _fragment(markup):
     return BeautifulSoup(f"<span>{markup}</span>", "lxml").span
+
+
+def _circled_as_sup(markup):
+    return _CIRCLED.sub(lambda m: f"<sup>{unicodedata.normalize('NFKC', m.group())}</sup>", markup)
 
 
 def _key(label):
@@ -99,7 +108,8 @@ def _han_names(name):
 
 def read_names(markup):
     """[{"name", "labels", "symbols", "mail"}] of a byline printed as markup."""
-    span = _fragment(re.sub(r"[\s\u3000]+", " ", _BREAK.sub(" ", markup or "")))
+    markup = _circled_as_sup(re.sub(r"[\s\u3000]+", " ", _BREAK.sub(" ", markup or "")))
+    span = _fragment(_PLAIN_LABELS.sub(r"<sup>\1</sup>", markup))
     for sup in span.find_all("sup"):  # names with nothing but a label between them: "鞠成婷<sup>1</sup> 李苑<sup>2</sup>"
         inside = set(map(id, sup.descendants))
         for node in sup.next_elements:
@@ -160,12 +170,12 @@ def _split_line(line):
     if nested and not re.fullmatch(r"[a-z]", label):  # "1.1.滨州学院；2.山东省…中心": two addresses under label 1
         return [(label, text) for _, text in _split_line(line[first.end():])]
     marks = [(label, 0, first.end())]
-    for hit in _LABEL.finditer(line, first.end()):
-        found = _key(hit.group(1) or hit.group(2))
-        before = line[hit.start() - 1]
-        expected = _next_label(marks[-1][0])
-        if found == expected and (_OPENS.match(before) or hit.group(1)):
-            marks.append((found, hit.start(), hit.end()))
+    hits = [(_key(h.group(1) or h.group(2)), h.start(), h.end()) for h in _LABEL.finditer(line, first.end())
+            if h.group(1) or _OPENS.match(line[h.start() - 1])]
+    hits += [(h.group(1), h.start(1), h.end()) for h in _GLUED_LABEL.finditer(line, first.end())]
+    for hit in sorted(hits, key=lambda h: h[1]):
+        if hit[0] == _next_label(marks[-1][0]) and hit[1] >= marks[-1][2]:
+            marks.append(hit)
     ends = [start for _, start, _ in marks[1:]] + [len(line)]
     return [(name, line[begin:end]) for (name, _, begin), end in zip(marks, ends)]
 
@@ -184,7 +194,7 @@ def read_addresses(parts):
     for part in parts or []:
         if not isinstance(part, str):
             continue
-        span = _fragment(_BREAK.sub(_LINE_END, re.sub(r"[\r\n\t]+", " ", part)))
+        span = _fragment(_BREAK.sub(_LINE_END, _circled_as_sup(re.sub(r"[\r\n\t]+", " ", part))))
         for sup in span.find_all("sup"):
             sup.replace_with(f"\x01{sup.get_text()}\x02")
         text = span.get_text()

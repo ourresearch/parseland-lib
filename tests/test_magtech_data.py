@@ -115,6 +115,15 @@ def test_address_lists_in_every_print():
         ("1", "浙江工商大学"), ("2", ""), ("3", "浙江传媒学院")]
     assert read_addresses(["1. 厦门大学 思明南路 2 号 361005; 2. 集美大学"]) == [
         ("1", "厦门大学 思明南路 2 号 361005"), ("2", "集美大学")]
+    assert read_addresses(["1重庆大学 重庆 4000302重庆材料研究院 重庆 400700"]) == [
+        ("1", "重庆大学 重庆 400030"), ("2", "重庆材料研究院 重庆 400700")]
+    assert read_addresses(["①南京中医药大学　江苏<br/>②附属医院"]) == [("1", "南京中医药大学 江苏"), ("2", "附属医院")]
+
+
+def test_labels_printed_as_plain_text():
+    assert [(a["name"], a["labels"]) for a in read_names("李牛牛①　赵崧②")] == [("李牛牛", ["1"]), ("赵崧", ["2"])]
+    assert [(a["name"], a["labels"]) for a in read_names("杨 蕾1a，徐晟云1、2，赵建2")] == [
+        ("杨蕾", ["1a"]), ("徐晟云", ["1", "2"]), ("赵建", ["2"])]
 
 
 def _bootstrap(names, address):
