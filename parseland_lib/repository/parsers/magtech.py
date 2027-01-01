@@ -1,5 +1,6 @@
 from parseland_lib.publisher.parsers.magtech import Magtech
-from parseland_lib.publisher.parsers.magtech_data import MagtechRecord, MagtechTable, generic_abstract
+from parseland_lib.publisher.parsers.magtech_data import (
+    MagtechPanel, MagtechRecord, MagtechTable, MagtechTagged, generic_abstract, link)
 from parseland_lib.repository.parsers.parser import RepositoryParser
 
 
@@ -11,7 +12,7 @@ class MagtechRepository(RepositoryParser):
 
     def _reader(self):
         if not hasattr(self, "_reader_cache"):
-            readers = (cls(self.soup) for cls in (Magtech, MagtechRecord, MagtechTable))
+            readers = (cls(self.soup) for cls in (Magtech, MagtechRecord, MagtechTable, MagtechTagged, MagtechPanel))
             self._reader_cache = next((r for r in readers if r.is_publisher_specific_parser()), None)
         return self._reader_cache
 
@@ -24,8 +25,8 @@ class MagtechRepository(RepositoryParser):
     def parse(self):
         reader = self._reader()
         authors = reader.parse_authors() if isinstance(reader, Magtech) else reader._authors()
-        if isinstance(reader, Magtech) and len(authors) > 1 and not any(a["labels"] for a in reader._bylines()[0][1]) \
-                and len(authors[0]["affiliations"]) > 1:
-            # several addresses and no label on anyone: that reader gives every author all of them; the page doesn't say
-            authors = [{**a, "affiliations": []} for a in authors]
+        if isinstance(reader, Magtech) and len(authors) > 1 and not any(a["labels"] for a in reader._bylines()[0][1]):
+            # no label on anyone: that reader gives every author every address; the page says so only if it lists one
+            shared = link([{**a, "labels": []} for a in authors], [("", t) for t in authors[0]["affiliations"]])
+            authors = [{**a, "affiliations": mine} for a, mine in zip(authors, shared)]
         return {"authors": authors, "abstract": generic_abstract(self.soup)}

@@ -142,3 +142,94 @@ def test_bootstrap_template_is_read_on_repository_records_too():
 def test_a_page_without_a_readable_record_is_not_claimed():
     html = '<html><head></head><body id="metaVue"><input id="article_metaJson" value="{broken"/></body></html>'
     assert _parse(html) == []
+
+
+@pytest.mark.parametrize("address, listed", [
+    # a bracket before the first label, private-use letters before the others (应用生态学报)
+    ("（<sup>1</sup>沈阳应用生态研究所， 沈阳 110164； \ue00b\ue008<sup>2</sup>中国科学院大学， 北京 100049）",
+     [("1", "沈阳应用生态研究所， 沈阳 110164"), ("2", "中国科学院大学， 北京 100049")]),
+    ("1- School of Mathematics, Hainan <br/> 2- School of Engineering, Toowoomba",
+     [("1", "School of Mathematics, Hainan"), ("2", "School of Engineering, Toowoomba")]),
+    ("$1.$ School of Mathematics, Xidian University\\\\ $2.$ Corresponding author, Email address: a@b.cn",
+     [("1", "School of Mathematics, Xidian University"), ("2", "")]),
+    ("a Institute of Optics, Hefei;<br>b Institute of Physics, Wuhu",
+     [("a", "Institute of Optics, Hefei"), ("b", "Institute of Physics, Wuhu")]),
+    ("织里医院(湖州313008)；2荆州市第三人民医院；3荆州市第一人民医院",
+     [("1", "织里医院(湖州313008)"), ("2", "荆州市第三人民医院"), ("3", "荆州市第一人民医院")]),
+    ("附属医院 1药剂科， 2内分泌科（河南郑州 451191）",
+     [("", "附属医院 1药剂科， 2内分泌科（河南郑州 451191）"), ("1", "附属医院 药剂科（河南郑州 451191）"),
+      ("2", "附属医院 内分泌科（河南郑州 451191）")]),
+    ("西南大学,a.地理科学学院; b.国土资源研究所,重庆 400715",
+     [("", "西南大学,a.地理科学学院; b.国土资源研究所,重庆 400715"), ("a", "西南大学 地理科学学院,重庆 400715"),
+      ("b", "西南大学 国土资源研究所,重庆 400715")]),
+    ("Department of Urology, Argentina<br />*Correspondence: v@gmail.com (Victor)", [("", "Department of Urology, Argentina")]),
+    ("1943 年生 , 四川省副省长", []),
+])
+def test_more_prints_of_an_address_list(address, listed):
+    assert read_addresses([address]) == listed
+
+
+@pytest.mark.parametrize("byline, names", [
+    ("Siyuan Chen¹, Mingzhe Zhao²*", [("Siyuan Chen", ["1"]), ("Mingzhe Zhao", ["2"])]),
+    ("Nan Lu$^{1, 2}$, Sanyang Liu$^{1}$ and Lixia Liu$^1$",
+     [("Nan Lu", ["1", "2"]), ("Sanyang Liu", ["1"]), ("Lixia Liu", ["1"])]),
+    ("辛连芳<sup>1</sup>|宋任浩<sup>2#</sup>", [("辛连芳", ["1"]), ("宋任浩", ["2"])]),
+    ("Yao Guan-Xin (姚关心)<sup>a b</sup>, Gui Mei-Fang (桂美芳)<sup>c</sup>",
+     [("Yao Guan-Xin", ["a", "b"]), ("Gui Mei-Fang", ["c"])]),
+    ("郑继刚;李雅轩 ZHENG Ji-Gang;LI Ya-Xuan", [("郑继刚", []), ("李雅轩", [])]),
+    ("V. Merin Shobi, MCA, MPhil , ME<sup>a</sup>, F. Ramesh, MSc, MTech<sup>b</sup>",
+     [("V. Merin Shobi", ["a"]), ("F. Ramesh", ["b"])]),
+])
+def test_more_prints_of_a_byline(byline, names):
+    assert [(a["name"], a["labels"]) for a in read_names(byline)] == names
+
+
+def test_addresses_that_end_with_their_authors():
+    record = {"article": {"zuoZhe_CN": "刘深圳, 王在斌, 娄金峰"},
+              "affList_cn": ["河南科技大学第一附属医院(刘深圳);<br>郑州大学第二附属医院(王在斌、娄金峰)"]}
+    assert [a for _, a, _ in _parse(_page(record))] == [
+        ["河南科技大学第一附属医院"], ["郑州大学第二附属医院"], ["郑州大学第二附属医院"]]
+
+
+def test_a_list_left_in_one_string_is_nobodys():
+    got = _parse(_bootstrap("李雷;韩梅", "兰州交通大学土木工程学院,兰州,730070;西安铁路局汉中工务段,研究所,723000"))
+    assert [a for _, a, _ in got] == [[], []]
+
+
+def test_an_empty_byline_takes_the_names_of_the_meta_tag():
+    metas = ('<meta name="citation_authors" content="刘  超1,2, 李文奇3"/>'
+             '<meta name="citation_authors" content="Liu Chao1.2，Li Wenqi3"/>')
+    page = _bootstrap("", "1. 邢台钢铁公司； 2. 线材研究中心； 3. 新光凯乐公司").replace("<head>", f"<head>{metas}", 1)
+    assert _parse(page) == [("刘超", ["邢台钢铁公司", "线材研究中心"], False), ("李文奇", ["新光凯乐公司"], False)]
+    assert [n for n, _, _ in _parse(page.replace("<head>", '<head><meta name="citation_language" content="en"/>', 1))] == ["Liu Chao", "Li Wenqi"]
+
+
+def test_the_old_tables_other_print():
+    page = ('<html><head></head><body><table><tr><td class="J_author_EN">Yu Xiaodan<sup>1</sup>,Xu Xiandong<sup>2</sup></td>'
+            '</tr><tr><td>1.Tianjin University China<br/>2.Queen&rsquo;s University Belfast</td></tr></table></body></html>')
+    assert _parse(page) == [("Yu Xiaodan", ["Tianjin University China"], False),
+                            ("Xu Xiandong", ["Queen’s University Belfast"], False)]
+
+
+@pytest.mark.parametrize("namespace", ["pmh", "doi"])
+def test_the_gallery_template(namespace):
+    page = ('<html><head><meta name="citation_language" content="en"/><meta name="citation_author" content="Fei Long"/>'
+            '<meta name="citation_author" content="Bo Wu"/></head><body id="gallery"><ul class="main_content_top_btn_ul">'
+            '<a href="javascript:;">Fei Long<sup>1,$</sup>, Bo Wu<sup>1,2</sup></a></ul><div class="Author_contribution_content">'
+            '<span><sup>1</sup> Nanjing University, China;<br/><sup>2</sup> Anyou Co., Ltd.</span>'
+            '<div id="correspAuthorsNoteText">Email a@b.cn</div><div class="Put_it_away">Show less</div></div></body></html>')
+    assert _parse(page, namespace) == [("Fei Long", ["Nanjing University, China"], False),
+                                       ("Bo Wu", ["Nanjing University, China", "Anyou Co., Ltd."], False)]
+
+
+def test_notes_that_open_with_an_authors_name():
+    record = {"article": {"zuoZhe_CN": "张婧婧, 牛晓杰"}, "affList_cn": None,
+              "bioList_cn": [{"content": "<p>牛晓杰，北京师范大学教育技术学院博士研究生（北京 100875）；</p>"}]}
+    assert [a for _, a, _ in _parse(_page(record))] == [[], ["北京师范大学教育技术学院博士研究生（北京 100875）"]]
+
+
+def test_bootstrap_bylines_without_commas_or_with_the_address_inside():
+    got = _parse(_bootstrap("陈泽伟<sup>1</sup> 梁诗晴<sup>1 </sup> 岳晓丽<sup>2</sup>", "<sup>1</sup>北京协和医学院；<sup>2</sup>性病控制中心"))
+    assert got == [("陈泽伟", ["北京协和医学院"], False), ("梁诗晴", ["北京协和医学院"], False), ("岳晓丽", ["性病控制中心"], False)]
+    got = _parse(_bootstrap("D.G.Morris(Institute of Structural Metallurgy, University of Neuchatel, Switzerland)", ""))
+    assert [name for name, _, _ in got] == ["D.G.Morris"]

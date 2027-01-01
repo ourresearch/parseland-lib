@@ -39,7 +39,7 @@ _ASSET = "js/modelDialog1.js"
 # rhhz.py's marks (a citation_state tag, style/web/ assets): those pages are its own
 _RHHZ_ASSET = "style/web/"
 _PANELS = re.compile(r"^#divPanel(?:En)?$")
-_SEPARATOR = re.compile(r"\s*(?:[,，;；、]|\band\b)\s*")
+_SEPARATOR = re.compile(r"\s*(?:[,，;；、|｜]|\band\b)\s*")
 # what marks an author in the byline besides the affiliation labels
 _SYMBOLS = "*∗△▲※"
 _SYMBOL = re.compile(r"[*∗△▲※]")
@@ -48,7 +48,7 @@ _SYMBOL = re.compile(r"[*∗△▲※]")
 _TEXT_LABEL = re.compile(r"(?<=[^\W\d_])\s*(\d{1,2})\s*$")
 _ONLY_LABEL = re.compile(r"^\s*\d{1,2}\s*$")
 # a degree after a comma is not an author: "Tianxiang Li, BS<sup>a</sup>, Meng Yang, MD<sup>a</sup>"
-_DEGREE = re.compile(r"^(?:M\.?D|Ph\.?\s?D|B\.?S(?:c|N)?|M\.?S(?:c|N)?|M\.?A|B\.?A|MBBS|MBChB|MPH|MBA|MMed|MM|MPhil|"
+_DEGREE = re.compile(r"^(?:M\.?D|Ph\.?\s?D|B\.?S(?:c|N)?|M\.?S(?:c|N)?|M\.?A|B\.?A|MBBS|MBChB|MPH|MBA|MMed|MM|MPhil|M\.?Tech|B\.?Tech|MCA|BCA|ME|BE|"
                      r"DPhil|MEng|BEng|BMed|PharmD|DDS|DMD|DVM|DrPH|ScD|RN|FRC[PS]|FACS)\.?$")
 _CONTACT = re.compile(r"^\s*(?:通[信讯]作者|联系人|contact|corresponding\s+authors?)\s*[:：]?\s*", re.I)
 _FUNDING = re.compile(r"^\s*(?:基金资助|基金项目|资助项目|supported\s+by|funds?|fund\s+projects?)\s*[:：]\s*", re.I)
@@ -128,6 +128,15 @@ class Magtech(PublisherParser):
         for p in _sx.find_all(self.soup, "p", attrs={"data-target": _PANELS}):
             span = _sx.find(p, "span")
             authors = self._read_byline(span) if span is not None else None
+            if authors and "(" in span.get_text() and len(authors) > 1:  # "D.G.Morris(Institute of ..., Switzerland)"
+                from parseland_lib.publisher.parsers.magtech_data import _NAMES_ADDRESS, _fragment
+                markup = span.decode_contents()
+                if _NAMES_ADDRESS.search(markup):
+                    authors = self._read_byline(_fragment(_NAMES_ADDRESS.sub("", markup)))
+            if authors and len(authors) == 1 and " " in authors[0]["name"]:  # "陈泽伟<sup>1</sup> 梁诗晴<sup>1</sup> ..."
+                from parseland_lib.publisher.parsers.magtech_data import read_names
+                several = read_names(span.decode_contents())
+                authors = several if len(several) > 1 else authors
             if authors:
                 out.append((p["data-target"][1:], authors))
         if self._english_page():  # an English page that prints the Chinese byline first: the English one is the
@@ -208,6 +217,12 @@ class Magtech(PublisherParser):
                 return None
             e["name"] = name
             authors.append(e)
+        # a byline printed in both languages with no mark between them: "郑继刚;李雅轩 ZHENG Ji-Gang;LI Ya-Xuan"
+        for i, e in enumerate(authors[:-1]):
+            both = re.match(r"([\u3400-\u9fff]+) [A-Z]", e["name"])
+            if both and len(authors) == 2 * i + 1 and all(re.match(r"[\u3400-\u9fff]", a["name"]) for a in authors[:i]) \
+                    and not any(re.search(r"[\u3400-\u9fff]", a["name"]) for a in authors[i + 1:]):
+                return authors[:i] + [{**e, "name": both[1]}]
         return authors or None
 
     # ---- the panel under a byline: affiliations, contact line, funding
@@ -291,6 +306,8 @@ class Magtech(PublisherParser):
         out = []
         for label, text in items:
             text = text.strip(" ;；,，。").rstrip(")）").lstrip("(（").strip(" ;；,，")
+            if re.search(r"[(（][^()（）]*$", text):  # the bracket was the address's own: "(大理 671000)"
+                text += "）" if text.rfind("（") > text.rfind("(") else ")"
             if text and text not in ("-",) and (label, text) not in out:
                 out.append((label, text))
         return out
@@ -359,6 +376,8 @@ class Magtech(PublisherParser):
                 corr |= self._mail_icons(other)
         labelled = {label for label, _ in affs if label}
         any_author_label = any(set(a["labels"]) & labelled for a in authors)
+        if any(a["labels"] for a in authors):
+            return self._linked(authors, panel_id, others, corr)
         out = []
         for i, a in enumerate(authors):
             if any_author_label:
@@ -367,6 +386,18 @@ class Magtech(PublisherParser):
                 mine = [t for _, t in affs]
             out.append({"name": a["name"], "affiliations": mine, "is_corresponding": i in corr})
         return out
+
+    def _linked(self, authors, panel_id, others, corr):
+        """A labelled byline: the addresses are split and linked as in the platform's other templates."""
+        from parseland_lib.publisher.parsers.magtech_data import _labels, link, read_addresses
+        affs = []
+        for pid in [panel_id, *(pid for pid, _ in others)]:
+            panel = self._panel(pid)
+            affs = affs or read_addresses([li.decode_contents() for li in _sx.select(panel, "address li")]
+                                          if panel is not None else [])
+        mine = link([{**a, "labels": _labels(a["labels"])} for a in authors], affs)
+        return [{"name": a["name"], "affiliations": texts, "is_corresponding": i in corr}
+                for i, (a, texts) in enumerate(zip(authors, mine))]
 
     def parse_abstract(self):
         box = _sx.find(self.soup, id="collapseOne")
