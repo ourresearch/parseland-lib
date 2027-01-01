@@ -421,10 +421,12 @@ class Magtech(PublisherParser):
                         return value
         return None
 
-    def parse_references(self):
+    def reference_rows(self):
+        """(references, n) of a list printed as one table row each: n when their numbers run 1..n and each has text, else
+        0. A multi-part reference's rows share one number."""
         box = _sx.find(self.soup, id="collapseThree")
         if box is None:
-            return [], False
+            return [], 0
         refs, numbers = [], []
         for tr in _sx.find_all(box, "tr"):
             tds = _sx.find_all(tr, "td", recursive=False)
@@ -437,12 +439,14 @@ class Magtech(PublisherParser):
             link = tds[1].find("a", href=_DOI)
             doi = _DOI.search(link["href"]).group(1) if link is not None else None
             m = _REF_NUMBER.match(_text(tds[0]))
-            if m is None and refs and _SUB_ENTRY.match(raw):
+            # no number, or the one above again (#4531): a part or a translation of the reference above
+            same = bool(refs) and (m is None or int(m.group(1)) == numbers[-1])
+            if same and _SUB_ENTRY.match(raw):
                 # "(b) Sharp, M. J. ...": the next item of a multi-part reference, printed in its own row with its own
                 # DOI; the labels read one item per printed row (10.6023/cjoc202212033: 12 numbers, 28 rows) (#2239)
                 refs.append({"position": len(refs) + 1, "raw": raw, "doi": doi})
                 continue
-            if m is None and refs:  # a second part or a translation of the reference above
+            if same:
                 refs[-1]["raw"] = f'{refs[-1]["raw"]} {raw}'.strip()
                 refs[-1]["doi"] = refs[-1]["doi"] or doi
                 continue
@@ -450,12 +454,22 @@ class Magtech(PublisherParser):
                 continue
             numbers.append(int(m.group(1)) if m else None)
             refs.append({"position": len(refs) + 1, "raw": raw, "doi": doi})
-        badge = box.find_previous(class_="badge")
-        stated = re.sub(r"\D", "", badge.get_text()) if badge is not None and box.find_previous(
+        whole = numbers == list(range(1, len(numbers) + 1)) and all(len(r["raw"]) > 10 for r in refs)
+        return refs, len(numbers) if whole else 0
+
+    def _stated_count(self):
+        """The count the list's heading states, as printed digits, or ""."""
+        box = _sx.find(self.soup, id="collapseThree")
+        badge = box.find_previous(class_="badge") if box is not None else None
+        return re.sub(r"\D", "", badge.get_text()) if badge is not None and box.find_previous(
             id="reference") is not None and badge.find_parent(id="reference") is not None else ""
-        complete = bool(refs) and numbers == list(range(1, len(numbers) + 1)) and stated == str(len(numbers)) and all(
-            len(r["raw"]) > 10 for r in refs)
-        return refs, complete
+
+    def parse_references(self):
+        """The rows, when their heading states a count. A list without one is site_references.magtech_references'
+        to read and to judge (parse.py takes it when the parser returns none), as on a page this parser doesn't claim."""
+        stated = self._stated_count()
+        refs, count = self.reference_rows() if stated else ([], 0)
+        return refs, bool(refs) and stated == str(count)
 
     def parse(self):
         references, complete = self.parse_references()

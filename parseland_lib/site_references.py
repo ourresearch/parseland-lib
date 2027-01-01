@@ -6,8 +6,12 @@ Every reader takes the page's soup before the parsers run and returns {} or {"re
 entry per reference, every entry with text, and no sign of a cut ("show all", numbering with gaps).
 """
 import copy
+import json
 import re
+from html import unescape
 from urllib.parse import unquote
+
+from bs4 import BeautifulSoup
 
 from parseland_lib.back_matter import _clean_doi, _numbering_whole, _pick_doi, _printed_doi, _without_list_numbers
 from parseland_lib.publisher.parsers.utils import raw_has, squash
@@ -431,6 +435,217 @@ def pubfactory_references(soup):
     return _result(refs, all(labels) and _numbering_whole(labels) or not any(labels))
 
 
+# Magtech (Beijing Magtech, ~65 mostly Chinese journal hosts; magtech.py reads the older template's bylines), oxjob #4531.
+# The older template's panel: <a id="reference">参考文献 <span class="badge">30</span></a>, then div#collapseThree with one
+# table row per reference (magtech.py's rows), or the whole list in one cell: "[1] ...<br>[2] ...", or run together.
+# The newer template (body#metaVue) keeps the list in one of four places:
+#   table.mag_rich_ref_table, one per reference, order-1-num its place in the page's own order;
+#   window.metaData = {"referenceList": [{"label": "1", "citationList": [{"content": ..., "doi": ...}]}]} in a script;
+#   <div class="main_content_center_left_one_cankaowenxian">[1] ...<br>[2] ...</div>;
+#   "reference":"[1] ...\n[2] ..." in a script's article record.
+# Many of its pages load the list from a second file and hold only "{{...}}" slots: those give nothing.
+# A reference printed in Chinese and then in English under one number is one reference, joined with a space.
+_MAGTECH_NUMBER = re.compile(r"[\[［〔【]\s*(\d{1,3})\s*[\]］〕】]")
+_MAGTECH_PLAIN_NUMBER = re.compile(r"(\d{1,3})(?:\s*[.．、]\s*|\s+)(?=[^\W\d])")
+# lists of other articles, numbered the same way, that a broken page could nest in the panel
+_MAGTECH_OTHER_LIST = re.compile(r"相关文章|编辑推荐|推荐阅读|本文评价|related articles", re.I)
+_MAGTECH_BUTTONS = re.compile(
+    r"(?:\s*[\[［]?\s*(?:本文引用|CrossRef|PubMed|CSCD|Google Scholar|百度学术|万方)\s*[:：]?\s*(?:[(\[（]\d+[)\]）])?\s*[\]］]?)+\s*$", re.I)
+_MAGTECH_DATA = re.compile(r'"reference"\s*:\s*"((?:[^"\\]|\\.)*)"')
+_MAGTECH_YEAR = re.compile(r"(?<!\d)(?:1[6-9]|20)\d\d(?!\d)")
+# how a reference that was not cut ends: a stop, a closing bracket or quote, a page or year (a page can be "e12a")
+_MAGTECH_END = re.compile(r"(?:[.。．;；)）\]］”\"’》>/]|\d[A-Za-z]?)$")
+_ESCAPED_TAG = re.compile(r"</?(?:i|b|em|strong|sub|sup|span|font|p|br|a)\b[^<>]*>", re.I)
+
+
+def _magtech_lines(node):
+    """The node's printed lines: a new one at each <br>, paragraph, item or row."""
+    node = copy.copy(node)
+    for tag in node.find_all(["script", "style", "template"]):
+        tag.decompose()
+    for tag in node.find_all(["br", "p", "li", "tr", "div"]):
+        tag.insert_before("\x00")
+        if tag.name != "br":
+            tag.insert_after("\x00")
+    return _magtech_clean_lines(node.get_text().split("\x00"))
+
+
+def _magtech_clean_lines(lines):
+    return [line for line in (squash(_ESCAPED_TAG.sub("", unescape(line))) for line in lines) if line]
+
+
+def _magtech_cut(text, marks):
+    """(entries, text before the first) of the text cut at the marks [(number, start, end)] that run 1, 2, 3 ..."""
+    entries, last, before = [], None, ""
+    for number, start, end in marks:
+        if number == len(entries) + 1:
+            if last is None:
+                before = text[:start]
+            else:
+                entries[-1] = text[last:start]
+            entries.append("")
+            last = end
+    if entries:
+        entries[-1] = text[last:]
+    return entries, before
+
+
+def _magtech_numbered(lines):
+    """([raw], whole) of a list printed with its numbers in the text."""
+    text = "\n".join(lines)
+    for m in _MAGTECH_OTHER_LIST.finditer(text):
+        if text.rfind("\n", 0, m.start()) + 1 >= m.start() - 2:  # a heading, not a cited title's words
+            text = text[:m.start()]
+            break
+    inline = [(int(m.group(1)), m.start(), m.end()) for m in _MAGTECH_NUMBER.finditer(text)]
+    opening = [m for m in inline if m[1] == 0 or text[m[1] - 1] == "\n"]
+    marks = opening
+    entries, before = _magtech_cut(text, opening)
+    found, found_before = _magtech_cut(text, inline)
+    if len(found) > len(entries):  # entries run together on one line
+        entries, before, marks = found, found_before, inline
+    if not entries:
+        marks = [(int(m.group(1)), m.start(), m.end()) for m in re.finditer(
+            r"(?m)^" + _MAGTECH_PLAIN_NUMBER.pattern, text)]
+        entries, before = _magtech_cut(text, marks)
+        if len(entries) < 2:
+            return [], False
+    # nothing before the first entry, and every number in its turn or repeated before the same entry's translation
+    # (a gap, or "[25] ... [1] ... [26]": entries the numbers can't tell apart)
+    whole, at = not before.strip(), 0
+    for number, _, _ in marks:
+        whole = whole and number in (at, at + 1)
+        at = max(at, number)
+    raws = []
+    for i, entry in enumerate(entries, 1):
+        # the number again before the English version: "[1] 张三. ...\n[1] Zhang S. ..."
+        entry = re.sub(rf"(?m)^[\[［〔【]\s*{i}\s*[\]］〕】]", " ", entry)
+        raws.append(_MAGTECH_BUTTONS.sub("", squash(entry)).strip())
+    return raws, whole
+
+
+def _magtech_list(lines):
+    """([raw], whole) of a list printed as text. One without numbers is kept when its lines read as references, and is
+    never whole: nothing says a line is one reference."""
+    raws, whole = _magtech_numbered(lines)
+    if raws:
+        return raws, whole
+    if len(lines) >= 2 and sum(bool(_MAGTECH_YEAR.search(line)) for line in lines) >= 0.7 * len(lines):
+        return [_MAGTECH_BUTTONS.sub("", line).strip() for line in lines], False
+    return [], False
+
+
+def _magtech_result(raws, whole, stated=None, dois=None):
+    if not raws or any("{{" in raw for raw in raws):
+        return {}
+    # (an entry that is only its number stays out of the list, and the list isn't whole)
+    whole = whole and all(len(raw) > 10 for raw in raws) and (stated is None or stated == len(raws)) and bool(
+        _MAGTECH_YEAR.search(raws[-1]) and _MAGTECH_END.search(raws[-1]))
+    dois = dois or [None] * len(raws)
+    found = _result([{"raw": raw, "doi": _pick_doi(doi, _printed_doi(raw))} for raw, doi in zip(raws, dois) if raw], whole)
+    return _magtech_counted(found, stated)
+
+
+def _magtech_counted(found, stated):
+    """A whole list whose count the page states itself needs no check of its host (magtech.py's rule too)."""
+    return {**found, "counted": True} if found.get("references_complete") and stated else found
+
+
+def _magtech_panel(soup):
+    from parseland_lib.publisher.parsers.magtech import Magtech, _template_head  # (that module's parser is the rows')
+    heading, box = soup.find(id="reference"), soup.find(id="collapseThree")
+    if heading is None or box is None or not _template_head(soup):
+        return {}
+    badge = heading.find(class_="badge")
+    stated = re.sub(r"\D", "", badge.get_text()) if badge is not None else ""
+    stated = int(stated) if stated else None
+    refs, count = Magtech(soup).reference_rows()
+    if refs:
+        last = refs[-1]["raw"]
+        return _magtech_counted(_result(refs, count and stated in (None, count) and bool(
+            _MAGTECH_YEAR.search(last) and _MAGTECH_END.search(last))), stated)
+    return _magtech_result(*_magtech_list(_magtech_lines(box)), stated=stated)
+
+
+def _magtech_rich_rows(soup):
+    tables = [t for t in soup.select("#mag_rich_ref_list table.mag_rich_ref_table, #mag_rich_ref_tab table.mag_rich_ref_table")
+              if "{{" not in (t.get("id") or "") and t.find_parent("template") is None]
+    places = [t.get("order-1-num") or "" for t in tables]
+    if not tables or not all(p.isdigit() for p in places) or len(set(places)) != len(places):
+        return {}  # the page's own order can't be told
+    raws, dois, labels = [], [], []
+    for table in sorted(tables, key=lambda t: int(t["order-1-num"])):
+        cells = table.select_one("tr").find_all("td", recursive=False) if table.select_one("tr") is not None else []
+        if len(cells) != 2:
+            return {}
+        parts = [d for d in cells[1].select("div.new_full_rich_cankaowenxian_zuozhe")
+                 if "new_full_rich_cankaowenxian_lianjie" not in d["class"]]
+        raws.append(squash(" ".join(_magtech_text(d) for d in parts)))
+        dois.append(_doi_link(cells[1], "div.new_full_rich_cankaowenxian_lianjie a[href*='doi.org/10.']"))
+        labels.append(squash(cells[0].get_text()).strip("[]［］."))
+    return _magtech_result(raws, all(labels) and labels == [str(i) for i in range(1, len(labels) + 1)], dois=dois)
+
+
+def _magtech_text(node):
+    return " ".join(_magtech_lines(node))
+
+
+def _magtech_fragment(markup):
+    return BeautifulSoup(f"<div>{markup}</div>", "lxml").div
+
+
+def _magtech_reference_list(script):
+    at = script.find('"referenceList"')
+    start = script.find("[", at)
+    if at < 0 or start < 0 or script[at + len('"referenceList"'):start].strip() != ":":
+        return {}
+    try:
+        rows = json.JSONDecoder(strict=False).raw_decode(script, start)[0]
+        raws = [squash(" ".join(_magtech_text(_magtech_fragment(c["content"])) for c in row["citationList"]))
+                for row in rows]
+        dois = [next((d for c in row["citationList"] if (d := _clean_doi(c.get("doi") or c.get("url")))), None)
+                for row in rows]
+        labels = [str(row.get("label") or "").strip("[]［］. ") for row in rows]
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return {}
+    return _magtech_result(raws, labels == [str(i) for i in range(1, len(rows) + 1)], dois=dois)
+
+
+def _magtech_data(scripts):
+    values = {m.group(1) for script in scripts for m in _MAGTECH_DATA.finditer(script) if m.group(1).strip()}
+    if len(values) != 1:
+        return {}  # none, or several articles' records
+    try:
+        value = json.loads(f'"{values.pop()}"', strict=False)
+    except ValueError:
+        return {}
+    # (the record breaks lines with "\n" too, where a page's markup doesn't)
+    return _magtech_result(*_magtech_list(_magtech_lines(_magtech_fragment(re.sub(r"[\r\n]+", "<br/>", value)))))
+
+
+def _magtech_page(soup):
+    if found := _magtech_rich_rows(soup):
+        return found
+    scripts = [s for tag in soup.find_all("script") if '"reference' in (s := tag.string or "")]
+    for script in scripts:
+        if found := _magtech_reference_list(script):
+            return found
+    record = _magtech_data(scripts)
+    for box in soup.select("div.main_content_center_left_one_cankaowenxian"):
+        if box.find_parent("template") is None and box.find("table") is None and "{{" not in str(box):
+            if found := _magtech_result(*_magtech_list(_magtech_lines(box))):
+                if record and len(record["references"]) != len(found["references"]):
+                    found["references_complete"] = False  # the page's own record disagrees
+                return found
+    return record
+
+
+def magtech_references(soup, lp_content):
+    if raw_has(lp_content, "collapseThree"):
+        return _magtech_panel(soup)
+    return _magtech_page(soup)
+
+
 def _via(name, found):
     """The reader's result, naming the reading path (parse.py gates whole calls by path and host, #2849)."""
     return {**found, "references_via": "site:" + name} if found.get("references") else found
@@ -470,6 +685,12 @@ def site_references(soup, lp_content):
         return _via("jama", jama_references(soup))
     if raw_has(lp_content, 'class="ref-num"') and raw_has(lp_content, 'class="ref-text"'):
         return _via("scitation", scitation_references(soup))
+    # (a page that states its list in citation_reference tags keeps those: parse.py reads them)
+    if (raw_has(lp_content, 'id="reference"') and raw_has(lp_content, "collapseThree") or raw_has(
+            lp_content, 'id="metaVue"') and raw_has(lp_content, "main_content_center_left_one")) and not raw_has(
+            lp_content, "citation_reference"):
+        found = magtech_references(soup, lp_content)
+        return found if found.pop("counted", False) else _via("magtech", found)
     return {}
 
 

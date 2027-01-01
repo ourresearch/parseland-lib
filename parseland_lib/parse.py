@@ -1010,6 +1010,15 @@ _CHECKED_WHOLE_HOSTS = {
     "site:jama": ("jamanetwork.com",),
     "site:jats_ref_layer": (),
     "site:lww": ("lww.com",),
+    # hosts with at least 3 stored lists, each whole call checked against its page (numbering, first and last entry, what
+    # follows the list; oxjob #4531, 510 pages of 65 hosts). A list whose count the page's heading states needs no host
+    # (site_references._magtech_counted, as in magtech.py).
+    "site:magtech": ("aenauto.com", "anthropol.ac.cn", "chinagene.cn", "cjae.net", "cjlc.zufe.edu.cn",
+                     "crjournal.org.cn", "cssjj.com.cn", "devpsy.bnu.edu.cn", "fzxb.org.cn", "hbnykx.cn",
+                     "hgjz.cip.com.cn", "hve.epri.sgcc.com.cn", "jsrcl.net", "jst.tsinghuajournals.com", "kygl.net.cn",
+                     "kzgc.com.cn", "ntps.epri.sgcc.com.cn", "qichegongcheng.com", "surface-techj.com",
+                     "tb.chinasmp.com", "tea-science.com", "tynxb.org.cn", "zgglkx.com", "zgglxb.chd.edu.cn",
+                     "zgxmsy.cn", "zgyyyx.magtechjournal.com", "zgyyzn2004.com", "zyyjk.com.cn"),
     "site:mdpi": ("mdpi.com",),
     "site:plos": ("plos.org",),
     "site:pmc": (),  # 1 in 36
