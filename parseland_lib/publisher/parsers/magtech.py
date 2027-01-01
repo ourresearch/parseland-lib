@@ -22,7 +22,7 @@ the whole address block, on each name, marked no corresponding author, and took 
 Bilingual pages print the byline twice (Chinese, then English); the page's byline is the first one, or the English
 one on a page in English, as in the gold, and the English abstract is the abstract (label-v1). The tabbed layout (adearth.ac.cn, computmath.cjoe.ac.cn: div#zhaiyao) gives its abstract only. Not read: the
 old pre-Bootstrap layout (magtech.com.cn and a few
-others, no divPanel byline), and acknowledgments (in the full text only).
+others, no divPanel byline) and the newer body#metaVue template (magtech_data.py reads the authors of both), and acknowledgments (in the full text only).
 """
 from parseland_lib import soup_index as _sx
 import re
@@ -143,7 +143,7 @@ class Magtech(PublisherParser):
         return False
 
     @staticmethod
-    def _read_byline(span):
+    def _read_byline(span, not_name=_NOT_NAME):
         """[{"name", "labels", "symbols", "mail"}] from the byline's span, or None when it is not a byline (some
         pages print an author's biography there)."""
         entries = [{"name": "", "labels": [], "symbols": "", "mail": False}]
@@ -204,7 +204,7 @@ class Magtech(PublisherParser):
             name = " ".join(e["name"].split()).strip(" ,，;；.")
             if not name:
                 continue
-            if _NOT_NAME.search(name) or len(name) > 60:
+            if not_name.search(name) or len(name) > 60:
                 return None
             e["name"] = name
             authors.append(e)

@@ -72,7 +72,11 @@ def get_authors_and_abstract(soup, namespace):
             try:
                 if parser.is_correct_parser() and parser.authors_found():
                     parsed = parser.parse()
-                    authors_found_parsers.append((parser, parsed))
+                    # a platform reader whose byline stands even without affiliations (Magtech, oxjob #4532)
+                    if getattr(parser, "prefer_publisher_authors_over_generic", False):
+                        both_conditions_parsers.append((parser, parsed))
+                    else:
+                        authors_found_parsers.append((parser, parsed))
             except Exception:
                 continue
 
