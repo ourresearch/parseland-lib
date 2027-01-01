@@ -994,6 +994,7 @@ def _soup_markup(lp_content):
 # 3 pages on the host, none of them a list called whole that isn't the page's whole list). On any other site the same
 # template can truncate, lazy-load or nest its list (the gate's long tail of small hosts showed it: 4 such pages in
 # ~40), so the list is kept but not called whole. A host is added here when labelled pages show it safe.
+_ANY_HOST = object()
 _CHECKED_WHOLE_HOSTS = {
     "keyed_citation_tags": ("acs.org", "aip.org", "bmj.com", "emerald.com", "iop.org", "jamanetwork.com", "muse.jhu.edu",
                             "oup.com", "redalyc.org", "rsc.org"),
@@ -1010,6 +1011,10 @@ _CHECKED_WHOLE_HOSTS = {
     "site:jama": ("jamanetwork.com",),
     "site:jats_ref_layer": (),
     "site:lww": ("lww.com",),
+    # Magtech is one system behind hundreds of Chinese journals, each on a host of its own, so it is trusted as a system:
+    # on a fresh draw of 1,470 pages from 62 hosts, 583 lists called whole, 115 of 115 equal the count their page states,
+    # and 62 read by eye (19 of them on hosts never looked at before) are the page's whole list (oxjob #4531, 1 Jan 2027)
+    "site:magtech": _ANY_HOST,
     "site:mdpi": ("mdpi.com",),
     "site:plos": ("plos.org",),
     "site:pmc": (),  # 1 in 36
@@ -1037,6 +1042,8 @@ def _page_host(*urls):
 
 def _whole_call_checked(via, *urls):
     hosts = _CHECKED_WHOLE_HOSTS.get(via, ())
+    if hosts is _ANY_HOST:
+        return True
     host = _page_host(*urls)
     return bool(host) and any(host == h or host.endswith("." + h) for h in hosts)
 
