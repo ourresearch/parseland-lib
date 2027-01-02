@@ -1907,8 +1907,9 @@ def _parse_page(lp_content, namespace, resolved_url=None):
 
     # reorder the response
     ordered_response = {
-        "authors": _without_placeholder_names(_without_degrees(_tidy_names(_without_repeated_list(
-            _one_language_byline(soup, response.get("authors", [])))))),
+        "authors": _without_chula_thesis_advisors(soup, lp_content, _without_placeholder_names(_without_degrees(
+            _tidy_names(_without_repeated_list(_one_language_byline(soup, response.get("authors", [])))))),
+            given_url, resolved_url),
         "urls": urls,
         "license": response.get("license"),
         "version": response.get("version"),
@@ -2038,6 +2039,53 @@ def _one_language_byline(soup, authors):
     other = {name for lang, name in tags if lang != keep} - {name for lang, name in tags if lang == keep}
     kept = [a for a in authors if not (isinstance(a, dict) and (a.get("name") or "").strip() in other)]
     return kept if kept and len(kept) < len(authors) else authors
+
+
+# Chula DigiVerse, Chulalongkorn University's repository (DOIs 10.58837/chula.the.*, .is.*, .sp.*): its thesis pages as
+# stored in 2025-26 print each advisor as a citation_author after the candidate, while the same page's Dublin Core names
+# the candidate DC.creator and the advisors DC.contributor (10.58837/chula.the.2007.1037, item dc:38681; its JSON-LD
+# names the candidate alone, though some pages' JSON-LD joins the advisor on: chula.the.2006.1697). A thesis names its
+# candidate only (oxjob #4270). Only this site: other repositories use DC.contributor for co-authors, editors or
+# departments.
+_CHULA_DOI = r"(?i)^(?:https?://(?:dx\.)?doi\.org/)?10\.58837/chula\."
+_CHULA_THESIS_TYPE = r"(?i)\b(?:thesis|theses|dissertation|senior project|independent study)\b"
+
+
+def _meta_values(soup, name):
+    """The non-empty contents of the page's <meta name=...> tags with this name (case-insensitive), in page order."""
+    out = []
+    for tag in soup.find_all("meta", attrs={"name": True}):
+        if str(tag.get("name")).strip().lower() == name and (value := (tag.get("content") or "").strip()):
+            out.append(value)
+    return out
+
+
+def _is_chula_digiverse_page(soup, *urls):
+    if _page_host(*urls) == "digiverse.chula.ac.th":
+        return True
+    return any(re.search(_CHULA_DOI, value) for value in _meta_values(soup, "dc.identifier"))
+
+
+def _without_chula_thesis_advisors(soup, lp_content, authors, *urls):
+    """On a Chula DigiVerse thesis page (above), the byline without the names its Dublin Core lists only as
+    DC.contributor: the advisors go, the candidate (DC.creator) stays. Unchanged unless a DC.creator stays."""
+    if not authors or len(authors) < 2 or not _has(lp_content, "DC.contributor"):
+        return authors
+    if not _is_chula_digiverse_page(soup, *urls):
+        return authors
+    if not any(re.search(_CHULA_THESIS_TYPE, value) for value in _meta_values(soup, "dc.type")):
+        return authors
+    creators = {_name_key(value) for value in _meta_values(soup, "dc.creator")} - {frozenset()}
+    advisors = {_name_key(value) for value in _meta_values(soup, "dc.contributor")} - creators - {frozenset()}
+    if not creators or not advisors:
+        return authors
+
+    def key(author):
+        return _name_key(author.get("name") if isinstance(author, dict) else None)
+    kept = [a for a in authors if key(a) not in advisors]
+    if kept and len(kept) < len(authors) and any(key(a) in creators for a in kept):
+        return kept
+    return authors
 
 
 _MARK_TAIL = re.compile(r"(?<=[^\W\d_])\d{1,2}(?:,\d{1,2})*[*†]?$")
