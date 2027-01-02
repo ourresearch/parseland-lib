@@ -1,18 +1,18 @@
 {
- "version": "v2.1",
+ "version": "v2.2",
  "bucket": "openalex-parseland-gate",
  "dev": {
-  "key": "corpus/v2.1/dev.tar.gz",
-  "sha256": "0d0ef9b7aa566af40a87ce97e549ffd91479530cd43b4c001055bf3f6db5f3ee",
+  "key": "corpus/v2.2/dev.tar.gz",
+  "sha256": "26ad6ec88a3502b576c927a63d462911d7c3601e7d76cf4c511dae536f476e27",
   "pages": 5997,
   "encrypted": false,
-  "bytes": 229352304
+  "bytes": 229439893
  },
  "holdout": {
-  "key": "corpus/v2.1/holdout.tar.gz.enc",
-  "sha256": "40f7b859567219249428499b7f6f91e221ec208cd6d005c0a733be9f1d537fd2",
+  "key": "corpus/v2.2/holdout.tar.gz.enc",
+  "sha256": "a93513a79054b169bfb76cb0fd36956bbb8c1ae3fc15f92188bf0f71ff7bbb2a",
   "pages": 2006,
   "encrypted": true,
-  "bytes": 80082320
+  "bytes": 80089104
  }
 }
