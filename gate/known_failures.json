@@ -1,5 +1,5 @@
 {
-"corpus": "v2.2",
+"corpus": "v2.3",
 "pages": {
 "006a50e5-5bed-451e-bf89-773bd90b2d6e": [
 "references"
@@ -4644,6 +4644,9 @@
 ],
 "d693c3dd-394f-413f-a830-da1662f41ab4": [
 "references"
+],
+"d6c7f570-f2ae-4b00-a087-6a46f14ec79b": [
+"authors"
 ],
 "d6e85284-f785-4df7-a258-595caad2ae5c": [
 "abstract"
