@@ -1,5 +1,5 @@
 {
-"corpus": "v2.1",
+"corpus": "v2.2",
 "pages": {
 "006a50e5-5bed-451e-bf89-773bd90b2d6e": [
 "references"
@@ -346,6 +346,13 @@
 ],
 "106acb1f-1a8e-48ae-8fa0-a5be203dde8a": [
 "pdf_url",
+"references"
+],
+"10b8f0cb-de69-4364-8d2e-434e06e85605": [
+"abstract",
+"affiliations",
+"corresponding",
+"funding_statement",
 "references"
 ],
 "10e7fb36-6e4e-468d-85b0-c17f586afaae": [
@@ -1509,6 +1516,7 @@
 "authors"
 ],
 "405298a4-b46a-40e7-b708-464ebd7373b1": [
+"affiliations",
 "references"
 ],
 "4054d8a1-9d4e-48af-95f8-680847ee8ae5": [
@@ -2383,7 +2391,6 @@
 "pdf_url"
 ],
 "6a84e707-97c0-47be-839a-290e38b55b30": [
-"affiliations",
 "references",
 "references_safe"
 ],
@@ -2474,6 +2481,9 @@
 "6edfe48d-9dd0-4cff-b198-0097ec9313f4": [
 "references"
 ],
+"6ee06fe5-5ee7-4684-af6e-01fad1ac1bbe": [
+"affiliations"
+],
 "6ee12283-301d-4978-a096-964c25331dce": [
 "pdf_url"
 ],
@@ -2531,9 +2541,6 @@
 ],
 "71333c51-3b3f-450b-9f2d-8e9b0cc4afaa": [
 "abstract"
-],
-"71a00a7f-d53d-434a-a4f7-181321889fbf": [
-"affiliations"
 ],
 "71b5261d-82f2-47c5-85fb-d5f2452f00f1": [
 "pdf_url"
@@ -2738,7 +2745,8 @@
 "license"
 ],
 "7a179968-a039-4b52-9c93-97b9c4427373": [
-"authors"
+"authors",
+"corresponding"
 ],
 "7a626a43-7da4-4d18-b5a5-0fa8119b979c": [
 "license"
@@ -3069,6 +3077,9 @@
 ],
 "8d08491d-4cf2-41e8-aedd-570379061772": [
 "references"
+],
+"8d208cdd-9ca2-48ef-bab9-9d421e885d16": [
+"corresponding"
 ],
 "8d377b02-b80a-4999-8b6f-abf28e0bdaac": [
 "license"
@@ -3506,7 +3517,8 @@
 ],
 "9ea1187e-a2fd-4fa0-a51d-e3c1154f04e8": [
 "abstract",
-"authors"
+"authors",
+"corresponding"
 ],
 "9eaefaea-0d6e-48d9-a3ff-2db853ef7ace": [
 "license"
@@ -4900,9 +4912,6 @@
 ],
 "e5143437-3ec9-4e86-a03b-a9976e7d36ec": [
 "pdf_url"
-],
-"e51a137d-f940-42ff-9bb9-610fcc41847a": [
-"affiliations"
 ],
 "e57b36c4-d74f-4f3f-a06e-829d12a29f45": [
 "references"
